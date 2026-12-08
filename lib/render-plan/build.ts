@@ -1,0 +1,254 @@
+import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
+import type { ExportSettings } from "../export-service";
+import { parseColor } from "./color";
+import { resolveOutputSize } from "./size";
+import { PlanError } from "./types";
+import type { AudioLayer, AudioSegment, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
+
+const TEXT_PREVIEW_REF_WIDTH = 360;
+const LEGACY_Y = { top: 10, center: 45, bottom: 80 };
+
+type OverlayInput = Pick<TextOverlay, "text"> & Partial<Omit<TextOverlay, "text">>;
+type ProjectInput = Omit<VideoProject, "textOverlay"> & { textOverlay: OverlayInput | null };
+type ClipInput = Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed">;
+type MediaRange = Pick<VideoSegment, "uri" | "start" | "end" | "sourceIn" | "sourceOut" | "speed">;
+
+function finite(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? value || 0 : fallback;
+}
+
+function positive(value: number | undefined, fallback: number): number {
+  const normalized = finite(value, fallback);
+  return normalized > 0 ? normalized : fallback;
+}
+
+function resolveWindow(start: number | undefined, end: number | undefined, duration: number) {
+  const clippedStart = Math.max(0, finite(start, 0));
+  const clippedEnd = Math.min(duration, finite(end, duration));
+  if (clippedEnd <= clippedStart) return null;
+  return { start: clippedStart, end: clippedEnd };
+}
+
+function buildVideoSegment(clip: ClipInput, offset: number, minimumStart = 0): VideoSegment | null {
+  if (!clip.sourceUri?.trim()) return null;
+  const speed = positive(clip.speed, 1);
+  const trimStart = Math.max(0, finite(clip.trimStart, 0));
+  const trimEnd = finite(clip.trimEnd, clip.duration);
+  const sourceOut = Number.isFinite(clip.duration) ? Math.min(trimEnd, clip.duration) : trimEnd;
+  const end = offset + (sourceOut - trimStart) / speed;
+  const start = Math.max(offset, minimumStart);
+  // On a single video layer the earlier clip keeps its interval. Keep the
+  // remaining part of the later clip at its original timeline position.
+  const sourceIn = trimStart + (start - offset) * speed;
+  if (!Number.isFinite(end) || !(end > start && sourceOut > sourceIn)) return null;
+  return { clipId: clip.id, uri: clip.sourceUri, start, end, sourceIn, sourceOut, speed, fit: "contain" };
+}
+
+function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number, duration: number): AudioSegment | null {
+  const end = Math.min(range.end, duration);
+  if (end <= range.start) return null;
+  const sourceOut = end < range.end
+    ? Math.min(range.sourceOut, range.sourceIn + (end - range.start) * range.speed)
+    : range.sourceOut;
+  if (!(sourceOut > range.sourceIn)) return null;
+
+  const gain = Math.min(2, Math.max(0, finite(clipVolume, 1)) * Math.max(0, finite(trackVolume, 1)));
+  return {
+    uri: range.uri,
+    start: range.start,
+    end,
+    sourceIn: range.sourceIn,
+    sourceOut,
+    speed: range.speed,
+    gain,
+    preservePitch: true,
+  };
+}
+
+function textColor(value: string | undefined, fallback: RGBA): RGBA {
+  return parseColor(value ?? "") ?? fallback;
+}
+
+function buildTexts(project: ProjectInput, width: number, height: number, duration: number, previewWidth?: number): TextLayer[] {
+  const defaultScale = width / TEXT_PREVIEW_REF_WIDTH;
+  const scale = finite(width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH), defaultScale);
+  const px = (value: number | undefined, fallback = 0) =>
+    finite(Math.round(finite(value, fallback) * scale), Math.round(fallback * defaultScale));
+  const overlays = project.textOverlays ?? [];
+  const legacy = overlays.length === 0;
+  const inputs = legacy && project.textOverlay ? [project.textOverlay] : overlays;
+
+  const texts: TextLayer[] = [];
+  for (const [index, overlay] of inputs.entries()) {
+    if (!overlay.text.trim()) continue;
+    const window = legacy ? { start: 0, end: duration } : resolveWindow(overlay.startTime, overlay.endTime, duration);
+    if (!window) continue;
+
+    const x = legacy ? 10 : finite(overlay.x, 50);
+    const y = legacy ? LEGACY_Y[overlay.position ?? "center"] ?? 45 : finite(overlay.y, 50);
+    const text: TextLayer = {
+      id: overlay.id || (legacy ? "legacy-text" : `text-${index}`),
+      text: overlay.text,
+      ...window,
+      x: finite(Math.round(width * (x / 100)), width / 2),
+      y: finite(Math.round(height * (y / 100)), height / 2),
+      rotationDeg: finite(overlay.rotation, 0),
+      fontSizePx: Math.max(1, px(overlay.fontSize, 24)),
+      fontFamily: overlay.fontFamily ?? null,
+      bold: overlay.bold ?? false,
+      italic: overlay.italic ?? false,
+      align: overlay.alignment ?? (legacy ? "center" : "left"),
+      letterSpacingPx: px(overlay.letterSpacing),
+      lineHeight: positive(overlay.lineHeight, 1),
+      color: textColor(overlay.color, [1, 1, 1, 1]),
+    };
+
+    const { outline, shadow, background } = overlay;
+    if (outline && finite(outline.width, 0) > 0) {
+      text.outline = {
+        color: textColor(outline.color, [0, 0, 0, 1]),
+        widthPx: px(outline.width),
+      };
+    }
+    if (shadow) {
+      text.shadow = {
+        color: textColor(shadow.color, [0, 0, 0, 1]),
+        dx: px(shadow.offsetX),
+        dy: px(shadow.offsetY),
+        blurPx: Math.max(0, px(shadow.blur)),
+      };
+    }
+    if (background) {
+      const color = textColor(background.color, [0, 0, 0, 1]);
+      color[3] *= Math.min(1, Math.max(0, finite(background.opacity, 1)));
+      text.background = {
+        color,
+        padH: Math.max(0, px(background.paddingH)),
+        padV: Math.max(0, px(background.paddingV)),
+        radiusPx: Math.max(0, px(background.borderRadius)),
+      };
+    }
+    texts.push(text);
+  }
+  return texts;
+}
+
+function byOffset(a: TimelineClip, b: TimelineClip): number {
+  return finite(a.timelineOffset, 0) - finite(b.timelineOffset, 0);
+}
+
+export function buildRenderPlan(project: ProjectInput, settings: ExportSettings): RenderPlan {
+  const tracks = project.tracks ?? [];
+  const availableTracks = tracks.filter((track) => !track.isMuted && !track.isHidden);
+  const hasSolo = availableTracks.some((track) => track.isSolo);
+  const activeTracks = hasSolo ? availableTracks.filter((track) => track.isSolo) : availableTracks;
+  const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
+  const videoTrack = videoTracks.find((track) => !track.isHidden);
+
+  const videoSegments: VideoSegment[] = [];
+  const videoClips = new Map<VideoSegment, TimelineClip>();
+  let duration = 0;
+  if (videoTrack) {
+    for (const clip of [...videoTrack.clips].sort(byOffset)) {
+      const offset = Math.max(0, finite(clip.timelineOffset, 0));
+      const segment = buildVideoSegment(clip, offset, duration);
+      if (!segment) continue;
+      videoSegments.push(segment);
+      videoClips.set(segment, clip);
+      duration = segment.end;
+    }
+  } else if (videoTracks.length === 0) {
+    const segment = buildVideoSegment({ ...project, sourceUri: project.videoUri }, 0);
+    if (segment) {
+      videoSegments.push(segment);
+      duration = segment.end;
+    }
+  }
+  if (videoSegments.length === 0) throw new PlanError("EMPTY_TIMELINE");
+
+  const videoId = videoTrack?.id ?? project.id;
+  // The preview uses the first audio track to control the video player's sound.
+  const mainAudioTrack = tracks.find((track) => track.type === "audio");
+  // Include sources whose clips are fully covered and emit no video segment.
+  const videoSourceUris = new Set(videoTracks.flatMap((track) => track.clips.map((clip) => clip.sourceUri)));
+  if (videoTracks.length === 0) videoSourceUris.add(project.videoUri);
+  const linkedAudioByUri = new Map<string, TimelineClip>();
+  for (const clip of mainAudioTrack?.clips ?? []) {
+    if (videoSourceUris.has(clip.sourceUri) && !linkedAudioByUri.has(clip.sourceUri)) {
+      linkedAudioByUri.set(clip.sourceUri, clip);
+    }
+  }
+  const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
+  const clipAudioActive = videoTrack ? activeTracks.includes(videoTrack) : !hasSolo;
+  const audioLayers: AudioLayer[] = [];
+  const clipAudio = videoSegments.flatMap((segment) => {
+    const clip = videoClips.get(segment);
+    const linkedClip = linkedAudioByUri.get(segment.uri);
+    if (linkedClip && mainAudioTrack) {
+      if (!mainAudioActive) return [];
+      const audio = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
+      return audio && audio.gain > 0 ? [{ ...audio, gain: Math.min(1, audio.gain) }] : [];
+    }
+    return clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) ?? [] : [];
+  });
+  if (clipAudio.length > 0) audioLayers.push({ id: videoId, kind: "clip", segments: clipAudio });
+
+  for (const track of activeTracks) {
+    if (track.type === "video") continue;
+    const layers: AudioSegment[][] = [];
+    for (const clip of [...track.clips].sort(byOffset)) {
+      if (track === mainAudioTrack && linkedAudioByUri.has(clip.sourceUri)) continue;
+      const range = buildVideoSegment(clip, Math.max(0, finite(clip.timelineOffset, 0)));
+      const segment = range && audioSegment(range, clip.volume, track.volume, duration);
+      if (!segment) continue;
+
+      const layer = layers.find((segments) => segments[segments.length - 1].end <= segment.start);
+      if (layer) {
+        layer.push(segment);
+      } else {
+        layers.push([segment]);
+      }
+    }
+    for (const [index, segments] of layers.entries()) {
+      const id = index === 0 ? track.id : `${track.id}#${index}`;
+      audioLayers.push({ id, kind: track.type, segments });
+    }
+  }
+
+  const bgm = project.bgmTrack;
+  if (!hasSolo && bgm?.uri?.trim() && !tracks.some((track) => track.type === "bgm" && track.clips.length > 0)) {
+    const range = { uri: bgm.uri, start: 0, end: bgm.duration, sourceIn: 0, sourceOut: bgm.duration, speed: 1 };
+    if (Number.isFinite(bgm.duration)) {
+      const segment = audioSegment(range, bgm.volume, 1, duration);
+      if (segment) audioLayers.push({ id: bgm.id, kind: "bgm", segments: [segment] });
+    }
+  }
+
+  if (!hasSolo) {
+    for (const [index, voice] of (project.voiceOvers ?? []).entries()) {
+      const start = Math.max(0, finite(voice.startTime, 0));
+      const end = start + voice.duration;
+      if (!voice.uri?.trim() || !Number.isFinite(end)) continue;
+      const range = { uri: voice.uri, start, end, sourceIn: 0, sourceOut: voice.duration, speed: 1 };
+      const segment = audioSegment(range, voice.volume, 1, duration);
+      if (segment) audioLayers.push({ id: `voice-over-${index}`, kind: "voiceOver", segments: [segment] });
+    }
+  }
+
+  const size = resolveOutputSize(project.aspectRatio, settings.quality);
+  return {
+    version: 1,
+    output: {
+      ...size,
+      fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
+      videoCodec: settings.codec === "h265" ? "hevc" : "h264",
+      audioSampleRate: 48000,
+      audioChannels: 2,
+      durationSec: duration,
+      background: [0, 0, 0, 1],
+    },
+    videoLayers: [{ id: videoId, segments: videoSegments }],
+    audioLayers,
+    texts: buildTexts(project, size.width, size.height, duration, settings.previewWidth),
+  };
+}

@@ -9,6 +9,7 @@ import {
   TextInput,
   Dimensions,
   ActivityIndicator,
+  AppState,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -27,10 +28,11 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useEditor } from "@/lib/editor-context";
 import { useOrientation } from "@/hooks/use-orientation";
+import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, nudgeFirstClipTrim, pickSyncFields, presetFirstClipTrim, transitionPanelState, trimSteps, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import type { TimelineTrack, TransitionType, ClipTransition, Keyframe, KeyframeProperty, SpeedCurve, TextAnimationType, TextAlignment, TextOverlay as TextOverlayType, VideoEffect, ColorAdjustments, ColorAdjustmentKey, BlendMode, ChromaKeySettings, TimelineMarker, ClipMask, LoudnessTarget } from "@/lib/editor-context";
-import { createDefaultTracks, TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, SPEED_CURVE_PRESETS, getSpeedAtPosition, TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES, ASPECT_RATIO_PRESETS, VIDEO_EFFECT_PRESETS, COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS, BLEND_MODE_LABELS, DEFAULT_CHROMA_KEY, MARKER_COLORS, LOUDNESS_PRESETS } from "@/lib/editor-context";
+import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, SPEED_CURVE_PRESETS, getSpeedAtPosition, TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES, ASPECT_RATIO_PRESETS, VIDEO_EFFECT_PRESETS, COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS, BLEND_MODE_LABELS, DEFAULT_CHROMA_KEY, MARKER_COLORS, LOUDNESS_PRESETS } from "@/lib/editor-context";
 
 // Filter definitions
 const FILTERS = [
@@ -109,8 +111,24 @@ const FRAME_LAYOUTS: { id: import("@/lib/editor-context").FrameLayout; label: st
 export default function EditorScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { state, dispatch, undo, redo, canUndo, canRedo } = useEditor();
+  const { state, dispatch, undo, redo, canUndo, canRedo, flushAutosave } = useEditor();
+  // Flush pending autosave when leaving the editor or when the app goes to background.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active") void flushAutosave();
+    });
+    return () => {
+      sub.remove();
+      void flushAutosave();
+    };
+  }, [flushAutosave]);
   const project = state.currentProject;
+  // Local state is derived once per open/undo/redo key; the initial useState values, the
+  // re-derive effect and the sync baseline all share it, so opening never dispatches a sync
+  // (also under Strict Mode effect replay).
+  const derivedRef = useRef<{ key: string; state: EditorLocalState } | null>(null);
+  if (project) derivedRef.current = deriveForKey(derivedRef.current, project, `${state.openRevision}:${state.historyRevision}`);
+  const initial = derivedRef.current?.state;
   const { orientation, dimensions } = useOrientation();
   const isLandscape = orientation === "landscape";
 
@@ -121,9 +139,6 @@ export default function EditorScreen() {
   const [textColor, setTextColor] = useState("#FFFFFF");
   const [textPosition, setTextPosition] = useState<"top" | "center" | "bottom">("bottom");
   const [textSize, setTextSize] = useState(24);
-  const [speed, setSpeed] = useState(1.0);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState(project?.duration ?? 0);
   const [selectedBgmCategory, setSelectedBgmCategory] = useState("すべて");
   const [selectedBgm, setSelectedBgm] = useState<string | null>(null);
   const [bgmVolume, setBgmVolume] = useState(0.7);
@@ -133,13 +148,17 @@ export default function EditorScreen() {
   const [frameSlots, setFrameSlots] = useState<import("@/lib/editor-context").FrameSlot[]>(project?.frameSlots ?? []);
 
   // Multi-text overlay state
-  const [textOverlays, setTextOverlays] = useState<import("@/lib/editor-context").TextOverlay[]>(project?.textOverlays ?? []);
+  const [textOverlays, setTextOverlays] = useState<import("@/lib/editor-context").TextOverlay[]>(initial?.textOverlays ?? []);
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
 
   // Multi-track timeline state
-  const [tracks, setTracks] = useState<TimelineTrack[]>(
-    project?.tracks ?? (project ? createDefaultTracks(project.videoUri, project.duration) : [])
-  );
+  const [tracks, setTracks] = useState<TimelineTrack[]>(initial?.tracks ?? []);
+  // Speed/trim panels show the values stored on the clip they edit (first clip of the first
+  // video track, same definition as syncToVideoTrack and the saved project.speed/trim).
+  const panelClip = legacyFromTracks(tracks);
+  const speed = panelClip.speed ?? project?.speed ?? 1;
+  const trimStart = panelClip.trimStart ?? project?.trimStart ?? 0;
+  const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [selectedTransition, setSelectedTransition] = useState<TransitionType>("none");
   const [transitionDuration, setTransitionDuration] = useState(0.5);
@@ -151,14 +170,14 @@ export default function EditorScreen() {
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
 
   // Sticker state
-  const [stickers, setStickers] = useState<import("@/lib/editor-context").StickerOverlay[]>(project?.stickers ?? []);
+  const [stickers, setStickers] = useState<import("@/lib/editor-context").StickerOverlay[]>(initial?.stickers ?? []);
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
 
   // Beat markers
-  const [beatMarkers, setBeatMarkers] = useState<import("@/lib/editor-context").BeatMarker[]>(project?.beatMarkers ?? []);
+  const [beatMarkers, setBeatMarkers] = useState<import("@/lib/editor-context").BeatMarker[]>(initial?.beatMarkers ?? []);
 
   // Timeline markers
-  const [markers, setMarkers] = useState<TimelineMarker[]>(project?.markers ?? []);
+  const [markers, setMarkers] = useState<TimelineMarker[]>(initial?.markers ?? []);
   const [markerColor, setMarkerColor] = useState("#FF3B30");
   const [markerLabel, setMarkerLabel] = useState("");
 
@@ -168,22 +187,23 @@ export default function EditorScreen() {
   // Current playback position for timeline playhead
   const [currentPlaybackTime, setCurrentPlaybackTime] = useState(0);
 
-  // Helper: sync legacy state changes to the first video track clip in tracks
+  // Helper: speed/trim panels edit the first clip of the first video track (clamped; see lib/editor-sync.ts)
   const syncToVideoTrack = useCallback((updates: { speed?: number; trimStart?: number; trimEnd?: number }) => {
-    setTracks((prev) => {
-      const videoTrackIdx = prev.findIndex((t) => t.type === "video");
-      if (videoTrackIdx === -1) return prev;
-      const vt = prev[videoTrackIdx];
-      if (vt.clips.length === 0) return prev;
-      const clip = { ...vt.clips[0] };
-      if (updates.speed !== undefined) clip.speed = updates.speed;
-      if (updates.trimStart !== undefined) clip.trimStart = updates.trimStart;
-      if (updates.trimEnd !== undefined) clip.trimEnd = updates.trimEnd;
-      const newTracks = [...prev];
-      newTracks[videoTrackIdx] = { ...vt, clips: [clip, ...vt.clips.slice(1)] };
-      return newTracks;
-    });
+    setTracks((prev) => editFirstVideoClip(prev, updates));
   }, []);
+
+  // Directly-manipulated model state (timeline clips, keyframes, clip tools, "apply to all",
+  // overlays, stickers, markers) lives in local state; commit the fields the user changed since
+  // they were derived from the project (rules: lib/editor-sync.ts) so autosave persists them.
+  const syncBaseline = useRef<SyncFields | null>(null);
+  useEffect(() => {
+    if (!project) return;
+    const local = { tracks, textOverlays, stickers, beatMarkers, markers };
+    const payload = buildSyncPayload(local, syncBaseline.current);
+    if (!payload) return;
+    syncBaseline.current = local;
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload, at: Date.now() });
+  }, [tracks, textOverlays, stickers, beatMarkers, markers, dispatch]);
 
   const panelHeight = useSharedValue(0);
   const panelOpacity = useSharedValue(0);
@@ -258,27 +278,34 @@ export default function EditorScreen() {
     isPlaying: player.playing,
   });
 
+  // (Re-)derive all local mirrors from the project when it is opened and after undo/redo, so a
+  // later edit never sends stale local values back over the restored snapshot.
   useEffect(() => {
-    if (project) {
-      setTrimStart(project.trimStart);
-      setTrimEnd(project.trimEnd);
-      if (project.filter) {
-        setSelectedFilter(project.filter.id);
-        setFilterIntensity(project.filter.intensity);
-      }
-      if (project.textOverlay) {
-        setTextInput(project.textOverlay.text);
-        setTextColor(project.textOverlay.color);
-        setTextPosition(project.textOverlay.position);
-        setTextSize(project.textOverlay.fontSize);
-      }
-      setSpeed(project.speed);
-      setFrameLayout(project.frameLayout ?? "single");
-      setFrameSlots(project.frameSlots ?? []);
-      setTextOverlays(project.textOverlays ?? []);
-      setTracks(project.tracks ?? createDefaultTracks(project.videoUri, project.duration));
-    }
-  }, [project?.id]);
+    const d = derivedRef.current?.state;
+    if (!project || !d) return;
+    setSelectedFilter(d.selectedFilter);
+    setFilterIntensity(d.filterIntensity);
+    setTextInput(d.textInput);
+    setTextColor(d.textColor);
+    setTextPosition(d.textPosition);
+    setTextSize(d.textSize);
+    setSelectedBgm(d.selectedBgm);
+    setBgmVolume(d.bgmVolume);
+    setFrameLayout(d.frameLayout);
+    setFrameSlots(d.frameSlots);
+    setTextOverlays(d.textOverlays);
+    setTracks(d.tracks);
+    setEffects(d.effects);
+    setColorAdj(d.colorAdj);
+    setStickers(d.stickers);
+    setBeatMarkers(d.beatMarkers);
+    setMarkers(d.markers);
+    setLoudnessTarget(d.loudnessTarget);
+    const tp = transitionPanelState(d.tracks, selectedClipId);
+    setSelectedTransition(tp.type);
+    setTransitionDuration(tp.duration);
+    syncBaseline.current = pickSyncFields(d);
+  }, [state.openRevision, state.historyRevision]);
 
   // ---- Sync timeline track state to video player ----
 
@@ -423,16 +450,6 @@ export default function EditorScreen() {
     return () => clearInterval(interval);
   }, [player, isPlaying, effectivePlayerState.trimStart, effectivePlayerState.trimEnd, getWebVideoElement, tracks]);
 
-  // Also sync the legacy speed state with track speed
-  useEffect(() => {
-    setSpeed(effectivePlayerState.speed);
-  }, [effectivePlayerState.speed]);
-
-  // Sync legacy trim state with track trim
-  useEffect(() => {
-    setTrimStart(effectivePlayerState.trimStart);
-    setTrimEnd(effectivePlayerState.trimEnd);
-  }, [effectivePlayerState.trimStart, effectivePlayerState.trimEnd]);
 
   const togglePlay = useCallback(() => {
     if (Platform.OS !== "web") {
@@ -463,98 +480,46 @@ export default function EditorScreen() {
     [activePanel, panelHeight, panelOpacity, isLandscape]
   );
 
+  // Latest local values, read by applyChanges at call time (never a stale closure).
+  const latestLocal = useRef<EditorLocalState | null>(null);
+  latestLocal.current = {
+    tracks, textOverlays, stickers, beatMarkers, markers,
+    trimStart, trimEnd, speed,
+    selectedFilter, filterIntensity, textInput, textColor, textPosition, textSize,
+    selectedBgm, bgmVolume, frameLayout, frameSlots, effects, colorAdj, loudnessTarget,
+  };
+
   const applyChanges = useCallback(() => {
-    if (!project) return;
+    if (!project || !latestLocal.current) return;
     if (Platform.OS !== "web") {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
 
-    const updates: any = {
-      trimStart,
-      trimEnd,
-      speed,
-    };
-
-    if (selectedFilter !== "original") {
-      updates.filter = {
-        id: selectedFilter,
-        name: FILTERS.find((f) => f.id === selectedFilter)?.name ?? "",
-        intensity: filterIntensity,
-      };
-    } else {
-      updates.filter = null;
-    }
-
-    if (textInput.trim()) {
-      updates.textOverlay = {
-        text: textInput,
-        fontSize: textSize,
-        color: textColor,
-        position: textPosition,
-        bold: false,
-        italic: false,
-      };
-    } else {
-      updates.textOverlay = null;
-    }
-
-    if (selectedBgm) {
-      const track = BGM_TRACKS.find((t) => t.id === selectedBgm);
-      if (track) {
-        updates.bgmTrack = {
-          id: track.id,
-          title: track.title,
-          category: track.category,
-          uri: "",
-          duration: track.duration,
-          volume: bgmVolume,
-        };
-      }
-    }
-
-    updates.frameLayout = frameLayout;
-    updates.frameSlots = frameSlots;
-    updates.textOverlays = textOverlays;
-    updates.tracks = tracks;
-    updates.effects = effects;
-    updates.colorAdjustments = colorAdj;
-    updates.stickers = stickers;
-    updates.beatMarkers = beatMarkers;
-    updates.markers = markers;
-    const lPreset = LOUDNESS_PRESETS.find((p) => p.target === loudnessTarget);
-    if (lPreset) updates.loudnessSettings = { target: loudnessTarget, targetLUFS: lPreset.lufs, truePeakLimit: lPreset.truePeak };
+    const local = latestLocal.current;
+    const updates = buildApplyUpdates(local, {
+      filterName: (id) => FILTERS.find((f) => f.id === id)?.name ?? "",
+      bgm: (id) => BGM_TRACKS.find((t) => t.id === id),
+    }, project.bgmTrack);
+    // Apply also commits the live fields; they are now the sync baseline.
+    syncBaseline.current = pickSyncFields(local);
 
     dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: updates });
     setActivePanel("none");
     panelOpacity.value = withTiming(0, { duration: 150 });
     panelHeight.value = withTiming(0, { duration: 250 });
-  }, [
-    project,
-    trimStart,
-    trimEnd,
-    speed,
-    selectedFilter,
-    filterIntensity,
-    textInput,
-    textSize,
-    textColor,
-    textPosition,
-    selectedBgm,
-    bgmVolume,
-    frameLayout,
-    frameSlots,
-    textOverlays,
-    tracks,
-    dispatch,
-    panelHeight,
-  ]);
+  }, [project, dispatch, panelOpacity, panelHeight]);
+
+  const previewWidthRef = useRef(0);
 
   const goToExport = useCallback(() => {
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
     applyChanges();
-    router.push("/export" as any);
+    router.push({
+      pathname: "/export",
+      params: previewWidthRef.current > 0 ? { previewWidth: String(Math.round(previewWidthRef.current)) } : {},
+    } as any);
   }, [applyChanges, router]);
 
   if (!project) {
@@ -602,7 +567,7 @@ export default function EditorScreen() {
   })();
 
   const renderVideoPreview = () => (
-    <View style={[
+    <View onLayout={(e) => { previewWidthRef.current = e.nativeEvent.layout.width; }} style={[
       styles.previewContainer,
       isLandscape && styles.previewContainerLandscape,
       isFullscreenPreview && { flex: 1 },
@@ -976,8 +941,7 @@ export default function EditorScreen() {
 
   const renderTrimPanel = () => {
     const duration = project.duration || 1;
-    const stepSmall = duration > 60 ? 1.0 : 0.5;
-    const stepLarge = duration > 60 ? 5.0 : 2.0;
+    const { small: stepSmall, large: stepLarge } = trimSteps(tracks);
 
     return (
       <View style={styles.panelInner}>
@@ -994,9 +958,7 @@ export default function EditorScreen() {
             <View style={styles.trimBtns}>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.max(0, trimStart - stepLarge);
-                  setTrimStart(newVal);
-                  syncToVideoTrack({ trimStart: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "start", -stepLarge));
                   if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 }}
                 style={({ pressed }) => [
@@ -1009,9 +971,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.max(0, trimStart - stepSmall);
-                  setTrimStart(newVal);
-                  syncToVideoTrack({ trimStart: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "start", -stepSmall));
                 }}
                 style={({ pressed }) => [
                   styles.trimBtn,
@@ -1023,9 +983,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.min(trimEnd - 0.5, trimStart + stepSmall);
-                  setTrimStart(newVal);
-                  syncToVideoTrack({ trimStart: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "start", stepSmall));
                 }}
                 style={({ pressed }) => [
                   styles.trimBtn,
@@ -1037,9 +995,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.min(trimEnd - 0.5, trimStart + stepLarge);
-                  setTrimStart(newVal);
-                  syncToVideoTrack({ trimStart: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "start", stepLarge));
                   if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 }}
                 style={({ pressed }) => [
@@ -1063,9 +1019,7 @@ export default function EditorScreen() {
             <View style={styles.trimBtns}>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.max(trimStart + 0.5, trimEnd - stepLarge);
-                  setTrimEnd(newVal);
-                  syncToVideoTrack({ trimEnd: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "end", -stepLarge));
                   if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 }}
                 style={({ pressed }) => [
@@ -1078,9 +1032,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.max(trimStart + 0.5, trimEnd - stepSmall);
-                  setTrimEnd(newVal);
-                  syncToVideoTrack({ trimEnd: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "end", -stepSmall));
                 }}
                 style={({ pressed }) => [
                   styles.trimBtn,
@@ -1092,9 +1044,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.min(duration, trimEnd + stepSmall);
-                  setTrimEnd(newVal);
-                  syncToVideoTrack({ trimEnd: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "end", stepSmall));
                 }}
                 style={({ pressed }) => [
                   styles.trimBtn,
@@ -1106,9 +1056,7 @@ export default function EditorScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  const newVal = Math.min(duration, trimEnd + stepLarge);
-                  setTrimEnd(newVal);
-                  syncToVideoTrack({ trimEnd: newVal });
+                  setTracks((prev) => nudgeFirstClipTrim(prev, "end", stepLarge));
                   if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 }}
                 style={({ pressed }) => [
@@ -1126,9 +1074,7 @@ export default function EditorScreen() {
         <View style={styles.trimQuickActions}>
           <Pressable
             onPress={() => {
-              setTrimStart(0);
-              setTrimEnd(duration);
-              syncToVideoTrack({ trimStart: 0, trimEnd: duration });
+              setTracks((prev) => presetFirstClipTrim(prev, "reset"));
             }}
             style={({ pressed }) => [
               styles.trimQuickBtn,
@@ -1140,13 +1086,7 @@ export default function EditorScreen() {
           </Pressable>
           <Pressable
             onPress={() => {
-              const mid = duration / 2;
-              const quarter = duration / 4;
-              const newStart = Math.max(0, mid - quarter);
-              const newEnd = Math.min(duration, mid + quarter);
-              setTrimStart(newStart);
-              setTrimEnd(newEnd);
-              syncToVideoTrack({ trimStart: newStart, trimEnd: newEnd });
+              setTracks((prev) => presetFirstClipTrim(prev, "middle"));
             }}
             style={({ pressed }) => [
               styles.trimQuickBtn,
@@ -1158,10 +1098,7 @@ export default function EditorScreen() {
           </Pressable>
           <Pressable
             onPress={() => {
-              const newEnd = Math.min(duration, 30);
-              setTrimStart(0);
-              setTrimEnd(newEnd);
-              syncToVideoTrack({ trimStart: 0, trimEnd: newEnd });
+              setTracks((prev) => presetFirstClipTrim(prev, "first30"));
             }}
             style={({ pressed }) => [
               styles.trimQuickBtn,
@@ -2075,7 +2012,6 @@ export default function EditorScreen() {
             <Pressable
               key={preset.value}
               onPress={() => {
-                setSpeed(preset.value);
                 syncToVideoTrack({ speed: preset.value });
                 if (Platform.OS !== "web")
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -2108,7 +2044,6 @@ export default function EditorScreen() {
             <Pressable
               key={preset.value}
               onPress={() => {
-                setSpeed(preset.value);
                 syncToVideoTrack({ speed: preset.value });
                 if (Platform.OS !== "web")
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -2141,7 +2076,6 @@ export default function EditorScreen() {
             <Pressable
               key={preset.value}
               onPress={() => {
-                setSpeed(preset.value);
                 syncToVideoTrack({ speed: preset.value });
                 if (Platform.OS !== "web")
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -4234,24 +4168,13 @@ export default function EditorScreen() {
                   currentTime={currentPlaybackTime}
                   onTracksChange={(newTracks) => {
                     setTracks(newTracks);
-                    const vt = newTracks.find((t) => t.type === "video");
-                    if (vt && vt.clips.length > 0) {
-                      const clip = vt.clips[0];
-                      setSpeed(clip.speed);
-                      setTrimStart(clip.trimStart);
-                      setTrimEnd(clip.trimEnd);
-                    }
                   }}
                   onClipSelect={(trackId, clipId) => {
                     setSelectedClipId(clipId || null);
                     if (clipId) {
-                      const clip = tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
-                      if (clip?.transition) {
-                        setSelectedTransition(clip.transition.type);
-                        setTransitionDuration(clip.transition.duration);
-                      } else {
-                        setSelectedTransition("none");
-                      }
+                      const tp = transitionPanelState(tracks, clipId);
+                      setSelectedTransition(tp.type);
+                      setTransitionDuration(tp.duration);
                     }
                   }}
                   selectedClipId={selectedClipId}
@@ -4362,24 +4285,13 @@ export default function EditorScreen() {
               currentTime={currentPlaybackTime}
               onTracksChange={(newTracks) => {
                 setTracks(newTracks);
-                const vt = newTracks.find((t) => t.type === "video");
-                if (vt && vt.clips.length > 0) {
-                  const clip = vt.clips[0];
-                  setSpeed(clip.speed);
-                  setTrimStart(clip.trimStart);
-                  setTrimEnd(clip.trimEnd);
-                }
               }}
               onClipSelect={(trackId, clipId) => {
                     setSelectedClipId(clipId || null);
                     if (clipId) {
-                      const clip = tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
-                      if (clip?.transition) {
-                        setSelectedTransition(clip.transition.type);
-                        setTransitionDuration(clip.transition.duration);
-                      } else {
-                        setSelectedTransition("none");
-                      }
+                      const tp = transitionPanelState(tracks, clipId);
+                      setSelectedTransition(tp.type);
+                      setTransitionDuration(tp.duration);
                     }
                   }}
               selectedClipId={selectedClipId}

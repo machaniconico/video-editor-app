@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect, useId } from "react";
 import {
   Text,
   View,
@@ -6,9 +6,10 @@ import {
   StyleSheet,
   Platform,
   ActivityIndicator,
+  BackHandler,
   ScrollView,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as Sharing from "expo-sharing";
 import Animated, {
@@ -21,7 +22,10 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useEditor } from "@/lib/editor-context";
-import { runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
+import { startAwakeExport } from "@/lib/export-keep-awake";
+import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
+
+import { ExportError, ExportUnavailableError } from "@/lib/export-runner";
 
 type ExportState = "settings" | "exporting" | "complete" | "error";
 type Quality = ExportSettings["quality"];
@@ -48,6 +52,7 @@ const CODEC_OPTIONS: { key: Codec; label: string; desc: string }[] = [
 export default function ExportScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { previewWidth: previewWidthParam } = useLocalSearchParams<{ previewWidth?: string }>();
   const { state } = useEditor();
   const project = state.currentProject;
 
@@ -59,49 +64,91 @@ export default function ExportScreen() {
   const [errorMessage, setErrorMessage] = useState("");
   const [exportedUri, setExportedUri] = useState<string | null>(null);
   const progress = useSharedValue(0);
-  const abortRef = useRef(false);
+  const activeExport = useRef<ReturnType<typeof startAwakeExport<string>> | null>(null);
+  const keepAwakeTag = `video-export-${useId()}`;
+  const mounted = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const requestCancel = useCallback(() => {
+    if (activeExport.current?.cancel()) {
+      setCancelling(true);
+      setProgressMessage("キャンセル中…");
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeExport.current?.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (exportState !== "exporting") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      requestCancel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [exportState, requestCancel]);
 
   const progressStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
   }));
 
   const startExport = useCallback(async () => {
-    if (!project) return;
-    if (Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
+    if (!project || activeExport.current || Platform.OS === "web") return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     setExportState("exporting");
     setProgressMessage("準備中...");
     progress.value = 0;
-    abortRef.current = false;
+    setSaving(false);
+    setCancelling(false);
 
-    const settings: ExportSettings = { quality, fps, codec };
+    const parsedPreviewWidth = Number(previewWidthParam);
+    const settings: ExportSettings = {
+      quality,
+      fps,
+      codec,
+      ...(parsedPreviewWidth > 0 ? { previewWidth: parsedPreviewWidth } : {}),
+    };
 
     const onProgress = (p: ExportProgress) => {
-      if (abortRef.current) return;
+      if (!mounted.current) return;
+      if (p.phase === "saving") setSaving(true);
       progress.value = withTiming(p.progress, { duration: 200 });
       setProgressMessage(p.message);
     };
 
     try {
-      const uri = await runExport(project, settings, onProgress);
-      if (abortRef.current) return;
+      activeExport.current = startAwakeExport(
+        keepAwakeTag, () => runExport(project, settings, onProgress), cancelExport,
+      );
+      const uri = await activeExport.current.result;
+      if (!mounted.current) return;
 
       setExportedUri(uri);
       setExportState("complete");
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      if (!mounted.current) return;
+      if (error instanceof ExportError && error.code === "E_CANCELLED") {
+        setExportState("settings");
+        progress.value = 0;
+        return;
       }
-    } catch (e: any) {
-      if (abortRef.current) return;
-      setErrorMessage(e?.message ?? "エクスポートに失敗しました");
+      setErrorMessage(error instanceof ExportUnavailableError
+        ? "書き出しには iOS または Android の開発ビルドが必要です。"
+        : error instanceof Error ? error.message : "エクスポートに失敗しました");
       setExportState("error");
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      activeExport.current = null;
     }
-  }, [project, quality, fps, codec, progress]);
+  }, [project, quality, fps, codec, progress, previewWidthParam, keepAwakeTag]);
 
   const handleShare = useCallback(async () => {
     const uri = exportedUri ?? project?.videoUri;
@@ -148,13 +195,18 @@ export default function ExportScreen() {
         {/* Header */}
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={exportState === "exporting" ? "エクスポートをキャンセル" : "閉じる"}
+            disabled={exportState === "exporting" && (saving || cancelling)}
+            hitSlop={10}
             onPress={() => {
-              if (exportState === "exporting") {
-                abortRef.current = true;
-              }
-              router.back();
+              if (exportState === "exporting") requestCancel();
+              else router.back();
             }}
-            style={({ pressed }) => [styles.headerBtn, pressed && { opacity: 0.6 }]}
+            style={({ pressed }) => [
+              styles.headerBtn,
+              (pressed || (exportState === "exporting" && (saving || cancelling))) && { opacity: 0.5 },
+            ]}
           >
             <IconSymbol name="xmark" size={22} color={colors.foreground} />
           </Pressable>
@@ -315,10 +367,13 @@ export default function ExportScreen() {
 
             {/* Export Button */}
             <Pressable
+              accessibilityRole="button"
+              disabled={Platform.OS === "web"}
               onPress={startExport}
               style={({ pressed }) => [
                 styles.exportButton,
                 { backgroundColor: colors.primary },
+                Platform.OS === "web" && { opacity: 0.5 },
                 pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
               ]}
             >
@@ -341,17 +396,16 @@ export default function ExportScreen() {
                 style={[styles.progressFill, { backgroundColor: colors.primary }, progressStyle]}
               />
             </View>
-            <Text style={[styles.progressMessage, { color: colors.muted }]}>
+            <Text accessibilityLiveRegion="polite" style={[styles.progressMessage, { color: colors.muted }]}>
               {progressMessage}
             </Text>
             <Pressable
-              onPress={() => {
-                abortRef.current = true;
-                setExportState("settings");
-                progress.value = 0;
-              }}
+              accessibilityRole="button"
+              disabled={saving || cancelling}
+              onPress={requestCancel}
               style={({ pressed }) => [
                 styles.cancelBtn,
+                (saving || cancelling) && { opacity: 0.5 },
                 { borderColor: colors.border },
                 pressed && { opacity: 0.7 },
               ]}

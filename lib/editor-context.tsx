@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useReducer, useCallback } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { createContext, useContext, useReducer, useCallback, useEffect, useRef } from "react";
+import { newProjectId, openKey, projectStore, shouldAutosave } from "./autosave";
 
 // Types
 
@@ -965,12 +965,23 @@ interface EditorState {
   past: VideoProject[];
   /** Redo stack – future snapshots of currentProject */
   future: VideoProject[];
+  /** Incremented by UNDO/REDO so views holding local mirrors re-derive them from currentProject. */
+  historyRevision: number;
+  /** Open token: incremented by every SET_CURRENT_PROJECT (even of the same project) so views re-derive local state and opening is never mistaken for an edit. */
+  openRevision: number;
+  /** Incremented whenever `projects` is mutated locally (anything but SET_PROJECTS). */
+  projectsRevision: number;
+  /** `at` of the last SYNC that changed the project; null after any other history action. */
+  lastSyncAt: number | null;
 }
 
 type EditorAction =
-  | { type: "SET_PROJECTS"; payload: VideoProject[] }
+  /** `basedOn`: projectsRevision when the load producing `payload` started. */
+  | { type: "SET_PROJECTS"; payload: VideoProject[]; basedOn?: number }
   | { type: "SET_CURRENT_PROJECT"; payload: VideoProject | null }
   | { type: "UPDATE_CURRENT_PROJECT"; payload: Partial<VideoProject> }
+  /** `at`: caller's timestamp (ms) used to coalesce bursts into one undo entry. */
+  | { type: "SYNC_CURRENT_PROJECT"; payload: Partial<VideoProject>; at?: number }
   | { type: "ADD_PROJECT"; payload: VideoProject }
   | { type: "DELETE_PROJECT"; payload: string }
   | { type: "SET_LOADING"; payload: boolean }
@@ -985,14 +996,48 @@ const initialState: EditorState = {
   activePanel: "none",
   past: [],
   future: [],
+  historyRevision: 0,
+  projectsRevision: 0,
+  lastSyncAt: null,
+  openRevision: 0,
 };
 
-function editorReducer(state: EditorState, action: EditorAction): EditorState {
+// undefined / null / [] are the same "empty" value for change detection.
+const norm = (v: unknown) => (v == null || (Array.isArray(v) && v.length === 0) ? "" : JSON.stringify(v));
+
+const SYNC_COALESCE_MS = 1000;
+const HISTORY_ACTIONS = new Set(["SET_CURRENT_PROJECT", "UPDATE_CURRENT_PROJECT", "UNDO", "REDO"]);
+
+export function editorReducer(state: EditorState, action: EditorAction): EditorState {
+  let next = reduce(state, action);
+  if (HISTORY_ACTIONS.has(action.type) && next !== state && next.lastSyncAt != null) next = { ...next, lastSyncAt: null };
+  return next.projects !== state.projects && action.type !== "SET_PROJECTS"
+    ? { ...next, projectsRevision: (state.projectsRevision ?? 0) + 1 }
+    : next;
+}
+
+/**
+ * Loaded list vs local mutations: if the local list was not mutated since the load started
+ * (basedOn matches), the loaded list replaces it. Otherwise local wins: loaded projects are
+ * replaced by their local version, projects only present locally (e.g. created meanwhile) are
+ * kept at the front, and projects only in the loaded list are added. (Deletions made during the
+ * load are already filtered out by projectStore.load.)
+ */
+export function mergeLoadedProjects(local: VideoProject[], loaded: VideoProject[], stale: boolean): VideoProject[] {
+  if (!stale) return loaded;
+  const localById = new Map(local.map((p) => [p.id, p]));
+  const loadedIds = new Set(loaded.map((p) => p.id));
+  return [...local.filter((p) => !loadedIds.has(p.id)), ...loaded.map((p) => localById.get(p.id) ?? p)];
+}
+
+function reduce(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
-    case "SET_PROJECTS":
-      return { ...state, projects: action.payload };
+    case "SET_PROJECTS": {
+      const stale = action.basedOn !== undefined && action.basedOn !== (state.projectsRevision ?? 0);
+      return { ...state, projects: mergeLoadedProjects(state.projects, action.payload, stale) };
+    }
     case "SET_CURRENT_PROJECT":
-      return { ...state, currentProject: action.payload, past: [], future: [] };
+      return { ...state, currentProject: action.payload, past: [], future: [], openRevision: (state.openRevision ?? 0) + 1 };
     case "UPDATE_CURRENT_PROJECT": {
       if (!state.currentProject) return state;
       const updated = { ...state.currentProject, ...action.payload, updatedAt: new Date().toISOString() };
@@ -1003,6 +1048,31 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
         past: newPast,
         future: [],
+      };
+    }
+    case "SYNC_CURRENT_PROJECT": {
+      // Commit of directly-manipulated editor state, no-op if nothing changed. A real change is a
+      // new history entry: the pre-edit snapshot is pushed onto `past` and `future` is cleared.
+      // Bursts (e.g. drags) are coalesced: a SYNC with 0 <= at - lastSyncAt < SYNC_COALESCE_MS after
+      // the previous changing SYNC, with no other history action in between, pushes no entry.
+      if (!state.currentProject) return state;
+      const cur = state.currentProject as unknown as Record<string, unknown>;
+      const changed = Object.entries(action.payload).some(
+        ([k, v]) => v !== cur[k] && norm(v) !== norm(cur[k])
+      );
+      if (!changed) return state;
+      const updated = { ...state.currentProject, ...action.payload, updatedAt: new Date().toISOString() };
+      const at = action.at ?? null;
+      // Only a forward step shorter than the window coalesces (a clock rollback starts a new entry).
+      const delta = at !== null && state.lastSyncAt != null ? at - state.lastSyncAt : -1;
+      const coalesce = delta >= 0 && delta < SYNC_COALESCE_MS;
+      return {
+        ...state,
+        currentProject: updated,
+        projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
+        past: coalesce ? state.past : [...state.past, state.currentProject].slice(-MAX_HISTORY),
+        future: [],
+        lastSyncAt: at,
       };
     }
     case "ADD_PROJECT":
@@ -1027,6 +1097,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         projects: state.projects.map((p) => (p.id === previous.id ? previous : p)),
         past: newPast,
         future: [state.currentProject, ...state.future].slice(0, MAX_HISTORY),
+        historyRevision: (state.historyRevision ?? 0) + 1,
       };
     }
     case "REDO": {
@@ -1039,6 +1110,7 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
         projects: state.projects.map((p) => (p.id === next.id ? next : p)),
         past: [...state.past, state.currentProject].slice(-MAX_HISTORY),
         future: newFuture,
+        historyRevision: (state.historyRevision ?? 0) + 1,
       };
     }
     default:
@@ -1114,7 +1186,12 @@ interface EditorContextType {
   state: EditorState;
   dispatch: React.Dispatch<EditorAction>;
   loadProjects: () => Promise<void>;
-  saveProjects: (projects: VideoProject[]) => Promise<void>;
+  /** Insert or update one stored project (serialized with autosave). */
+  upsertProject: (project: VideoProject) => Promise<void>;
+  /** Delete one stored project; pending/later saves of it are dropped. */
+  removeProject: (id: string) => Promise<void>;
+  /** Immediately write any pending debounced edit to storage. */
+  flushAutosave: () => Promise<void>;
   createProject: (videoUri: string, duration: number, thumbnailUri: string | null, aspectRatio?: string) => VideoProject;
   undo: () => void;
   redo: () => void;
@@ -1124,19 +1201,21 @@ interface EditorContextType {
 
 const EditorContext = createContext<EditorContextType | null>(null);
 
-const STORAGE_KEY = "video_editor_projects";
 
 export function EditorProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(editorReducer, initialState);
 
+  const projectsRevision = useRef(0);
+  projectsRevision.current = state.projectsRevision;
+
   const loadProjects = useCallback(async () => {
+    const basedOn = projectsRevision.current;
     try {
       dispatch({ type: "SET_LOADING", payload: true });
-      const stored = await AsyncStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const projects: VideoProject[] = JSON.parse(stored);
-        dispatch({ type: "SET_PROJECTS", payload: projects });
-      }
+      await projectStore.flush();
+      // Read on the write queue; ids deleted (or being deleted) meanwhile are filtered out.
+      const projects: VideoProject[] | null = await projectStore.load();
+      if (projects) dispatch({ type: "SET_PROJECTS", payload: projects, basedOn });
     } catch (e) {
       console.warn("Failed to load projects:", e);
     } finally {
@@ -1144,13 +1223,30 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const saveProjects = useCallback(async (projects: VideoProject[]) => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-    } catch (e) {
-      console.warn("Failed to save projects:", e);
+  const upsertProject = useCallback((project: VideoProject) => projectStore.upsert(project), []);
+  const removeProject = useCallback((id: string) => projectStore.remove(id), []);
+
+  const autosaver = projectStore;
+  const lastOpenKey = useRef<string | null>(null);
+
+  // Debounced autosave of edits (UPDATE / SYNC / undo / redo). Opening a project (each open,
+  // even of the same project again) is not an edit and never writes.
+  useEffect(() => {
+    const cur = state.currentProject;
+    if (!cur) {
+      lastOpenKey.current = null;
+      return;
     }
-  }, []);
+    const key = openKey(cur.id, state.openRevision);
+    const prevKey = lastOpenKey.current;
+    lastOpenKey.current = key;
+    if (shouldAutosave(prevKey, key, state.past.length)) autosaver.schedule(cur);
+  }, [state.currentProject, state.past.length, state.openRevision, autosaver]);
+
+  // Flush on provider unmount (editor.tsx also flushes on leave / background).
+  useEffect(() => () => { void autosaver.flush(); }, [autosaver]);
+
+  const flushAutosave = autosaver.flush;
 
   const undo = useCallback(() => dispatch({ type: "UNDO" }), []);
   const redo = useCallback(() => dispatch({ type: "REDO" }), []);
@@ -1161,7 +1257,7 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
     (videoUri: string, duration: number, thumbnailUri: string | null, aspectRatio?: string): VideoProject => {
       const now = new Date().toISOString();
       const project: VideoProject = {
-        id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: newProjectId(),
         title: `プロジェクト ${state.projects.length + 1}`,
         videoUri,
         thumbnailUri,
@@ -1188,7 +1284,7 @@ export function EditorProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <EditorContext.Provider value={{ state, dispatch, loadProjects, saveProjects, createProject, undo, redo, canUndo, canRedo }}>
+    <EditorContext.Provider value={{ state, dispatch, loadProjects, upsertProject, removeProject, flushAutosave, createProject, undo, redo, canUndo, canRedo }}>
       {children}
     </EditorContext.Provider>
   );

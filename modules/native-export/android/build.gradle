@@ -1,0 +1,31 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+android {
+  namespace 'expo.modules.nativeexport'
+  ndkVersion rootProject.ext.ndkVersion
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+  externalNativeBuild {
+    cmake {
+      path 'src/main/cpp/CMakeLists.txt'
+      version '3.22.1'
+    }
+  }
+}
+
+dependencies {
+  // Keep in sync with expo-video and expo-audio.
+  def media3Version = '1.8.0'
+  implementation "androidx.media3:media3-transformer:${media3Version}"
+  implementation "androidx.media3:media3-effect:${media3Version}"
+  implementation "androidx.media3:media3-common:${media3Version}"
+  implementation 'androidx.lifecycle:lifecycle-process:2.8.7'
+
+  testImplementation 'junit:junit:4.13.2'
+  implementation 'com.google.code.gson:gson:2.11.0'
+}

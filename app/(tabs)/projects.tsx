@@ -20,7 +20,7 @@ import { useEditor, type VideoProject } from "@/lib/editor-context";
 export default function ProjectsScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { state, dispatch, loadProjects, saveProjects } = useEditor();
+  const { state, dispatch, loadProjects, removeProject } = useEditor();
 
   useEffect(() => {
     loadProjects();
@@ -41,8 +41,7 @@ export default function ProjectsScreen() {
     (project: VideoProject) => {
       const doDelete = () => {
         dispatch({ type: "DELETE_PROJECT", payload: project.id });
-        const updated = state.projects.filter((p) => p.id !== project.id);
-        saveProjects(updated);
+        void removeProject(project.id);
         if (Platform.OS !== "web") {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
@@ -59,7 +58,7 @@ export default function ProjectsScreen() {
         ]);
       }
     },
-    [dispatch, saveProjects, state.projects]
+    [dispatch, removeProject]
   );
 
   const formatDate = (dateStr: string) => {

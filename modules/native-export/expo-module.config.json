@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "ios"],
+  "ios": {
+    "modules": ["NativeExportModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.nativeexport.NativeExportModule"]
+  }
+}
