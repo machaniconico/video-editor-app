@@ -127,39 +127,6 @@ export function MultiTrackTimeline({
     if (Platform.OS !== "web") Haptics.impactAsync(style);
   }, []);
 
-  // ---- Web pointer events for trim dragging ----
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    if (!activeDrag || (activeDrag.mode !== "trim-left" && activeDrag.mode !== "trim-right")) return;
-
-    const onPointerMove = (e: PointerEvent) => {
-      const drag = dragRef.current;
-      if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
-      const dx = e.pageX - drag.startX;
-      const deltaSec = dx / ppsRef.current;
-      if (drag.mode === "trim-left") {
-        const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
-        const minDelta = -drag.originalClip.trimStart;
-        setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      } else {
-        const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
-        const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
-        setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      }
-    };
-
-    const onPointerUp = () => {
-      onTrimEnd();
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    return () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    };
-  }, [activeDrag, onTrimEnd]);
-
   // ---- Zoom controls ----
   const zoomIn = () => {
     setSecondsPerScreen((prev) => {
@@ -481,6 +448,39 @@ export function MultiTrackTimeline({
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
   }, [tracks, trimLeftDelta, trimRightDelta, onTracksChange]);
+
+  // ---- Web pointer events for trim dragging ----
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (!activeDrag || (activeDrag.mode !== "trim-left" && activeDrag.mode !== "trim-right")) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
+      const dx = e.pageX - drag.startX;
+      const deltaSec = dx / ppsRef.current;
+      if (drag.mode === "trim-left") {
+        const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
+        const minDelta = -drag.originalClip.trimStart;
+        setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
+      } else {
+        const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
+        const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
+        setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
+      }
+    };
+
+    const onPointerUp = () => {
+      onTrimEnd();
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [activeDrag, onTrimEnd]);
 
   // ---- Long press + drag move (horizontal only, same track) ----
   const startMoveDrag = (
