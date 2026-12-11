@@ -35,7 +35,8 @@ import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, 
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { applySlip, planSlipSeek, resolveSlipSeek, type SlipCommand, type SlipSeek } from "@/lib/timeline-slip";
-import { activeClipPlaybackRate, clipSpeed, computeTimelineDuration, resolvePlaybackTimelinePosition, sanitizeSourceTime, timelineToSourceTime } from "@/lib/timeline-seek";
+import { activeClipPlaybackRate, clipSpeed, resolvePlaybackTimelinePosition, sanitizeSourceTime, timelineToSourceTime } from "@/lib/timeline-seek";
+import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 import { seekVideoPlayer } from "@/lib/video-player-seek";
 import type { TimelineTrack, TransitionType, ClipTransition, Keyframe, KeyframeProperty, SpeedCurve, TextAnimationType, VideoEffect, ColorAdjustments, ColorAdjustmentKey, BlendMode, ChromaKeySettings, TimelineMarker, LoudnessTarget } from "@/lib/editor-context";
 import { getSpeedAtPosition,FONT_FAMILIES, ASPECT_RATIO_PRESETS, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
@@ -53,6 +54,22 @@ import { KeyframePanel } from "@/components/editor/keyframe-panel";
 import { ClipToolsPanel } from "@/components/editor/clip-tools-panel";
 import { AudioToolsPanel } from "@/components/editor/audio-tools-panel";
 import { MarkersPanel } from "@/components/editor/markers-panel";
+import { FrameStepBar } from "@/components/editor/frame-step-bar";
+import { adjacentFrame, applyPreviewRate, createFrameTransport, displayFrame, formatTimecode, gateTimingByPreviewRate, readPlayerTime, resolveTiming, type PreviewSourceState } from "@/lib/editor-timing";
+
+// Web: try a rate on a detached <video> first. expo-video stores any rate it is given while no
+// <video> is mounted and assigns it again on mount, where an unsupported one would throw.
+let webRateProbe: HTMLVideoElement | null = null;
+function webAcceptsRate(rate: number): boolean {
+  if (Platform.OS !== "web" || typeof document === "undefined") return true;
+  try {
+    if (!webRateProbe) webRateProbe = document.createElement("video");
+    webRateProbe.playbackRate = rate;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Filter definitions
 const FILTERS = [
@@ -213,6 +230,8 @@ export default function EditorScreen() {
     p.loop = true;
     // Initial settings will be applied by useEffect after mount
   });
+  // Frame stepping / timeline seeking (rules: lib/editor-timing.ts)
+  const [transport] = useState(() => createFrameTransport());
 
   // Apply all effective player state on mount and whenever player changes
   useEffect(() => {
@@ -223,7 +242,8 @@ export default function EditorScreen() {
         // below owns it, so this delayed callback cannot restore a stale value.
         player.volume = effectivePlayerState.volume;
         player.muted = effectivePlayerState.muted;
-        if (effectivePlayerState.trimStart > 0) {
+        // This delayed rewind must not undo a frame step / seek the user already made.
+        if (effectivePlayerState.trimStart > 0 && !transport.hasSought(player)) {
           player.currentTime = effectivePlayerState.trimStart;
         }
       } catch (e) { /* ignore */ }
@@ -235,7 +255,7 @@ export default function EditorScreen() {
             const videoEl = videos[0];
             videoEl.volume = effectivePlayerState.volume;
             videoEl.muted = effectivePlayerState.muted;
-            if (effectivePlayerState.trimStart > 0) {
+            if (effectivePlayerState.trimStart > 0 && !transport.hasSought(player)) {
               videoEl.currentTime = effectivePlayerState.trimStart;
             }
           }
@@ -383,25 +403,30 @@ export default function EditorScreen() {
     return activeClipPlaybackRate(videoTrack?.clips ?? [], activeVideoClipId, effectivePlayerState.speed);
   }, [tracks, activeVideoClipId, effectivePlayerState.speed]);
 
+  // A clip rate the preview refused (it then plays at 1x). Only the preview changes: the stored
+  // clip speed is never touched.
+  const [rateRefusal, setRateRefusal] = useState<{ player: typeof player; rate: number } | null>(null);
+
   // Apply speed changes to player (rate of the clip being played)
   useEffect(() => {
     if (!player || !Number.isFinite(playbackRate) || playbackRate <= 0) return;
     // On iOS, assigning playbackRate sets AVPlayer.rate and starts a paused player, so only
     // assign while playing. isPlaying is always scoped to the current player instance.
+    let assignPlayer = false;
     if (isPlaying) {
       try {
-        if (Platform.OS !== "ios" || player.playing) {
-          player.playbackRate = playbackRate;
-        }
-      } catch (e) { /* ignore */ }
+        assignPlayer = Platform.OS !== "ios" || player.playing;
+      } catch (e) { /* player released */ }
     }
+    // Native with nothing to assign learns nothing new, so the last verdict stands.
+    if (!assignPlayer && Platform.OS !== "web") return;
     // Also apply directly to DOM video element on Web
-    const videoEl = getWebVideoElement();
-    if (videoEl) {
-      try {
-        videoEl.playbackRate = playbackRate;
-      } catch (e) { /* ignore */ }
-    }
+    const applied = applyPreviewRate(
+      [assignPlayer ? player : null, getWebVideoElement()],
+      playbackRate,
+      { platform: Platform.OS, accepts: webAcceptsRate },
+    );
+    setRateRefusal(applied ? null : { player, rate: playbackRate });
   }, [player, isPlaying, playbackRate, getWebVideoElement]);
 
   // Apply volume changes to player
@@ -441,15 +466,70 @@ export default function EditorScreen() {
     setCurrentPlaybackTime(slip.seek.timelineTime);
   }, [tracks, player, getWebVideoElement]);
 
+  // ---- Timeline timecode / frame stepping ----
+  const [previewSource, setPreviewSource] = useState<(PreviewSourceState & { player: typeof player }) | null>(null);
+  useEffect(() => {
+    let loaded = false;
+    const read = () => {
+      try {
+        const status = player.status;
+        // Seeking re-buffers briefly ("loading"); that does not unload an already loaded source.
+        if (status === "readyToPlay") loaded = true;
+        else if (status !== "loading") loaded = false;
+        const next = { player, ready: loaded, failed: status === "error", duration: player.duration };
+        setPreviewSource((prev) =>
+          prev && prev.player === player && prev.ready === next.ready && prev.failed === next.failed && Object.is(prev.duration, next.duration)
+            ? prev
+            : next
+        );
+      } catch (e) { /* player released */ }
+    };
+    read();
+    const interval = setInterval(read, 100);
+    return () => clearInterval(interval);
+  }, [player]);
+
+  const loadedSource = previewSource?.player === player ? previewSource : null;
+  const resolvedTiming = useMemo(
+    () => resolveTiming(tracks, project?.videoUri ?? "", loadedSource ?? { ready: false, failed: false, duration: 0 }),
+    [tracks, project?.videoUri, loadedSource],
+  );
+  const timing = gateTimingByPreviewRate(resolvedTiming, rateRefusal?.player === player ? rateRefusal.rate : null);
+  const timingMap = timing.map;
+
+  // A held seek target is only valid for this project, player and mapping, and only while paused.
+  useEffect(() => () => transport.cancel(), [transport, player, project?.id, timingMap?.key]);
+  useEffect(() => {
+    const sub = player.addListener("playingChange", (event) => {
+      if (event.isPlaying) transport.cancel();
+    });
+    return () => {
+      try { sub.remove(); } catch { /* ignore */ }
+    };
+  }, [player, transport]);
+
+  // While the position is unreadable, currentPlaybackTime keeps its last safe value.
+  const [timeUnreadable, setTimeUnreadable] = useState(false);
+
   // Enforce the active clip's trim boundaries during playback & update playhead position
   useEffect(() => {
     if (!player) return;
     const interval = setInterval(() => {
       try {
-        let currentTime = player.currentTime;
         const videoEl = getWebVideoElement();
-        if (videoEl && Platform.OS === "web") {
-          currentTime = videoEl.currentTime;
+        // With a trusted mapping the position comes from the bound player: the first <video> in
+        // the document is not necessarily this preview.
+        const currentTime = readPlayerTime((timingMap ? null : videoEl) ?? player);
+        setTimeUnreadable(currentTime === null);
+        if (currentTime === null) return;
+        // A held frame step / seek target wins over the player's rounded or not-yet-updated
+        // report. It also suspends trim enforcement, since isPlaying can lag a step's pause.
+        if (timingMap && transport.hasClaim()) {
+          const held = transport.observe(player, timingMap);
+          if (held !== null && transport.hasClaim()) {
+            setCurrentPlaybackTime(held);
+            return;
+          }
         }
         const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
         // Bounds are enforced only while playing.
@@ -464,17 +544,33 @@ export default function EditorScreen() {
       }
     }, 100);
     return () => clearInterval(interval);
-  }, [player, isPlaying, getWebVideoElement, tracks, setActiveVideoClip]);
+  }, [player, isPlaying, getWebVideoElement, tracks, setActiveVideoClip, timingMap, transport]);
+
+  // Null also while the player's position is unreadable: no readout or frame stepping.
+  const transportMap = timeUnreadable ? null : timingMap;
 
   // Seek by timeline time: the player runs on source time, so apply the inverse of the
-  // playhead conversion above.
+  // playhead conversion above. With a frame mapping the transport holds the exact target;
+  // otherwise (several clips, speed curve, ...) the clip under `time` is sought directly.
   const seekToTimelineTime = useCallback((time: number) => {
     const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
     const { clip, sourceTime } = timelineToSourceTime(videoTrack?.clips ?? [], time);
     if (clip) setActiveVideoClip(clip.id);
+    if (transportMap) {
+      const sought = transport.seek(player, transportMap, time);
+      if (sought !== null) setCurrentPlaybackTime(sought);
+      return;
+    }
+    transport.cancel();
     seekVideoPlayer(sourceTime, player, getWebVideoElement());
     setCurrentPlaybackTime(sanitizeSourceTime(time));
-  }, [player, getWebVideoElement, tracks, setActiveVideoClip]);
+  }, [player, getWebVideoElement, tracks, setActiveVideoClip, transport, transportMap]);
+
+  const stepFrame = useCallback((direction: -1 | 1) => {
+    if (!transportMap) return;
+    const time = transport.step(player, transportMap, direction);
+    if (time !== null) setCurrentPlaybackTime(time);
+  }, [player, transport, transportMap]);
 
 
   const togglePlay = useCallback(() => {
@@ -484,9 +580,10 @@ export default function EditorScreen() {
     if (isPlaying) {
       player.pause();
     } else {
+      transport.cancel();
       player.play();
     }
-  }, [isPlaying, player]);
+  }, [isPlaying, player, transport]);
 
   // Web keyboard shortcuts, active only while this screen is in front.
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
@@ -577,7 +674,7 @@ export default function EditorScreen() {
   }, [applyChanges, router]);
 
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
-  const timelineTotalDuration = computeTimelineDuration(tracks, project?.duration ?? 0);
+  const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
 
   if (!project) {
     return (
@@ -1593,6 +1690,17 @@ export default function EditorScreen() {
     </View>
   );
 
+  // ---- Timecode + frame step (both orientations) ----
+  const renderFrameStepBar = () => (
+    <FrameStepBar
+      timecode={transportMap ? formatTimecode(displayFrame(transportMap, currentPlaybackTime)) : null}
+      reason={timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : null)}
+      canStepBack={!!transportMap && adjacentFrame(transportMap, currentPlaybackTime, -1) !== null}
+      canStepForward={!!transportMap && adjacentFrame(transportMap, currentPlaybackTime, 1) !== null}
+      onStep={stepFrame}
+    />
+  );
+
   // ---- LANDSCAPE LAYOUT ----
   if (isLandscape) {
     return (
@@ -1651,6 +1759,7 @@ export default function EditorScreen() {
             {/* Left: Video preview (takes most space) */}
             <View style={styles.landscapeVideoArea}>
               {renderVideoPreview()}
+              {!isFullscreenPreview && renderFrameStepBar()}
               {!isFullscreenPreview && (
                 <MultiTrackTimeline
                   tracks={tracks}
@@ -1802,6 +1911,7 @@ export default function EditorScreen() {
         {/* Timeline + Tools (hidden in fullscreen) */}
         {!isFullscreenPreview && (
           <>
+            {renderFrameStepBar()}
             <MultiTrackTimeline
               tracks={tracks}
               totalDuration={timelineTotalDuration}

@@ -22,6 +22,8 @@ import {
 } from "../lib/timeline-seek";
 import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
 import { seekVideoPlayer } from "../lib/video-player-seek";
+import { rulerTimelineDuration } from "../lib/timeline-ruler";
+import { EDITOR_FPS, formatTimecode } from "../lib/editor-timing";
 
 type C = { id: string; trimStart: number; trimEnd: number; timelineOffset: number; speed: number };
 const clip = (id: string, trimStart: number, trimEnd: number, timelineOffset: number, speed = 1): C => ({
@@ -215,6 +217,20 @@ describe("bug5: native playhead drag is relative to the grant position", () => {
 });
 
 describe("timelineToSourceTime / clipAtTimelineTime boundaries", () => {
+  it("maps playback and seeks past 24 hours on a slowed clip", () => {
+    const clips = [clip("a", 0, 21601, 0, 0.25)];
+    const tracks = [{ clips }];
+    const sourceTime = 21600.5;
+    const expectedTime = 86402;
+
+    const position = resolvePlaybackTimelinePosition(sourceTime, clips, "a", true);
+    expect(position).toEqual({ clip: clips[0], timelineTime: expectedTime });
+    expect(formatTimecode(position.timelineTime * EDITOR_FPS)).toBe("24:00:02:00");
+    expect(timelineToSourceTime(clips, expectedTime)).toEqual({ clip: clips[0], sourceTime });
+    expect(computeTimelineDuration(tracks, 21601)).toBe(86404);
+    expect(rulerTimelineDuration(tracks, 21601)).toBe(86404);
+  });
+
   it("maps through speed and offset", () => {
     const clips = [clip("a", 2, 12, 4, 2)];
     expect(timelineToSourceTime(clips, 6)).toEqual({ clip: clips[0], sourceTime: 6 });

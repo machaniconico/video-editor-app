@@ -7,8 +7,8 @@ import type { TimelineClip } from "./editor-context";
 /** Safe clip speed range; contains the UI range (0.25x-10x) so valid speeds are never changed. */
 export const MIN_CLIP_SPEED = 0.0625;
 export const MAX_CLIP_SPEED = 16;
-/** Upper bound for any timeline length (24h); keeps corrupt values from producing huge layouts. */
-export const MAX_TIMELINE_SECONDS = 24 * 60 * 60;
+/** Bounds corrupt timing values while allowing timelines longer than 24 hours. */
+export const MAX_TIMELINE_SECONDS = 10_000_000;
 /** Upper bound for ruler ticks, so a tiny interval can never build a huge array. */
 export const MAX_RULER_MARKS = 10_000;
 

@@ -7,8 +7,12 @@ import {
   StyleSheet,
   Platform,
   Alert,
+  Dimensions,
+  PixelRatio,
   GestureResponderEvent,
   LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   NativeTouchEvent,
 } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -25,7 +29,7 @@ import {
   getNextTrackColor,
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
-import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH, TIMELINE_ORIGIN_X } from "@/lib/timeline-markers";
+import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
 import { ownedTouchStep, trimGestureAction, type GestureTouchEvent, type TrimGesturePhase } from "@/lib/timeline-trim-gesture";
@@ -63,7 +67,18 @@ import {
   type SlipCommand,
   type SlipSnapshot,
 } from "@/lib/timeline-slip";
-import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, rulerMarkTimes, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
+import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
+import {
+  TIMELINE_LEADING,
+  clampMoveOffset,
+  drawableTrimRoom,
+  maxContentWidth,
+  rulerMarkTimes,
+  snapStaysDrawable,
+  timelineExtent,
+  timelineSpan,
+  type TimelineSpan,
+} from "@/lib/timeline-ruler";
 
 interface MultiTrackTimelineProps {
   tracks: TimelineTrack[];
@@ -251,6 +266,61 @@ const ClipWaveform = React.memo(function ClipWaveform({
   );
 });
 
+const formatTime = (seconds: number): string => {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+};
+
+type ScrollListener = (x: number) => void;
+
+/**
+ * Ruler marks near the scroll viewport only. Follows the horizontal scroll position through a
+ * subscription, so scrolling re-renders the marks and not the whole timeline.
+ */
+const RulerMarks = React.memo(function RulerMarks({
+  subscribeScroll,
+  viewportWidth,
+  contentWidth,
+  pixelsPerSecond,
+  interval,
+  maxTime,
+  lineColor,
+  textColor,
+}: {
+  subscribeScroll: (listener: ScrollListener) => () => void;
+  viewportWidth: number;
+  contentWidth: number;
+  pixelsPerSecond: number;
+  interval: number;
+  maxTime: number;
+  lineColor: string;
+  textColor: string;
+}) {
+  const [scrollX, setScrollX] = useState(0);
+  useEffect(() => subscribeScroll(setScrollX), [subscribeScroll]);
+
+  const times = rulerMarkTimes({ scrollX, viewportWidth, contentWidth, pixelsPerSecond, interval, maxTime });
+  return (
+    <>
+      {times.map((t) => (
+        // Hidden from screen readers: a list of tick labels is noise, the position is read from
+        // the timecode above the timeline.
+        <View
+          key={t}
+          style={[st.rulerMark, { left: TIMELINE_LEADING + t * pixelsPerSecond }]}
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View style={[st.rulerLine, { backgroundColor: lineColor }]} />
+          <Text style={[st.rulerText, { color: textColor }]}>{formatTime(t)}</Text>
+        </View>
+      ))}
+    </>
+  );
+});
+
 type DragMode = "none" | "trim-left" | "trim-right" | "move";
 
 interface DragState {
@@ -358,8 +428,44 @@ export function MultiTrackTimeline({
   const colors = useColors();
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
   const pixelsPerSecond = 300 / secondsPerScreen;
-  // Native playhead drag origin (page coordinates), set on responder grant.
+  // Finite, bounded length: a corrupt totalDuration must not hang the ruler or blow up the layout.
+  const safeTotalDuration = safeTimelineDuration(totalDuration);
+  // Layout stops at a platform-safe width; later times are not drawn (nor dragged to).
+  const extent = timelineExtent(safeTotalDuration, pixelsPerSecond, maxContentWidth(PixelRatio.get()));
+  // Latest time with a drawable x, independent of the project length (clips may run past it).
+  const maxDrawnTimeRef = useRef(extent.maxWidth / pixelsPerSecond);
+  maxDrawnTimeRef.current = extent.maxWidth / pixelsPerSecond;
+
+  // Horizontal viewport, which bounds the mounted ruler marks.
+  const [viewportWidth, setViewportWidth] = useState(() => Dimensions.get("window").width);
+  const scrollXRef = useRef(0);
+  const scrollListenerRef = useRef<ScrollListener | null>(null);
+  const subscribeScroll = useCallback((listener: ScrollListener) => {
+    scrollListenerRef.current = listener;
+    listener(scrollXRef.current);
+    return () => {
+      if (scrollListenerRef.current === listener) scrollListenerRef.current = null;
+    };
+  }, []);
+  const onTimelineScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    scrollXRef.current = x;
+    scrollListenerRef.current?.(x);
+  }, []);
+  const onTimelineLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (Number.isFinite(w) && w > 0) setViewportWidth((prev) => (prev === w ? prev : w));
+  }, []);
+
+  // Playhead drag origin (page coordinates), set when the gesture starts.
   const playheadDragRef = useRef<{ startPageX: number; startTime: number } | null>(null);
+  // Web listeners outlive the render that created them, so they read the latest values here.
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const maxSeekTimeRef = useRef(extent.maxTime);
+  maxSeekTimeRef.current = extent.maxTime;
+  const endWebSeekRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => endWebSeekRef.current?.(), []);
 
   // Clipboard state
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
@@ -403,9 +509,11 @@ export function MultiTrackTimeline({
 
   const updateSnap = useCallback((dx: number) => {
     const { mode, originalClip, snapAnchors } = dragRef.current;
-    const patch = mode !== "none" && snapAnchors
+    const snapped = mode !== "none" && snapAnchors
       ? snapClipGesture({ mode, clip: originalClip, dx, pixelsPerSecond: ppsRef.current, anchors: snapAnchors })
       : null;
+    // A snap that would put the edited edge past the drawable edge is not offered.
+    const patch = snapped && snapStaysDrawable(mode, originalClip, snapped, maxDrawnTimeRef.current) ? snapped : null;
     setSnapPatch(patch);
     return patch;
   }, []);
@@ -991,6 +1099,24 @@ export function MultiTrackTimeline({
     haptic();
   };
 
+  // A trimmed edge may not move past the last drawn time, where it would no longer sit at its real time.
+  const applyTrimDelta = useCallback((drag: DragState, deltaSec: number) => {
+    const c = drag.originalClip;
+    const speed = clipSpeed(c);
+    if (drag.mode === "trim-left") {
+      const maxDelta = c.trimEnd - c.trimStart - 0.5;
+      const minDelta = -c.trimStart;
+      const room = drawableTrimRoom(c.timelineOffset, speed, maxDrawnTimeRef.current);
+      setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, room, deltaSec)));
+    } else {
+      const maxDelta = c.duration - c.trimEnd;
+      const minDelta = -(c.trimEnd - c.trimStart - 0.5);
+      const end = c.timelineOffset + (c.trimEnd - c.trimStart) / speed;
+      const room = drawableTrimRoom(end, speed, maxDrawnTimeRef.current);
+      setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, room, deltaSec)));
+    }
+  }, []);
+
   const onTrimMove = (evt: GestureResponderEvent) => {
     if (rippleRef.current || rollRef.current) {
       modeTrimStep("move", evt.nativeEvent);
@@ -1001,17 +1127,7 @@ export function MultiTrackTimeline({
     if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
 
     const dx = evt.nativeEvent.pageX - drag.startX;
-    const deltaSec = dx / ppsRef.current;
-
-    if (drag.mode === "trim-left") {
-      const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
-      const minDelta = -drag.originalClip.trimStart;
-      setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-    } else {
-      const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
-      const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
-      setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-    }
+    applyTrimDelta(drag, dx / ppsRef.current);
     updateSnap(dx);
   };
 
@@ -1056,16 +1172,7 @@ export function MultiTrackTimeline({
       const drag = dragRef.current;
       if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
       const dx = e.pageX - drag.startX;
-      const deltaSec = dx / ppsRef.current;
-      if (drag.mode === "trim-left") {
-        const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
-        const minDelta = -drag.originalClip.trimStart;
-        setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      } else {
-        const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
-        const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
-        setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      }
+      applyTrimDelta(drag, dx / ppsRef.current);
       updateSnap(dx);
     };
 
@@ -1079,7 +1186,7 @@ export function MultiTrackTimeline({
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
-  }, [activeDrag, onTrimEnd, updateSnap]);
+  }, [activeDrag, onTrimEnd, updateSnap, applyTrimDelta]);
 
   // ---- Long press + drag move (horizontal only, same track) ----
   const startMoveDrag = (
@@ -1128,9 +1235,10 @@ export function MultiTrackTimeline({
 
     if (drag.mode !== "move") return;
     const snappedOffset = updateSnap(dx)?.timelineOffset;
-    setDragOffsetX(
-      snappedOffset === undefined ? dx : (snappedOffset - drag.originalClip.timelineOffset) * ppsRef.current
-    );
+    const offsetX = snappedOffset === undefined ? dx : (snappedOffset - drag.originalClip.timelineOffset) * ppsRef.current;
+    // Only near the platform layout limit: the preview stops where the commit will.
+    const limitX = (maxDrawnTimeRef.current - drag.originalClip.timelineOffset) * ppsRef.current;
+    setDragOffsetX(offsetX > limitX ? limitX : offsetX);
   };
 
   const onMoveEnd = () => {
@@ -1149,7 +1257,10 @@ export function MultiTrackTimeline({
 
     // Apply horizontal move (same track only)
     const deltaSec = dragOffsetX / ppsRef.current;
-    const newOffset = snapPatch?.timelineOffset ?? Math.max(0, drag.originalClip.timelineOffset + deltaSec);
+    const newOffset = clampMoveOffset(
+      snapPatch?.timelineOffset ?? Math.max(0, drag.originalClip.timelineOffset + deltaSec),
+      maxDrawnTimeRef.current,
+    );
 
     onTracksChange(tracks.map((t) => {
       if (t.id !== drag.trackId) return t;
@@ -1407,26 +1518,72 @@ export function MultiTrackTimeline({
   };
 
   // ---- Rendering ----
-  // Finite, bounded length: a corrupt totalDuration must not hang the ruler or blow up the layout.
-  const safeTotalDuration = safeTimelineDuration(totalDuration);
-  const timelineWidth = Math.max(safeTotalDuration * pixelsPerSecond, 300);
+  const timelineWidth = extent.width;
+  const contentWidth = timelineWidth + TIMELINE_LEADING;
 
   const rulerInterval = secondsPerScreen <= 10 ? 1 : secondsPerScreen <= 30 ? 5 : secondsPerScreen <= 60 ? 10 : 30;
-  const rulerMarks = rulerMarkTimes(safeTotalDuration, rulerInterval);
 
-  const markerFlags = layoutRulerMarkers(markers, safeTotalDuration, pixelsPerSecond, timelineWidth + TIMELINE_ORIGIN_X);
+  const playheadX = currentTime * pixelsPerSecond;
+  // +1: a seek clamped to extent.maxTime must not lose the playhead (and its gesture) to rounding.
+  const showPlayhead = currentTime >= 0 && currentTime <= safeTotalDuration && playheadX <= extent.maxWidth + 1;
+
+  /** Playhead time while dragging: start time plus the pointer's page-x travel since the start. */
+  const seekFromDrag = (pageX: number) => {
+    const drag = playheadDragRef.current;
+    if (!drag) return;
+    onSeekRef.current?.(computeDraggedPlayheadTime(drag.startTime, drag.startPageX, pageX, ppsRef.current, maxSeekTimeRef.current));
+  };
+
+  // One path per platform: on Web, responder and pointer events both fire for one gesture.
+  const playheadSeekHandlers = Platform.OS === "web"
+    ? {
+        onPointerDown: (e: any) => {
+          // The pointer that started the gesture owns it until it lifts or the window loses focus.
+          if (!onSeek || e.button > 0 || endWebSeekRef.current) return;
+          e.preventDefault?.();
+          const pointerId: number = e.pointerId ?? e.nativeEvent.pointerId;
+          playheadDragRef.current = { startPageX: e.pageX ?? e.nativeEvent.pageX, startTime: currentTime };
+          const onMove = (me: PointerEvent) => {
+            if (me.pointerId === pointerId) seekFromDrag(me.pageX);
+          };
+          const endSeek = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onEnd);
+            window.removeEventListener("pointercancel", onEnd);
+            window.removeEventListener("blur", endSeek);
+            playheadDragRef.current = null;
+            endWebSeekRef.current = null;
+          };
+          const onEnd = (pe: PointerEvent) => {
+            if (pe.pointerId === pointerId) endSeek();
+          };
+          endWebSeekRef.current = endSeek;
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onEnd);
+          window.addEventListener("pointercancel", onEnd);
+          window.addEventListener("blur", endSeek);
+        },
+      }
+    : {
+        onStartShouldSetResponder: () => !!onSeek,
+        onMoveShouldSetResponder: () => !!onSeek,
+        onResponderTerminationRequest: () => false,
+        onResponderGrant: (evt: GestureResponderEvent) => {
+          playheadDragRef.current = { startPageX: evt.nativeEvent.pageX, startTime: currentTime };
+          return true; // Android: keep the surrounding ScrollView from taking over the drag
+        },
+        onResponderMove: (evt: GestureResponderEvent) => seekFromDrag(evt.nativeEvent.pageX),
+        onResponderRelease: () => { playheadDragRef.current = null; },
+        onResponderTerminate: () => { playheadDragRef.current = null; },
+      };
+
+  const markerFlags = layoutRulerMarkers(markers, extent.maxTime, pixelsPerSecond, contentWidth);
   const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
   const markerTicks = markerFlags.flatMap(summaryTicks);
   const markerTickTop = MARKER_LANE_PADDING + markerRows * MARKER_ROW_HEIGHT;
   const markerLaneHeight = markerRows > 0
     ? markerTickTop + (markerTicks.length > 0 ? MARKER_TICK_STRIP_HEIGHT : 0) + MARKER_LANE_PADDING
     : 0;
-
-  const formatTime = (seconds: number): string => {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${String(s).padStart(2, "0")}`;
-  };
 
   const getTrackIcon = (type: TrackType): any => {
     switch (type) {
@@ -1491,8 +1648,17 @@ export function MultiTrackTimeline({
     const { trimStart: visualTrimStart, trimEnd: visualTrimEnd, timelineOffset: visualOffset } =
       sanitizeClipTiming(visualTiming);
     const visualDuration = Math.max(0, clipEndTime(visualTiming) - visualOffset);
-    const clipWidth = visualDuration * pixelsPerSecond;
-    const clipLeft = visualOffset * pixelsPerSecond;
+    // Own geometry check: clips past the drawable width are skipped, ones running past it are cut.
+    let span: TimelineSpan | null = timelineSpan(visualOffset, visualDuration, pixelsPerSecond, extent.maxWidth);
+    if (!span) {
+      // Unmounting a native responder mid-gesture would strand it; park the clip at the edge.
+      if (!isDragging && !isLeftHandleActive && !isRightHandleActive) return null;
+      span = { left: extent.maxWidth, width: 0, endClipped: true };
+    }
+    const clipWidth = span.width;
+    const clipLeft = span.left;
+    // A cut end is not at its real time, so it gets no trim handle (unless being trimmed right now).
+    const showRightHandle = !span.endClipped || isRightHandleActive;
 
     return (
       <View
@@ -1655,7 +1821,8 @@ export function MultiTrackTimeline({
                   return arr.findIndex((k) => Math.abs(k.time - kf.time) < 0.05) === i;
                 })
                 .map((kf) => {
-                  const leftPct = visualDuration > 0 ? (kf.time / visualDuration) * 100 : 0;
+                  const pct = visualDuration > 0 ? (kf.time / visualDuration) * 100 : 0;
+                  const leftPct = Number.isFinite(pct) ? pct : 0;
                   return (
                     <View
                       key={kf.id}
@@ -1671,7 +1838,7 @@ export function MultiTrackTimeline({
         </View>
 
         {/* Right trim handle - large hit area */}
-        <TrimHandle
+        {showRightHandle && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { right: 0 },
@@ -1731,7 +1898,7 @@ export function MultiTrackTimeline({
           >
             <View style={st.trimHandleBar} />
           </View>
-        </TrimHandle>
+        </TrimHandle>}
       </View>
     );
   };
@@ -1741,8 +1908,11 @@ export function MultiTrackTimeline({
     const isSelected = selectedTextId === overlay.id;
     const startTime = overlay.startTime ?? 0;
     const endTime = overlay.endTime ?? totalDuration;
-    const clipWidth = (endTime - startTime) * pixelsPerSecond;
-    const clipLeft = startTime * pixelsPerSecond;
+    // Overlays are only selected here (not dragged), so a cut end just stops at the drawable edge.
+    const span = timelineSpan(startTime, endTime - startTime, pixelsPerSecond, extent.maxWidth);
+    if (!span) return null;
+    const clipWidth = span.width;
+    const clipLeft = span.left;
     const textColor = "#E879F9"; // Purple for text overlays
 
     return (
@@ -1883,7 +2053,19 @@ export function MultiTrackTimeline({
     <View style={[st.container, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
       {/* Header */}
       <View style={[st.header, { borderBottomColor: colors.border }]}>
-        <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
+        <View style={st.headerTitleRow}>
+          <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
+          {/* Only when the project runs past the platform layout limit */}
+          {extent.truncated && (
+            <Text
+              style={[st.truncatedNote, { color: colors.warning }]}
+              numberOfLines={1}
+              accessibilityLabel="タイムラインが長すぎるため、表示できる位置までを表示しています"
+            >
+              途中まで表示
+            </Text>
+          )}
+        </View>
         <View style={st.headerActions}>
           {/* Landscape has the width but not the height for a separate row */}
           {isLandscape && renderTrimModeSwitch()}
@@ -1957,8 +2139,11 @@ export function MultiTrackTimeline({
         showsHorizontalScrollIndicator={false}
         style={st.scrollH}
         scrollEnabled={!activeDrag && !ripple && !rollPreview && !pinchRef.current.active && slipTouch === "idle"}
+        onLayout={onTimelineLayout}
+        onScroll={onTimelineScroll}
+        scrollEventThrottle={16}
       >
-        <View style={{ width: timelineWidth + 120 }}>
+        <View style={{ width: contentWidth }}>
           {/* Time ruler with pinch zoom */}
           <View
             style={[st.ruler, { borderBottomColor: colors.border }]}
@@ -1967,12 +2152,16 @@ export function MultiTrackTimeline({
             onTouchEnd={onRulerTouchEnd}
             onTouchCancel={onRulerTouchEnd}
           >
-            {rulerMarks.map((t) => (
-              <View key={t} style={[st.rulerMark, { left: 120 + t * pixelsPerSecond }]}>
-                <View style={[st.rulerLine, { backgroundColor: colors.border }]} />
-                <Text style={[st.rulerText, { color: colors.muted }]}>{formatTime(t)}</Text>
-              </View>
-            ))}
+            <RulerMarks
+              subscribeScroll={subscribeScroll}
+              viewportWidth={viewportWidth}
+              contentWidth={contentWidth}
+              pixelsPerSecond={pixelsPerSecond}
+              interval={rulerInterval}
+              maxTime={extent.maxTime}
+              lineColor={colors.muted}
+              textColor={colors.foreground}
+            />
             {/* Pinch hint */}
             <View style={st.pinchHint}>
               <Text style={[st.pinchHintText, { color: `${colors.muted}80` }]}>⇔ ピンチでズーム</Text>
@@ -2028,47 +2217,15 @@ export function MultiTrackTimeline({
           )}
 
           {/* Playhead line (spans ruler + all tracks) - draggable */}
-          {currentTime >= 0 && currentTime <= safeTotalDuration && (
+          {showPlayhead && (
             <View
               style={[
                 st.playhead,
-                { left: 120 + currentTime * pixelsPerSecond - 1 },
+                { left: TIMELINE_LEADING + playheadX - 1 },
               ]}
               pointerEvents="box-none"
             >
-              <View
-                style={st.playheadHead}
-                onStartShouldSetResponder={() => !!onSeek}
-                onMoveShouldSetResponder={() => !!onSeek}
-                onResponderGrant={(evt) => {
-                  playheadDragRef.current = { startPageX: evt.nativeEvent.pageX, startTime: currentTime };
-                }}
-                onResponderMove={(evt) => {
-                  const drag = playheadDragRef.current;
-                  if (!onSeek || !drag) return;
-                  // Same as the web handler: start time + page-x travel since the grant.
-                  onSeek(computeDraggedPlayheadTime(drag.startTime, drag.startPageX, evt.nativeEvent.pageX, pixelsPerSecond, safeTotalDuration));
-                }}
-                onResponderRelease={() => { playheadDragRef.current = null; }}
-                onResponderTerminate={() => { playheadDragRef.current = null; }}
-                // Web: also handle via pointer events
-                {...(Platform.OS === "web" ? {
-                  onPointerDown: (e: any) => {
-                    if (!onSeek) return;
-                    const startX = e.pageX;
-                    const startTime = currentTime;
-                    const onMove = (me: PointerEvent) => {
-                      onSeek(computeDraggedPlayheadTime(startTime, startX, me.pageX, pixelsPerSecond, safeTotalDuration));
-                    };
-                    const onUp = () => {
-                      window.removeEventListener("pointermove", onMove);
-                      window.removeEventListener("pointerup", onUp);
-                    };
-                    window.addEventListener("pointermove", onMove);
-                    window.addEventListener("pointerup", onUp);
-                  },
-                } : {})}
-              />
+              <View style={st.playheadHead} {...playheadSeekHandlers} />
               <View style={st.playheadLine} pointerEvents="none" />
             </View>
           )}
@@ -2418,6 +2575,16 @@ const st = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
   },
+  headerTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 1,
+  },
+  truncatedNote: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
   headerActions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -2532,19 +2699,23 @@ const st = StyleSheet.create({
     position: "relative",
     borderBottomWidth: 0.5,
   },
+  // Left-aligned, so the tick sits exactly at its time (where the playhead and markers use x).
   rulerMark: {
     position: "absolute",
     top: 0,
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   rulerLine: {
     width: 1,
     height: 8,
   },
   rulerText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "500",
+    fontVariant: ["tabular-nums"],
     marginTop: 1,
+    marginLeft: 2,
+    opacity: 0.75,
   },
   pinchHint: {
     position: "absolute",
@@ -2925,7 +3096,7 @@ const st = StyleSheet.create({
     backgroundColor: PLAYHEAD_COLOR,
     marginTop: 0,
     marginLeft: -7,
-    ...(Platform.OS === "web" ? { cursor: "grab" as any } : {}),
+    ...(Platform.OS === "web" ? { cursor: "grab" as any, touchAction: "none" as any } : {}),
   },
   playheadLine: {
     width: 2,

@@ -82,6 +82,8 @@ const MAPPING = {
   "square.dashed": "crop-din",
   "list.bullet": "format-list-bulleted",
   "flag": "flag",
+  "backward.frame.fill": "skip-previous",
+  "forward.frame.fill": "skip-next",
 } as const satisfies Record<string, MaterialIconName>;
 
 export function IconSymbol({
