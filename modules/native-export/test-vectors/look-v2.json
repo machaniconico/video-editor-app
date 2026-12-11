@@ -9,6 +9,7 @@
     "geom.crop",
     "geom.flip",
     "key.opacity",
+    "key.transform",
     "look.lut33",
     "time.freeze"
   ],

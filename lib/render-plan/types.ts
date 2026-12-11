@@ -4,7 +4,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "look.lut33" | "time.freeze";
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "time.freeze";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -12,6 +12,15 @@ export interface OpacityKey {
   v: number;
   ease: KeyEase;
 }
+
+export type TransformProp = "x" | "y" | "scale" | "rotation";
+export interface TransformKey {
+  prop: TransformProp;
+  t: Sec;
+  v: number;
+  ease: KeyEase;
+}
+export type SegmentKey = OpacityKey | TransformKey;
 
 /** A 33³ table of output R′G′B′ bytes, R fastest, as unpadded Base64. */
 export interface LutEntry {
@@ -72,7 +81,7 @@ export interface VideoSegment {
    */
   freeze?: { at: Sec };
   kind?: "video" | "still" | "reversed";
-  keyframes?: OpacityKey[];
+  keyframes?: SegmentKey[];
   blend?: BlendMode;
   chroma?: { color: RGBA; similarity: number; smoothness: number };
 }

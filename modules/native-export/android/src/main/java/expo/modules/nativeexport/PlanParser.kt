@@ -30,7 +30,8 @@ internal data class Segment(
   val look: Look? = null,
   val opacity: List<OpacityKey>? = null,
   // Plan time from which the picture holds. See FreezeMath.
-  val freezeAt: Double? = null
+  val freezeAt: Double? = null,
+  val transform: List<TransformKey>? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -56,7 +57,7 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "look.lut33", "time.freeze")
+  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "time.freeze")
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
@@ -108,6 +109,7 @@ internal object PlanParser {
           if (it.flipH || it.flipV) add("geom.flip")
         }
         if (video.any { it.opacity != null }) add("key.opacity")
+        if (video.any { it.transform != null }) add("key.transform")
         if (video.any { it.look != null }) add("look.lut33")
         if (video.any { it.freezeAt != null }) add("time.freeze")
       }
@@ -283,10 +285,10 @@ internal object PlanParser {
         if (audio) throw invalid()
         parseLook(segment.get("look"))
       } else null
-      val opacity = if (v2 && segment.has("keyframes")) {
+      val (opacity, transform) = if (v2 && segment.has("keyframes")) {
         if (audio) throw invalid()
-        parseOpacity(segment.get("keyframes"))
-      } else null
+        parseKeyframes(segment.get("keyframes"))
+      } else ParsedKeys(null, null)
       // `freeze` follows the same rules as `look`.
       val freezeAt = if (v2 && segment.has("freeze")) {
         if (audio) throw invalid()
@@ -309,23 +311,45 @@ internal object PlanParser {
         require(freezeAt >= 0 && freezeAt < end && sourceTime >= 0 && sourceTime <= 86_400)
       }
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform)
     }
   }
 
-  private fun parseOpacity(value: JsonElement): List<OpacityKey> {
-    if (!value.isJsonArray || value.asJsonArray.size() !in 1..256) throw invalid()
-    var previous = Double.NEGATIVE_INFINITY
-    return value.asJsonArray.map { entry ->
+  private data class ParsedKeys(val opacity: List<OpacityKey>?, val transform: List<TransformKey>?)
+
+  // Position in this table defines the canonical property order.
+  private val keyProperties = listOf(
+    "opacity" to 0.0..1.0, "x" to -1.0..1.0, "y" to -1.0..1.0, "scale" to 0.0..3.0, "rotation" to -360.0..360.0
+  )
+  private val keyMembers = setOf("prop", "t", "v", "ease")
+  private val keyEases = setOf("linear", "ease-in", "ease-out", "ease-in-out")
+
+  private fun parseKeyframes(value: JsonElement): ParsedKeys {
+    if (!value.isJsonArray || value.asJsonArray.size() !in 1..(keyProperties.size * 256)) throw invalid()
+    val opacity = mutableListOf<OpacityKey>()
+    val transform = mutableListOf<TransformKey>()
+    var previousRank = -1
+    var previousTime = Double.NEGATIVE_INFINITY
+    var count = 0
+    for (entry in value.asJsonArray) {
       val key = entry.asJsonObject
-      require(key.keySet() == setOf("prop", "t", "v", "ease") && key.string("prop") == "opacity")
+      require(key.keySet() == keyMembers)
+      val prop = key.string("prop")
+      val rank = keyProperties.indexOfFirst { it.first == prop }
+      require(rank >= 0)
       val t = key.time("t")
       val v = key.number("v")
       val ease = key.string("ease")
-      require(t > previous && v in 0.0..1.0 && ease in listOf("linear", "ease-in", "ease-out", "ease-in-out"))
-      previous = t
-      OpacityKey(t, v, ease)
+      require(rank > previousRank || (rank == previousRank && t > previousTime))
+      require(v in keyProperties[rank].second && ease in keyEases)
+      count = if (rank == previousRank) count + 1 else 1
+      require(count <= 256)
+      previousRank = rank
+      previousTime = t
+      if (prop == "opacity") opacity.add(OpacityKey(t, v, ease))
+      else transform.add(TransformKey(prop, t, v, ease))
     }
+    return ParsedKeys(opacity.ifEmpty { null }, transform.ifEmpty { null })
   }
 
   private fun parseFreeze(element: JsonElement): Double {

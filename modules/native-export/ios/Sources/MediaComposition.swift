@@ -54,7 +54,7 @@ struct MediaComposition: @unchecked Sendable {
                      segment: Segment? = nil, requiresFrame: Bool = false) -> PlanInstruction {
       PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: segment?.geom,
                       cube: segment?.look.flatMap { cubes[$0.lutId] }, opacity: segment?.opacity,
-                      background: background, texts: texts, requiresFrame: requiresFrame)
+                      transform: segment?.transform, background: background, texts: texts, requiresFrame: requiresFrame)
     }
 
     var cursor = CMTime.zero

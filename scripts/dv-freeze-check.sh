@@ -13,7 +13,7 @@
 # Prints one line per gate:  <id> PASS|FAIL  (F-1 may print SKIP in the full run). Measurements and reasons go to stderr.
 # Exit status: 0 only when nothing failed, 1 when any gate failed, 2 for usage / missing tools.
 #
-# RF-13 audio of RF-1, 3, 9, 10, 18. RF-16 no leftover temporaries in any log. RF-17 five capabilities in every log.
+# RF-13 audio of RF-1, 3, 9, 10, 18. RF-16 no leftover temporaries in any log. RF-17 six capabilities in every log.
 # In the full run F-1 reads $DV_FIXTURE_DIR (default <run-dir>); if no fixture is there it prints SKIP unless
 # DV_REQUIRE_F1=1, which turns SKIP into FAIL.
 #
@@ -524,9 +524,9 @@ function runCapabilities() {
   let want;
   try {
     want = JSON.parse(fs.readFileSync(capabilityVectorsPath, "utf8")).capabilities;
-    const expected = ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"];
+    const expected = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"];
     if (!Array.isArray(want) || want.length !== 5 || JSON.stringify([...want].sort()) !== JSON.stringify(expected)) {
-      throw new Error(`capabilities is not the five-name array ${JSON.stringify(expected)}`);
+      throw new Error(`capabilities is not the six-name array ${JSON.stringify(expected)}`);
     }
   } catch (e) {
     fail("RF-17", `freeze-v2.json: ${e.message}`);

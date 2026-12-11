@@ -23,10 +23,11 @@ internal class GeometryEffect(
   private val outWidth: Int,
   private val outHeight: Int,
   private val background: Int,
+  private val transform: ((Long) -> TransformState)? = null,
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), opacity)
+    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity)
 
   companion object {
     // The SDR background is written as is, with no transfer function conversion. The encoder drops
@@ -46,6 +47,7 @@ private class GeometryShaderProgram(
   private val outWidth: Int,
   private val outHeight: Int,
   private val background: FloatArray,
+  private val transform: ((Long) -> TransformState)?,
   private val opacity: (Long) -> Float
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val program: GlProgram = createProgram()
@@ -53,6 +55,8 @@ private class GeometryShaderProgram(
   private var inputHeight = -1
   private var crop = FloatArray(4)
   private var dest = FloatArray(4)
+  private val rotationScale = floatArrayOf(1f, 0f, 1f)
+  private val translation = FloatArray(2)
 
   // Layout depends on the actual oriented input size, which can differ per item (and for the EOF-hold
   // bitmap). Media3 calls this for every frame, so only recompute when the size changes.
@@ -84,6 +88,17 @@ private class GeometryShaderProgram(
       )
       program.setFloatsUniform("uBackground", background)
       program.setFloatUniform("uOpacity", opacity(presentationTimeUs))
+      transform?.invoke(presentationTimeUs)?.let { state ->
+        val (cosine, sine) = TransformMath.unitRotation(state.rotation)
+        rotationScale[0] = cosine.toFloat()
+        rotationScale[1] = sine.toFloat()
+        rotationScale[2] = state.scale.toFloat()
+        translation[0] = (state.x * outWidth).toFloat()
+        translation[1] = (state.y * outHeight).toFloat()
+      }
+      program.setFloatUniform("uHasTransform", if (transform == null) 0f else 1f)
+      program.setFloatsUniform("uRotationScale", rotationScale)
+      program.setFloatsUniform("uTranslation", translation)
       program.bindAttributesAndUniforms()
       GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
       GlUtil.checkGlError()
@@ -155,8 +170,24 @@ uniform vec4 uDest;
 uniform vec2 uFlip;
 uniform vec4 uBackground;
 uniform float uOpacity;
+uniform float uHasTransform;
+uniform vec3 uRotationScale;
+uniform vec2 uTranslation;
 void main() {
   highp vec2 pixel = vec2(gl_FragCoord.x, uOutputSize.y - gl_FragCoord.y);
+  if (uHasTransform > 0.0) {
+    if (uRotationScale.z <= 0.0) {
+      gl_FragColor = uBackground;
+      return;
+    }
+    // Undo translation, clockwise rotation, and scale before sampling the fitted picture.
+    highp vec2 center = uOutputSize * 0.5;
+    highp vec2 delta = pixel - center - uTranslation;
+    highp float cosine = uRotationScale.x;
+    highp float sine = uRotationScale.y;
+    pixel = center + vec2(cosine * delta.x + sine * delta.y,
+                          cosine * delta.y - sine * delta.x) / uRotationScale.z;
+  }
   highp vec2 destEnd = uDest.xy + uDest.zw;
   if (uOpacity == 0.0 || uDest.z <= 0.0 || uDest.w <= 0.0 ||
       pixel.x < uDest.x || pixel.x >= destEnd.x || pixel.y < uDest.y || pixel.y >= destEnd.y) {

@@ -24,6 +24,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   // The segment's colour table as CIColorCube data, also shared with the hold.
   let cube: Data?
   let opacity: [OpacityKey]?
+  let transform: [TransformKey]?
   let background: CIImage
   let texts: [TextBitmap]
   // A freeze hold fails the export when its source frame is missing, instead of showing the background.
@@ -38,13 +39,15 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   }
 
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil,
-       opacity: [OpacityKey]? = nil, background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false) {
+       opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
+       background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false) {
     self.requiresFrame = requiresFrame
     self.timeRange = range
     self.source = source
     self.geom = geom
     self.cube = cube
     self.opacity = opacity
+    self.transform = transform
     self.background = background
     self.texts = texts
   }
@@ -122,7 +125,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
         upright = graded
       }
       let fitted: CIImage
-      if let geom = instruction.geom {
+      let geom = instruction.geom
+      if geom != nil || instruction.transform != nil {
         // orientation, then crop, flip and contain. GeomMath works top-left, Core Image bottom-left.
         let layout = GeomMath.layout(width: extent.width, height: extent.height, geom: geom,
                                      outWidth: bounds.width, outHeight: bounds.height)
@@ -131,10 +135,10 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
         var region = upright
           .cropped(to: crop)
           .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
-        if geom.flipH {
+        if geom?.flipH == true {
           region = region.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: crop.width, ty: 0))
         }
-        if geom.flipV {
+        if geom?.flipV == true {
           region = region.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: crop.height))
         }
         fitted = region
@@ -149,14 +153,23 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
           .transformed(by: CGAffineTransform(scaleX: fit.width / extent.width, y: fit.height / extent.height))
           .transformed(by: CGAffineTransform(translationX: fit.minX, y: fit.minY))
       }
-      let alpha = instruction.opacity.map { min(1, max(0, KeyMath.opacity($0, at: time.seconds))) } ?? 1
-      if alpha == 1 {
-        frame = fitted.composited(over: frame)
-      } else if alpha > 0 {
-        let faded = fitted.applyingFilter("CIColorMatrix", parameters: [
-          "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)
-        ])
-        frame = faded.composited(over: frame)
+      var picture: CIImage? = fitted
+      if let keys = instruction.transform {
+        let state = KeyMath.transform(keys, at: time.seconds)
+        picture = TransformMath.coreImage(state, outWidth: bounds.width, outHeight: bounds.height).map {
+          $0.isIdentity ? fitted : fitted.transformed(by: $0)
+        }
+      }
+      if let picture {
+        let alpha = instruction.opacity.map { min(1, max(0, KeyMath.opacity($0, at: time.seconds))) } ?? 1
+        if alpha == 1 {
+          frame = picture.composited(over: frame)
+        } else if alpha > 0 {
+          let faded = picture.applyingFilter("CIColorMatrix", parameters: [
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)
+          ])
+          frame = faded.composited(over: frame)
+        }
       }
     }
     let timestamp = CMTimeConvertScale(time, timescale: 1_000_000,

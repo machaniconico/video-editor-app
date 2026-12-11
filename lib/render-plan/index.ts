@@ -1,6 +1,8 @@
 export { buildRenderPlan } from "./build";
 export type { BuildOptions } from "./build";
 export { normalizeOpacityKeys, opacityAt } from "./opacity";
+export { normalizeTransformKeys, transformAt, transformMatrix, transformDestPoint } from "./transform";
+export type { Affine, TransformState } from "./transform";
 export { checkPlanSupport } from "./support";
 export { PlanError } from "./types";
 export type {
@@ -9,6 +11,9 @@ export type {
   Feature,
   KeyEase,
   OpacityKey,
+  SegmentKey,
+  TransformKey,
+  TransformProp,
   LutEntry,
   RenderPlan,
   RGBA,

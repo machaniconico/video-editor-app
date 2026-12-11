@@ -160,10 +160,10 @@ final class PlanV2FreezeTests: XCTestCase {
   }
 
   func test_capabilities_freeze() throws {
-    let five = ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"]
-    XCTAssertEqual(PlanParser.capabilities.sorted(), five)
-    XCTAssertEqual(PlanParser.capabilities.count, 5, "no duplicates and nothing extra")
-    XCTAssertEqual(try load("freeze-v2.json")["capabilities"] as? [String], five, "vector file")
+    let six = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"]
+    XCTAssertEqual(PlanParser.capabilities.sorted(), six)
+    XCTAssertEqual(PlanParser.capabilities.count, 6, "no duplicates and nothing extra")
+    XCTAssertEqual(try load("freeze-v2.json")["capabilities"] as? [String], six, "vector file")
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2, "the geometry list does not grow")
   }
 

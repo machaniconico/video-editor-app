@@ -36,6 +36,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "geom.crop": "クロップ",
   "geom.flip": "反転",
   "key.opacity": "透明度キーフレーム",
+  "key.transform": "位置・スケール・回転キーフレーム",
   "look.lut33": "フィルター・カラー調整",
   "time.freeze": "フリーズフレーム",
 };

@@ -455,21 +455,23 @@ internal class MediaComposition(
   private fun look(look: Look?): List<Effect> =
     if (look == null) emptyList() else listOf(looks.getValue(look.lutId))
 
-  // Any plan with geometry or opacity gets one GL pass per video item (including plain items and EOF holds)
+  // Geometry, opacity and transform share one GL pass per video item (including plain items and EOF holds)
   // that does crop, flip and the contain fit at the exact output size, using the oriented frame size
   // it actually receives. Items with no geom of their own use the same pass with an identity crop.
   // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
-  private val usesPictureLayout = plan.video.any { it.geom != null || it.opacity != null }
+  private val usesPictureLayout = plan.video.any { it.geom != null || it.opacity != null || it.transform != null }
 
   private fun pictureEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
-    val keys = segment.opacity
+    // Media3 adds the sequence offset before item effects. SpeedChangeEffect preserves the first
+    // timestamp and scales its delta, so both key types use the same clock as the titles.
+    val transform = segment.transform?.let { keys ->
+      { timestamp: Long -> KeyMath.frameTransform(keys, timestamp, openingFrameTime, fixedTime) }
+    }
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
-      segment.geom, plan.output.width, plan.output.height, plan.output.background
+      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform
     ) { timestamp ->
-      // Media3 adds the sequence offset before item effects. SpeedChangeEffect then preserves the
-      // first frame's timestamp and scales its delta, so this is the same clock the titles see.
-      KeyMath.frameOpacity(keys, timestamp, openingFrameTime, fixedTime)
+      KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
     }) else emptyList()
     return look(segment.look) + geometry
   }

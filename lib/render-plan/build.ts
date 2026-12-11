@@ -3,6 +3,7 @@ import type { ExportSettings } from "../export-service";
 import { parseColor } from "./color";
 import { bakeProjectLook } from "./look";
 import { normalizeOpacityKeys } from "./opacity";
+import { normalizeTransformKeys } from "./transform";
 import { resolveOutputSize } from "./size";
 import { PlanError } from "./types";
 import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
@@ -58,7 +59,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"];
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -209,10 +210,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       if (!segment) continue;
       const geom = clipGeom(clip, skip);
       if (geom) segment.geom = geom;
-      if (!skip.has("key.opacity")) {
-        const keys = normalizeOpacityKeys(clip.keyframes, offset);
-        if (keys.length > 0) segment.keyframes = keys;
-      }
+      const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
+      const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
+      const keys = [...opacity, ...transform];
+      if (keys.length > 0) segment.keyframes = keys;
       videoSegments.push(segment);
       videoClips.set(segment, clip);
       duration = segment.end;
@@ -314,7 +315,12 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const requires: Feature[] = [];
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
-  if (videoSegments.some((segment) => segment.keyframes)) requires.push("key.opacity");
+  if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {
+    requires.push("key.opacity");
+  }
+  if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop !== "opacity"))) {
+    requires.push("key.transform");
+  }
   if (look) requires.push("look.lut33");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
 

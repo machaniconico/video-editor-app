@@ -413,14 +413,14 @@ describe("buildRenderPlan と不透明度キーフレーム (KO-BLD)", () => {
 
   it("KO-BLD-05 他のプロパティだけなら何も出さない", () => {
     loadOpacity();
-    const plan = build(canon({ keyframes: [kf(0, 50, "linear", "scale"), kf(0, 10, "linear", "x")] }));
+    const plan = build(canon({ keyframes: [kf(0, 50, "linear", "scale"), kf(0, 10, "linear", "x")] }), { omit: ["key.transform"] });
     expect(plan.version).toBe(1);
     expect(JSON.stringify(plan)).toBe(JSON.stringify(build(canonPlain())));
   });
 
   it("KO-BLD-06 混在では opacity だけ出る", () => {
     loadOpacity();
-    const plan = build(canon({ keyframes: [...FADE(), kf(0, 50, "linear", "scale")] }));
+    const plan = build(canon({ keyframes: [...FADE(), kf(0, 50, "linear", "scale")] }), { omit: ["key.transform"] });
     expect(segmentsOf(plan)[0].keyframes).toStrictEqual(KA);
   });
 
@@ -481,7 +481,7 @@ describe("buildRenderPlan と不透明度キーフレーム (KO-BLD)", () => {
 
   it("KO-BLD-11 JSON 往復で同値、null と NaN を含まない", () => {
     loadOpacity();
-    const plan = build(base({ tracks: [vtrack([clip("c1", { keyframes: MIXED_INVALID() })])] }));
+    const plan = build(base({ tracks: [vtrack([clip("c1", { keyframes: MIXED_INVALID() })])] }), { omit: ["key.transform"] });
     const keyframes = segmentsOf(plan)[0].keyframes;
     expect(keyframes).toStrictEqual([{ prop: "opacity", t: 0.5, v: 0.4, ease: "linear" }]);
     expect(JSON.parse(JSON.stringify(plan))).toStrictEqual(plan);
@@ -530,7 +530,7 @@ describe("共有ベクトル (KO-VEC)", () => {
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
     const { opacityAt } = loadOpacity();
 
-    expect(vectors.capabilities).toStrictEqual(["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"]);
+    expect(vectors.capabilities).toStrictEqual(["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"]);
     expect(vectors.samples.exact.length).toBeGreaterThan(0);
     expect(vectors.samples.approx.length).toBeGreaterThan(0);
     for (const sample of vectors.samples.exact) {

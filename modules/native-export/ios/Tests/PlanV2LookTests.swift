@@ -298,8 +298,8 @@ final class PlanV2LookTests: XCTestCase {
 
   func test_capabilities_exact() throws {
     XCTAssertEqual(PlanParser.capabilities.sorted(),
-                   ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"])
-    XCTAssertEqual(PlanParser.capabilities.count, 5, "no duplicates and nothing extra")
+                   ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"])
+    XCTAssertEqual(PlanParser.capabilities.count, 6, "no duplicates and nothing extra")
     // The geometry lock stays exactly as it was.
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)

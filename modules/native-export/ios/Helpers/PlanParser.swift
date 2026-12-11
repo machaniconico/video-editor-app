@@ -39,6 +39,7 @@ struct Segment: Equatable {
   var opacity: [OpacityKey]? = nil
   // Plan time from which the picture holds. See FreezeMath.
   var freezeAt: Double? = nil
+  var transform: [TransformKey]? = nil
 }
 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
@@ -104,7 +105,7 @@ enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "look.lut33", "time.freeze"]
+  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "time.freeze"]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
@@ -154,6 +155,7 @@ enum PlanParser {
       if geom.flipH || geom.flipV { used.insert("geom.flip") }
     }
     if video.contains(where: { $0.opacity != nil }) { used.insert("key.opacity") }
+    if video.contains(where: { $0.transform != nil }) { used.insert("key.transform") }
     if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
     if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
     guard Set(requires) == used else { throw invalid }
@@ -524,9 +526,10 @@ enum PlanParser {
         look = try parseLook(bytes, value)
       }
       var opacity: [OpacityKey]?
+      var transform: [TransformKey]?
       if v2, let keys = segment["keyframes"] {
         guard !audio else { throw invalid }
-        opacity = try parseOpacity(keys)
+        (opacity, transform) = try parseKeyframes(keys)
       }
       // `freeze` follows the same rules as `look`.
       var freezeAt: Double?
@@ -552,24 +555,46 @@ enum PlanParser {
       }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
-                     speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt)
+                     speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
+                     transform: transform)
     }
   }
 
-  private static func parseOpacity(_ value: Any) throws -> [OpacityKey] {
-    guard let entries = value as? [JSONObject], (1...256).contains(entries.count) else { throw invalid }
-    var previous = -Double.infinity
-    return try entries.map { entry in
-      guard Set(entry.keys) == ["prop", "t", "v", "ease"],
-            try string(entry["prop"]) == "opacity" else { throw invalid }
+  // Position in this table defines the canonical property order.
+  private static let keyProperties: [(name: String, range: ClosedRange<Double>)] = [
+    ("opacity", 0...1), ("x", -1...1), ("y", -1...1), ("scale", 0...3), ("rotation", -360...360)
+  ]
+
+  private static func parseKeyframes(_ value: Any) throws -> ([OpacityKey]?, [TransformKey]?) {
+    guard let entries = value as? [JSONObject], (1...(keyProperties.count * 256)).contains(entries.count) else {
+      throw invalid
+    }
+    var opacity: [OpacityKey] = []
+    var transform: [TransformKey] = []
+    var previousRank = -1
+    var previousTime = -Double.infinity
+    var count = 0
+    for entry in entries {
+      guard Set(entry.keys) == ["prop", "t", "v", "ease"] else { throw invalid }
+      let prop = try string(entry["prop"])
+      guard let rank = keyProperties.firstIndex(where: { $0.name == prop }) else { throw invalid }
       let t = try time(entry["t"])
       let v = try number(entry["v"])
       let ease = try string(entry["ease"])
-      guard t > previous, (0...1).contains(v),
+      guard rank > previousRank || (rank == previousRank && t > previousTime),
+            keyProperties[rank].range.contains(v),
             ["linear", "ease-in", "ease-out", "ease-in-out"].contains(ease) else { throw invalid }
-      previous = t
-      return OpacityKey(t: t, v: v, ease: ease)
+      count = rank == previousRank ? count + 1 : 1
+      guard count <= 256 else { throw invalid }
+      previousRank = rank
+      previousTime = t
+      if prop == "opacity" {
+        opacity.append(OpacityKey(t: t, v: v, ease: ease))
+      } else {
+        transform.append(TransformKey(prop: prop, t: t, v: v, ease: ease))
+      }
     }
+    return (opacity.isEmpty ? nil : opacity, transform.isEmpty ? nil : transform)
   }
 
   // The effective (last) member values of each video segment. `videoLayers` and `segments` are not
