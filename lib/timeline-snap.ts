@@ -3,6 +3,7 @@
  * Anchors and edges are timeline seconds; trimStart / trimEnd are source seconds.
  */
 import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { clipEndTime, clipSpeed } from "./timeline-seek";
 
 const SNAP_DISTANCE_PX = 8;
 const SNAP_MAX_SECONDS = 0.25;
@@ -37,7 +38,7 @@ export function collectSnapAnchors(
       if (track.id === trackId && clip.id === clipId) continue;
       if (!isPositive(clip.speed)) continue;
       const start = clip.timelineOffset;
-      const end = start + (clip.trimEnd - clip.trimStart) / clip.speed;
+      const end = clipEndTime(clip);
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) continue;
       anchors.push(start, end);
     }
@@ -66,11 +67,12 @@ export function snapClipGesture({
   pixelsPerSecond: number;
   anchors: readonly number[];
 }): SnapPatch | null {
-  const { timelineOffset, trimStart, trimEnd, duration, speed } = clip;
-  if (dx === 0 || !Number.isFinite(dx) || !isPositive(pixelsPerSecond) || !isPositive(speed)) return null;
+  const { timelineOffset, trimStart, trimEnd, duration } = clip;
+  if (dx === 0 || !Number.isFinite(dx) || !isPositive(pixelsPerSecond) || !isPositive(clip.speed)) return null;
   if (!Number.isFinite(timelineOffset) || !Number.isFinite(trimStart) || !Number.isFinite(trimEnd)) return null;
   if (trimEnd <= trimStart || (mode === "trim-right" && !Number.isFinite(duration))) return null;
 
+  const speed = clipSpeed(clip);
   const threshold = Math.min(SNAP_DISTANCE_PX / pixelsPerSecond, SNAP_MAX_SECONDS);
   const delta = dx / pixelsPerSecond;
   const matches: { distance: number; target: number; patch: SnapPatch }[] = [];

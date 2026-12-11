@@ -34,7 +34,9 @@ import { useOrientation } from "@/hooks/use-orientation";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
-import type { TimelineClip, TimelineTrack, TransitionType, ClipTransition, Keyframe, KeyframeProperty, SpeedCurve, TextAnimationType, VideoEffect, ColorAdjustments, ColorAdjustmentKey, BlendMode, ChromaKeySettings, TimelineMarker, LoudnessTarget } from "@/lib/editor-context";
+import { activeClipPlaybackRate, clipSpeed, computeTimelineDuration, resolvePlaybackTimelinePosition, sanitizeSourceTime, timelineToSourceTime } from "@/lib/timeline-seek";
+import { seekVideoPlayer } from "@/lib/video-player-seek";
+import type { TimelineTrack, TransitionType, ClipTransition, Keyframe, KeyframeProperty, SpeedCurve, TextAnimationType, VideoEffect, ColorAdjustments, ColorAdjustmentKey, BlendMode, ChromaKeySettings, TimelineMarker, LoudnessTarget } from "@/lib/editor-context";
 import { getSpeedAtPosition,FONT_FAMILIES, ASPECT_RATIO_PRESETS, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
 import { AudioMixerPanel, LoudnessPanel } from "@/components/editor/audio-panels";
 import { EffectsPanel, ColorPanel } from "@/components/editor/look-panels";
@@ -320,7 +322,7 @@ export default function EditorScreen() {
 
     if (visibleVideoTrack && visibleVideoTrack.clips.length > 0) {
       const clip = visibleVideoTrack.clips[0];
-      videoSpeed = clip.speed;
+      videoSpeed = clipSpeed(clip);
       videoTrimStart = clip.trimStart;
       videoTrimEnd = clip.trimEnd;
       activeVideoUri = clip.sourceUri;
@@ -348,8 +350,8 @@ export default function EditorScreen() {
       speed: videoSpeed,
       volume: Math.max(0, Math.min(1, finalVolume)),
       muted: allMuted,
-      trimStart: videoTrimStart,
-      trimEnd: videoTrimEnd,
+      trimStart: sanitizeSourceTime(videoTrimStart),
+      trimEnd: sanitizeSourceTime(videoTrimEnd),
       videoHidden,
       activeVideoUri,
     };
@@ -366,15 +368,29 @@ export default function EditorScreen() {
     }
   }, []);
 
-  // Apply speed changes to player
+  // Video clip the player is in. Split clips share one source, so a source time can belong to
+  // several clips; seeking and playback set this so the playhead stays on the right one.
+  // The ref is read by the polling loop; the state drives the active clip's playback rate.
+  const activeVideoClipIdRef = useRef<string | null>(null);
+  const [activeVideoClipId, setActiveVideoClipId] = useState<string | null>(null);
+  const setActiveVideoClip = useCallback((id: string) => {
+    activeVideoClipIdRef.current = id;
+    setActiveVideoClipId(id);
+  }, []);
+  const playbackRate = useMemo(() => {
+    const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
+    return activeClipPlaybackRate(videoTrack?.clips ?? [], activeVideoClipId, effectivePlayerState.speed);
+  }, [tracks, activeVideoClipId, effectivePlayerState.speed]);
+
+  // Apply speed changes to player (rate of the clip being played)
   useEffect(() => {
-    if (!player || !Number.isFinite(effectivePlayerState.speed) || effectivePlayerState.speed <= 0) return;
+    if (!player || !Number.isFinite(playbackRate) || playbackRate <= 0) return;
     // On iOS, assigning playbackRate sets AVPlayer.rate and starts a paused player, so only
     // assign while playing. isPlaying is always scoped to the current player instance.
     if (isPlaying) {
       try {
         if (Platform.OS !== "ios" || player.playing) {
-          player.playbackRate = effectivePlayerState.speed;
+          player.playbackRate = playbackRate;
         }
       } catch (e) { /* ignore */ }
     }
@@ -382,10 +398,10 @@ export default function EditorScreen() {
     const videoEl = getWebVideoElement();
     if (videoEl) {
       try {
-        videoEl.playbackRate = effectivePlayerState.speed;
+        videoEl.playbackRate = playbackRate;
       } catch (e) { /* ignore */ }
     }
-  }, [player, isPlaying, effectivePlayerState.speed, getWebVideoElement]);
+  }, [player, isPlaying, playbackRate, getWebVideoElement]);
 
   // Apply volume changes to player
   useEffect(() => {
@@ -404,18 +420,11 @@ export default function EditorScreen() {
 
   // Apply trim changes: seek to trimStart when trim changes
   useEffect(() => {
-    if (!player || effectivePlayerState.trimStart < 0) return;
-    try {
-      player.currentTime = effectivePlayerState.trimStart;
-    } catch (e) { /* ignore */ }
-    // Also apply directly to DOM video element on Web
-    const videoEl = getWebVideoElement();
-    if (videoEl) {
-      videoEl.currentTime = effectivePlayerState.trimStart;
-    }
+    if (!player) return;
+    seekVideoPlayer(effectivePlayerState.trimStart, player, getWebVideoElement());
   }, [player, effectivePlayerState.trimStart, getWebVideoElement]);
 
-  // Enforce trim boundaries during playback & update playhead position
+  // Enforce the active clip's trim boundaries during playback & update playhead position
   useEffect(() => {
     if (!player) return;
     const interval = setInterval(() => {
@@ -425,48 +434,30 @@ export default function EditorScreen() {
         if (videoEl && Platform.OS === "web") {
           currentTime = videoEl.currentTime;
         }
-        // Update playhead position (relative to timeline: account for timelineOffset)
         const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
-        // Pick the clip whose source range holds the player position (split clips share one source).
-        const videoClip = videoTrack?.clips.find(
-          (c) => currentTime >= c.trimStart && currentTime <= c.trimEnd,
-        ) ?? videoTrack?.clips[0];
-        const timelinePos = videoClip
-          ? videoClip.timelineOffset + ((currentTime - videoClip.trimStart) / clipSpeed(videoClip))
-          : currentTime;
-        setCurrentPlaybackTime(Math.max(0, timelinePos));
-
-        // Enforce trim boundaries only while playing
-        if (isPlaying) {
-          if (currentTime >= effectivePlayerState.trimEnd) {
-            player.currentTime = effectivePlayerState.trimStart;
-            if (videoEl) videoEl.currentTime = effectivePlayerState.trimStart;
-          } else if (currentTime < effectivePlayerState.trimStart) {
-            player.currentTime = effectivePlayerState.trimStart;
-            if (videoEl) videoEl.currentTime = effectivePlayerState.trimStart;
-          }
+        // Bounds are enforced only while playing.
+        const pos = resolvePlaybackTimelinePosition(currentTime, videoTrack?.clips ?? [], activeVideoClipIdRef.current, isPlaying);
+        if (pos.clip && pos.clip.id !== activeVideoClipIdRef.current) setActiveVideoClip(pos.clip.id);
+        if (pos.seekSourceTime !== undefined) {
+          seekVideoPlayer(pos.seekSourceTime, player, videoEl);
         }
+        setCurrentPlaybackTime(pos.timelineTime);
       } catch (e) {
         // ignore
       }
     }, 100);
     return () => clearInterval(interval);
-  }, [player, isPlaying, effectivePlayerState.trimStart, effectivePlayerState.trimEnd, getWebVideoElement, tracks]);
+  }, [player, isPlaying, getWebVideoElement, tracks, setActiveVideoClip]);
 
   // Seek by timeline time: the player runs on source time, so apply the inverse of the
-  // playhead conversion above (same video clip lookup).
+  // playhead conversion above.
   const seekToTimelineTime = useCallback((time: number) => {
     const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
-    const videoClip = videoTrack ? clipAtTimelineTime(videoTrack.clips, time) : undefined;
-    const speed = videoClip ? clipSpeed(videoClip) : 1;
-    const sourceTime = videoClip
-      ? Math.max(videoClip.trimStart, Math.min(videoClip.trimEnd, videoClip.trimStart + (time - videoClip.timelineOffset) * speed))
-      : Math.max(0, time);
-    player.currentTime = sourceTime;
-    const videoEl = getWebVideoElement();
-    if (videoEl && Platform.OS === "web") videoEl.currentTime = sourceTime;
-    setCurrentPlaybackTime(Math.max(0, time));
-  }, [player, getWebVideoElement, tracks]);
+    const { clip, sourceTime } = timelineToSourceTime(videoTrack?.clips ?? [], time);
+    if (clip) setActiveVideoClip(clip.id);
+    seekVideoPlayer(sourceTime, player, getWebVideoElement());
+    setCurrentPlaybackTime(sanitizeSourceTime(time));
+  }, [player, getWebVideoElement, tracks, setActiveVideoClip]);
 
 
   const togglePlay = useCallback(() => {
@@ -551,10 +542,7 @@ export default function EditorScreen() {
   }, [applyChanges, router]);
 
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
-  const timelineTotalDuration = Math.max(
-    project?.duration ?? 0,
-    ...tracks.flatMap((t) => t.clips).map((c) => c.timelineOffset + (c.trimEnd - c.trimStart) / clipSpeed(c)),
-  );
+  const timelineTotalDuration = computeTimelineDuration(tracks, project?.duration ?? 0);
 
   if (!project) {
     return (
@@ -1811,26 +1799,6 @@ export default function EditorScreen() {
       </View>
     </ScreenContainer>
   );
-}
-
-function clipSpeed(clip: TimelineClip): number {
-  return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
-}
-
-/** Clip covering timeline `time`; outside every clip, the clip whose edge is nearest. */
-function clipAtTimelineTime(clips: TimelineClip[], time: number): TimelineClip | undefined {
-  let nearest: TimelineClip | undefined;
-  let nearestDist = Infinity;
-  for (const c of clips) {
-    const end = c.timelineOffset + (c.trimEnd - c.trimStart) / clipSpeed(c);
-    if (time >= c.timelineOffset && time <= end) return c;
-    const dist = time < c.timelineOffset ? c.timelineOffset - time : time - end;
-    if (dist < nearestDist) {
-      nearestDist = dist;
-      nearest = c;
-    }
-  }
-  return nearest;
 }
 
 function formatTime(seconds: number): string {

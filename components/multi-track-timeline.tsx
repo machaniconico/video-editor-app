@@ -28,6 +28,7 @@ import {
 import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH, TIMELINE_ORIGIN_X } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
+import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, rulerMarkTimes, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
 
 interface MultiTrackTimelineProps {
   tracks: TimelineTrack[];
@@ -217,6 +218,8 @@ export function MultiTrackTimeline({
   const colors = useColors();
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
   const pixelsPerSecond = 300 / secondsPerScreen;
+  // Native playhead drag origin (page coordinates), set on responder grant.
+  const playheadDragRef = useRef<{ startPageX: number; startTime: number } | null>(null);
 
   // Clipboard state
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
@@ -446,36 +449,11 @@ export function MultiTrackTimeline({
       if (t.id !== trackId) return t;
       const clipIndex = t.clips.findIndex((c) => c.id === clipId);
       if (clipIndex === -1) return t;
-      const clip = t.clips[clipIndex];
-
-      // Calculate the source time at the playhead position
-      const clipTimelineStart = clip.timelineOffset;
-      const clipTimelineEnd = clip.timelineOffset + ((clip.trimEnd - clip.trimStart) / clip.speed);
-
-      if (currentTime <= clipTimelineStart || currentTime >= clipTimelineEnd) {
-        // Playhead is not within this clip
-        return t;
-      }
-
-      // Source time at playhead
-      const sourceTimeAtPlayhead = clip.trimStart + (currentTime - clip.timelineOffset) * clip.speed;
-
-      // Create two clips from the split
-      const clip1: TimelineClip = {
-        ...clip,
-        id: `${clip.id}_L`,
-        trimEnd: sourceTimeAtPlayhead,
-      };
-
-      const clip2: TimelineClip = {
-        ...clip,
-        id: `${clip.id}_R`,
-        trimStart: sourceTimeAtPlayhead,
-        timelineOffset: currentTime,
-      };
+      const clips = splitTimelineClip(t.clips[clipIndex], currentTime);
+      if (!clips) return t;
 
       const newClips = [...t.clips];
-      newClips.splice(clipIndex, 1, clip1, clip2);
+      newClips.splice(clipIndex, 1, ...clips);
       return { ...t, clips: newClips };
     }));
   };
@@ -586,7 +564,7 @@ export function MultiTrackTimeline({
             const newTrimStart = Math.max(0, Math.min(c.trimEnd - 0.5, drag.originalClip.trimStart + trimLeftDelta));
             // When left-trimming, shift timelineOffset by the amount trimmed
             const trimDelta = newTrimStart - drag.originalClip.trimStart;
-            const newOffset = Math.max(0, drag.originalClip.timelineOffset + (trimDelta / c.speed));
+            const newOffset = Math.max(0, drag.originalClip.timelineOffset + (trimDelta / clipSpeed(c)));
             return { ...c, trimStart: newTrimStart, timelineOffset: newOffset };
           } else {
             const newTrimEnd = Math.max(c.trimStart + 0.5, Math.min(drag.originalClip.duration, drag.originalClip.trimEnd + trimRightDelta));
@@ -723,15 +701,14 @@ export function MultiTrackTimeline({
   };
 
   // ---- Rendering ----
-  const timelineWidth = Math.max(totalDuration * pixelsPerSecond, 300);
+  // Finite, bounded length: a corrupt totalDuration must not hang the ruler or blow up the layout.
+  const safeTotalDuration = safeTimelineDuration(totalDuration);
+  const timelineWidth = Math.max(safeTotalDuration * pixelsPerSecond, 300);
 
   const rulerInterval = secondsPerScreen <= 10 ? 1 : secondsPerScreen <= 30 ? 5 : secondsPerScreen <= 60 ? 10 : 30;
-  const rulerMarks: number[] = [];
-  for (let t = 0; t <= totalDuration; t += rulerInterval) {
-    rulerMarks.push(t);
-  }
+  const rulerMarks = rulerMarkTimes(safeTotalDuration, rulerInterval);
 
-  const markerFlags = layoutRulerMarkers(markers, totalDuration, pixelsPerSecond, timelineWidth + TIMELINE_ORIGIN_X);
+  const markerFlags = layoutRulerMarkers(markers, safeTotalDuration, pixelsPerSecond, timelineWidth + TIMELINE_ORIGIN_X);
   const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
   const markerTicks = markerFlags.flatMap(summaryTicks);
   const markerTickTop = MARKER_LANE_PADDING + markerRows * MARKER_ROW_HEIGHT;
@@ -760,27 +737,25 @@ export function MultiTrackTimeline({
     const isTrimLeft = isDragging && activeDrag?.mode === "trim-left";
     const isTrimRight = isDragging && activeDrag?.mode === "trim-right";
 
-    let visualTrimStart = clip.trimStart;
-    let visualTrimEnd = clip.trimEnd;
-    let visualOffset = clip.timelineOffset;
+    const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(clip);
+    let visualTiming = { trimStart, trimEnd, timelineOffset, speed };
 
     if (isTrimLeft) {
-      const newTrimStart = Math.max(0, Math.min(clip.trimEnd - 0.5, clip.trimStart + trimLeftDelta));
-      const trimDelta = newTrimStart - clip.trimStart;
-      visualTrimStart = newTrimStart;
-      // Visually shift the clip position to match the left trim
-      visualOffset = Math.max(0, clip.timelineOffset + (trimDelta / clip.speed));
+      const newTrimStart = Math.max(0, Math.min(trimEnd - 0.5, trimStart + trimLeftDelta));
+      visualTiming.trimStart = newTrimStart;
+      visualTiming.timelineOffset = Math.max(0, timelineOffset + (newTrimStart - trimStart) / speed);
     }
     if (isTrimRight) {
-      visualTrimEnd = Math.max(clip.trimStart + 0.5, Math.min(clip.duration, clip.trimEnd + trimRightDelta));
+      visualTiming.trimEnd = Math.max(trimStart + 0.5, Math.min(clip.duration, trimEnd + trimRightDelta));
     }
     if ((isTrimLeft || isTrimRight) && snapPatch) {
-      visualTrimStart = snapPatch.trimStart ?? visualTrimStart;
-      visualTrimEnd = snapPatch.trimEnd ?? visualTrimEnd;
-      visualOffset = snapPatch.timelineOffset ?? visualOffset;
+      visualTiming = { ...visualTiming, ...snapPatch };
     }
 
-    const clipWidth = ((visualTrimEnd - visualTrimStart) / clip.speed) * pixelsPerSecond;
+    const { trimStart: visualTrimStart, trimEnd: visualTrimEnd, timelineOffset: visualOffset } =
+      sanitizeClipTiming(visualTiming);
+    const visualDuration = Math.max(0, clipEndTime(visualTiming) - visualOffset);
+    const clipWidth = visualDuration * pixelsPerSecond;
     const clipLeft = visualOffset * pixelsPerSecond;
 
     return (
@@ -897,11 +872,11 @@ export function MultiTrackTimeline({
           </Text>
           <View style={st.clipInfo}>
             <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
-              {formatTime((visualTrimEnd - visualTrimStart) / clip.speed)}
+              {formatTime(visualDuration)}
             </Text>
-            {clip.speed !== 1.0 && (
+            {speed !== 1 && (
               <Text style={[st.clipSpeed, { color: `${track.color}AA` }]}>
-                {clip.speed}x
+                {speed}x
               </Text>
             )}
             {clip.speedCurve && (
@@ -932,8 +907,7 @@ export function MultiTrackTimeline({
                   return arr.findIndex((k) => Math.abs(k.time - kf.time) < 0.05) === i;
                 })
                 .map((kf) => {
-                  const clipDur = (visualTrimEnd - visualTrimStart) / clip.speed;
-                  const leftPct = clipDur > 0 ? (kf.time / clipDur) * 100 : 0;
+                  const leftPct = visualDuration > 0 ? (kf.time / visualDuration) * 100 : 0;
                   return (
                     <View
                       key={kf.id}
@@ -1187,7 +1161,7 @@ export function MultiTrackTimeline({
           )}
 
           {/* Playhead line (spans ruler + all tracks) - draggable */}
-          {currentTime >= 0 && currentTime <= totalDuration && (
+          {currentTime >= 0 && currentTime <= safeTotalDuration && (
             <View
               style={[
                 st.playhead,
@@ -1199,14 +1173,17 @@ export function MultiTrackTimeline({
                 style={st.playheadHead}
                 onStartShouldSetResponder={() => !!onSeek}
                 onMoveShouldSetResponder={() => !!onSeek}
-                onResponderGrant={() => {}}
-                onResponderMove={(evt) => {
-                  if (!onSeek) return;
-                  // Use pageX relative to the timeline offset
-                  const dx = evt.nativeEvent.locationX;
-                  const newTime = Math.max(0, Math.min(totalDuration, currentTime + (dx / pixelsPerSecond)));
-                  onSeek(newTime);
+                onResponderGrant={(evt) => {
+                  playheadDragRef.current = { startPageX: evt.nativeEvent.pageX, startTime: currentTime };
                 }}
+                onResponderMove={(evt) => {
+                  const drag = playheadDragRef.current;
+                  if (!onSeek || !drag) return;
+                  // Same as the web handler: start time + page-x travel since the grant.
+                  onSeek(computeDraggedPlayheadTime(drag.startTime, drag.startPageX, evt.nativeEvent.pageX, pixelsPerSecond, safeTotalDuration));
+                }}
+                onResponderRelease={() => { playheadDragRef.current = null; }}
+                onResponderTerminate={() => { playheadDragRef.current = null; }}
                 // Web: also handle via pointer events
                 {...(Platform.OS === "web" ? {
                   onPointerDown: (e: any) => {
@@ -1214,9 +1191,7 @@ export function MultiTrackTimeline({
                     const startX = e.pageX;
                     const startTime = currentTime;
                     const onMove = (me: PointerEvent) => {
-                      const dx = me.pageX - startX;
-                      const newTime = Math.max(0, Math.min(totalDuration, startTime + dx / pixelsPerSecond));
-                      onSeek(newTime);
+                      onSeek(computeDraggedPlayheadTime(startTime, startX, me.pageX, pixelsPerSecond, safeTotalDuration));
                     };
                     const onUp = () => {
                       window.removeEventListener("pointermove", onMove);
@@ -1407,10 +1382,7 @@ export function MultiTrackTimeline({
         }
         if (!selectedTrack || !selectedClip) return null;
 
-        // Check if playhead is within this clip for split
-        const clipStart = selectedClip.timelineOffset;
-        const clipEnd = selectedClip.timelineOffset + ((selectedClip.trimEnd - selectedClip.trimStart) / selectedClip.speed);
-        const canSplit = currentTime > clipStart && currentTime < clipEnd;
+        const canSplit = splitSourceTime(selectedClip, currentTime) !== undefined;
 
         return (
           <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
@@ -1476,14 +1448,14 @@ export function MultiTrackTimeline({
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>速度</Text>
                 <View style={st.clipControlBtns}>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, selectedClip!.speed - 0.25)}
+                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) - 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>−</Text>
                   </Pressable>
-                  <Text style={[st.clipControlValue, { color: colors.primary }]}>{selectedClip.speed}x</Text>
+                  <Text style={[st.clipControlValue, { color: colors.primary }]}>{clipSpeed(selectedClip)}x</Text>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, selectedClip!.speed + 0.25)}
+                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) + 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>+</Text>
@@ -1517,7 +1489,7 @@ export function MultiTrackTimeline({
               <View style={st.clipControlItem}>
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>長さ</Text>
                 <Text style={[st.clipControlValue, { color: colors.foreground }]}>
-                  {formatTime((selectedClip.trimEnd - selectedClip.trimStart) / selectedClip.speed)}
+                  {formatTime((selectedClip.trimEnd - selectedClip.trimStart) / clipSpeed(selectedClip))}
                 </Text>
               </View>
             </View>
