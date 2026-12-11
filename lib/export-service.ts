@@ -6,10 +6,12 @@ import { createExportRunner } from "./export-runner";
 import { buildRenderPlan } from "./render-plan";
 
 export interface ExportSettings {
-  quality: "high" | "medium" | "low";
+  quality: "uhd" | "high" | "medium" | "low";
   fps: 24 | 30 | 60;
   codec: "h264" | "h265";
   previewWidth?: number;
+  /** Output width in pixels. The height follows the project ratio; absent means the `quality` preset size. */
+  customWidth?: number;
 }
 
 export type ExportProgress = {

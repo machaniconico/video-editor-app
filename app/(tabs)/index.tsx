@@ -18,6 +18,7 @@ import * as Haptics from "expo-haptics";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { pickedVideoDuration } from "@/lib/media-duration";
 import { useEditor, type VideoProject, ASPECT_RATIO_PRESETS, PROJECT_TEMPLATES, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
 import { newProjectId } from "@/lib/autosave";
 import { SwipeableRow } from "@/components/swipeable-row";
@@ -62,7 +63,7 @@ export default function HomeScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        const duration = (asset.duration ?? 0) / 1000;
+        const duration = pickedVideoDuration(asset.duration, Platform.OS);
         setPendingVideo({ uri: asset.uri, duration });
         setShowAspectModal(true);
       }

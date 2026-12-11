@@ -16,14 +16,24 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.GlEffect
+import androidx.media3.effect.GlShaderProgram
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.SingleColorLut
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import java.io.File
+
+// A SingleColorLut owns the GL texture it uploads, so every shader program gets its own instance.
+@UnstableApi
+private class LookEffect(private val table: Bitmap) : GlEffect {
+  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+    SingleColorLut.createFromBitmap(table).toGlShaderProgram(context, useHdr)
+}
 
 @UnstableApi
 internal class MediaComposition(
@@ -38,10 +48,9 @@ internal class MediaComposition(
   )
   private val tracks = mutableMapOf<String, Tracks>()
   private val images = mutableListOf<File>()
+  // Only a carrier for gapEffects(), which paints the plan background. Null means a plain black gap.
   private val background by lazy {
-    if (plan.output.background == Color.BLACK) null else saveImage(
-      Bitmap.createBitmap(intArrayOf(plan.output.background), 1, 1, Bitmap.Config.ARGB_8888)
-    )
+    if (plan.output.background == Color.BLACK) null else saveImage(gapPlaceholder())
   }
 
   fun releaseImages() {
@@ -135,9 +144,12 @@ internal class MediaComposition(
       val hold = TimeMap.eofHoldRange(segment, range, plannedVideo.getOrNull(index + 1)?.start, plan.output.duration)
       if (hold != null) {
         val end = hold.last + 1
-        val image = lastFrame(segment.uri, range)
-        if (image != null) video.addItem(imageItem(image, end - videoEnd, plan.output.fps))
-        else appendBackground(video, end - videoEnd)
+        val image = lastFrameBitmap(segment.uri, range)?.let(::saveImage)
+        // The hold is a separate image item, so it gets the segment's look and its geometry pass with its
+        // own layout. The look sees the frame after the color correction in lastFrame.
+        if (image != null) {
+          video.addItem(imageItem(image, end - videoEnd, plan.output.fps, pictureEffects(segment)))
+        } else appendBackground(video, end - videoEnd)
         videoEnd = end
       }
     }
@@ -156,13 +168,7 @@ internal class MediaComposition(
       sequences.add(audio.build())
     }
 
-    val output = plan.output
-    val effects = mutableListOf<Effect>(
-      Presentation.createForWidthAndHeight(output.width, output.height, Presentation.LAYOUT_SCALE_TO_FIT)
-    )
-    plan.texts.filter { TextBox.hasText(it.text) }.chunked(8).forEach { layers ->
-      effects.add(OverlayEffect(layers.map { TextBitmapOverlay(it, output) }))
-    }
+    val effects = presentation() + titleEffects(plan.texts)
     return Composition.Builder(sequences)
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -185,10 +191,17 @@ internal class MediaComposition(
     if (durationUs <= 0) return
     val image = background
     if (image == null) sequence.addGap(durationUs)
-    else sequence.addItem(imageItem(image, durationUs, 30, listOf(
-      Presentation.createForWidthAndHeight(plan.output.width, plan.output.height, Presentation.LAYOUT_STRETCH_TO_FIT)
-    )))
+    else sequence.addItem(imageItem(image, durationUs, 30, gapEffects()))
   }
+
+  private fun gapPlaceholder(): Bitmap =
+    Bitmap.createBitmap(intArrayOf(Color.BLACK), 1, 1, Bitmap.Config.ARGB_8888)
+
+  // Zero opacity fills the whole output with the background through the same shader as video padding
+  // and opacity blending, so all three produce the same color.
+  private fun gapEffects(): List<Effect> = listOf(GeometryEffect(
+    null, plan.output.width, plan.output.height, plan.output.background
+  ) { 0f })
 
   private fun imageItem(file: File, durationUs: Long, fps: Int, effects: List<Effect> = emptyList()): EditedMediaItem =
     EditedMediaItem.Builder(MediaItem.Builder()
@@ -212,8 +225,8 @@ internal class MediaComposition(
     }
   }
 
-  private fun lastFrame(uri: String, range: TimeMap.VideoRange): File? {
-    val bitmap = try {
+  private fun lastFrameBitmap(uri: String, range: TimeMap.VideoRange): Bitmap? {
+    return try {
       val extractor = MediaExtractor()
       val colorTransfer: Int?
       val lastTimeUs = try {
@@ -253,7 +266,6 @@ internal class MediaComposition(
       Log.w("NativeExport", "Could not decode the last video frame", failure)
       null
     }
-    return bitmap?.let(::saveImage)
   }
 
   private fun encodeSdrHold(frame: Bitmap): Bitmap? {
@@ -283,14 +295,12 @@ internal class MediaComposition(
     TimeMap.limitAudio(segment, it.audioDuration, it.videoDuration)
   }
 
-  private fun item(uri: String, startUs: Long, endUs: Long): EditedMediaItem.Builder {
+  private fun clippedItem(uri: String, startUs: Long, endUs: Long): MediaItem {
     val clip = MediaItem.ClippingConfiguration.Builder()
       .setStartPositionUs(startUs)
       .setEndPositionUs(endUs)
       .build()
-    return EditedMediaItem.Builder(
-      MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
-    )
+    return MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
   }
 
   private fun videoItem(segment: Segment, range: TimeMap.VideoRange): EditedMediaItem {
@@ -301,13 +311,93 @@ internal class MediaComposition(
     if (sourceFps == null || sourceFps * segment.speed > plan.output.fps) {
       effects.add(FrameDropEffect.createDefaultFrameDropEffect(plan.output.fps.toFloat()))
     }
-    return item(segment.uri, range.sourceInUs, range.sourceOutUs)
+    // Before geometry, which paints the padding that the look must not touch.
+    effects.addAll(pictureEffects(segment))
+    return EditedMediaItem.Builder(clippedItem(segment.uri, range.sourceInUs, range.sourceOutUs))
       .setRemoveAudio(true).setEffects(Effects(emptyList(), effects)).build()
+  }
+
+  // One effect, holding one immutable table bitmap, per LUT of this export.
+  private val looks: Map<String, Effect> by lazy {
+    plan.luts.mapValues { (_, table) ->
+      LookEffect(Bitmap.createBitmap(
+        LutCodec.media3Pixels(table), LutCodec.DIMENSION, LutCodec.DIMENSION * LutCodec.DIMENSION,
+        Bitmap.Config.ARGB_8888
+      ))
+    }
+  }
+
+  private fun look(look: Look?): List<Effect> =
+    if (look == null) emptyList() else listOf(looks.getValue(look.lutId))
+
+  // Any plan with geometry or opacity gets one GL pass per video item (including plain items and EOF holds)
+  // that does crop, flip and the contain fit at the exact output size, using the oriented frame size
+  // it actually receives. Items with no geom of their own use the same pass with an identity crop.
+  // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
+  // identity for these fixed-size items and still handles v1 and synthetic gaps.
+  private val usesPictureLayout = plan.video.any { it.geom != null || it.opacity != null }
+
+  private fun pictureEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
+    val keys = segment.opacity
+    val geometry = if (usesPictureLayout) listOf(GeometryEffect(
+      segment.geom, plan.output.width, plan.output.height, plan.output.background
+    ) { timestamp ->
+      // Media3 adds the sequence offset before item effects. SpeedChangeEffect then preserves the
+      // first frame's timestamp and scales its delta, so this is the same clock the titles see.
+      if (keys == null) 1f
+      else KeyMath.opacity(keys, fixedTime ?: timestamp / 1_000_000.0).coerceIn(0.0, 1.0).toFloat()
+    }) else emptyList()
+    return look(segment.look) + geometry
+  }
+
+  private fun presentation(): List<Effect> = listOf(Presentation.createForWidthAndHeight(
+    plan.output.width, plan.output.height, Presentation.LAYOUT_SCALE_TO_FIT
+  ))
+
+  private fun titleEffects(layers: List<TextLayer>): List<Effect> =
+    layers.filter { TextBox.hasText(it.text) }.chunked(8).map { group ->
+      OverlayEffect(group.map { TextBitmapOverlay(it, plan.output) })
+    }
+
+  sealed interface FrameSource {
+    val effects: List<Effect>
+
+    data class Video(val item: MediaItem, val positionMs: Long, override val effects: List<Effect>) : FrameSource
+    data class Image(val bitmap: Bitmap, override val effects: List<Effect>) : FrameSource
+  }
+
+  fun frameAt(time: Double): FrameSource {
+    val timestamp = TimeMap.us(time)
+    val titles = titleEffects(plan.texts.filter { it.window.contains(timestamp) }.map {
+      it.copy(window = TextWindow(0.0, Double.POSITIVE_INFINITY))
+    })
+    val outputEffects = presentation() + titles
+    val source = plan.video.firstOrNull { it.start <= time && time < it.end }
+    val segment = source?.let { TimeMap.clipAudio(it, plan.output.duration) }
+    if (segment != null) {
+      val input = probe(segment.uri)
+      requireTrack(segment.uri, input.video)
+      val range = TimeMap.videoRange(segment, input.videoStartUs, input.videoEndUs)
+      if (range != null && timestamp >= range.startUs) {
+        val effects = pictureEffects(segment, time) + outputEffects
+        if (timestamp < range.endUs) {
+          val delta = ((timestamp - range.startUs) * segment.speed).toLong()
+          val positionMs = delta.coerceAtMost(range.sourceOutUs - range.sourceInUs - 1) / 1_000
+          return FrameSource.Video(clippedItem(segment.uri, range.sourceInUs, range.sourceOutUs), positionMs, effects)
+        }
+        if (TimeMap.eofHoldRange(segment, range, null, plan.output.duration)?.contains(timestamp) == true) {
+          val frame = lastFrameBitmap(segment.uri, range)
+            ?: throw ExportFailure("E_INPUT_UNREADABLE", "Cannot read the held frame from ${segment.uri}")
+          return FrameSource.Image(frame, effects)
+        }
+      }
+    }
+    return FrameSource.Image(gapPlaceholder(), gapEffects() + titles)
   }
 
   private fun audioItem(segment: Segment): EditedMediaItem {
     val (startUs, endUs) = TimeMap.sourceRangeUs(segment)
-    return item(segment.uri, startUs, endUs)
+    return EditedMediaItem.Builder(clippedItem(segment.uri, startUs, endUs))
       .setRemoveVideo(true)
       .setEffects(Effects(listOf(stereo(segment.gain), resample(segment.speed)), emptyList()))
       .build()

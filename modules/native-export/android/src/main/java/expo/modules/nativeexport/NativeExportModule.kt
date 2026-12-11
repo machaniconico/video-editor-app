@@ -38,13 +38,18 @@ class NativeExportModule : Module() {
 
   private val lifecycle = Any()
   private val gate = JobGate()
+  private val frames = FrameRenderer(lifecycle)
+  private var exportReserved = false
+  private var pending: Job? = null // Guarded by lifecycle until the worker claims it.
   private var closed = false
   private val thread = HandlerThread("NativeExport").apply { start() }
   private val handler = Handler(thread.looper)
   private val mainHandler = Handler(Looper.getMainLooper())
   private val backgroundObserver = object : DefaultLifecycleObserver {
     override fun onStop(owner: LifecycleOwner) {
-      requestCancellation(null, ExportFailure("E_INTERRUPTED", "App entered the background"))
+      val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
+      synchronized(lifecycle) { frames.cancel(failure = failure) }
+      requestCancellation(null, failure)
     }
   }
   // Only the worker Looper reads or mutates the active job and Transformer.
@@ -53,6 +58,8 @@ class NativeExportModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("NativeExport")
     Events("onProgress")
+    // Plan features this build renders. The JS runner refuses a plan that needs more.
+    Constants("capabilities" to PlanParser.capabilities, "renderFrameVersion" to 1)
 
     AsyncFunction("export") { planJson: String, outputUri: String, jobId: String, promise: Promise ->
       synchronized(lifecycle) {
@@ -63,8 +70,14 @@ class NativeExportModule : Module() {
           if (ticket == null) {
             promise.reject("E_BUSY", "An export is already active", null)
           } else {
+            exportReserved = true
+            frames.cancel(failure = ExportFailure("E_CANCELLED", "Export took priority"))
             val job = Job(ticket, outputUri, promise)
-            handler.post { start(job, planJson) }
+            pending = job
+            if (!handler.post { start(job, planJson) }) {
+              pending = null
+              rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
+            }
           }
         }
       }
@@ -72,6 +85,36 @@ class NativeExportModule : Module() {
 
     AsyncFunction("cancel") { jobId: String ->
       requestCancellation(jobId, ExportFailure("E_CANCELLED", "Export cancelled"))
+    }
+
+    AsyncFunction("renderFrame") { json: String, index: Double, uri: String, id: String, promise: Promise ->
+      synchronized(lifecycle) {
+        frames.start(appContext.reactContext?.applicationContext, json, index, uri, id, exportReserved, closed, promise)
+      }
+    }
+
+    AsyncFunction("cancelFrame") { id: String ->
+      synchronized(lifecycle) { frames.cancel(id, ExportFailure("E_CANCELLED", "Frame cancelled")) }
+    }
+
+    // Decoding runs on WaveformPeaks' own worker, so this entry point returns immediately.
+    AsyncFunction("readWaveform") { uri: String, promise: Promise ->
+      val context = appContext.reactContext?.applicationContext
+      if (context == null) {
+        promise.reject("E_INTERRUPTED", "Android context unavailable", null)
+      } else {
+        val checkOpen: () -> Unit = {
+          val isClosed = synchronized(lifecycle) { closed }
+          if (isClosed) throw ExportFailure("E_CANCELLED", "Export module closed")
+        }
+        WaveformPeaks.readAsync(context, uri, checkOpen) { result ->
+          result.onSuccess { promise.resolve(mapOf("duration" to it.duration, "peaks" to it.peaks)) }
+          result.onFailure {
+            val failure = it as? ExportFailure ?: ExportFailure("E_INPUT_UNREADABLE", "Cannot read waveform", it)
+            promise.reject(failure.code, failure.message, failure)
+          }
+        }
+      }
     }
 
     OnCreate {
@@ -84,9 +127,16 @@ class NativeExportModule : Module() {
       }
     }
 
+    OnActivityEntersBackground {
+      synchronized(lifecycle) {
+        frames.cancel(failure = ExportFailure("E_INTERRUPTED", "App entered the background"))
+      }
+    }
+
     OnDestroy {
       synchronized(lifecycle) {
         closed = true
+        frames.close()
         requestCancellation(null, ExportFailure("E_CANCELLED", "Export module destroyed"))
         // A published job may be waiting for its final progress interval.
         handler.postDelayed({ thread.quitSafely() }, 100)
@@ -96,14 +146,26 @@ class NativeExportModule : Module() {
   }
 
   private fun requestCancellation(id: String?, failure: ExportFailure) {
-    val ticket = gate.cancel(id, failure) ?: return
-    handler.post {
-      active?.takeIf { it.ticket === ticket }?.let { fail(it, failure) }
+    synchronized(lifecycle) {
+      val ticket = gate.cancel(id, failure) ?: return
+      val job = pending
+      if (job != null && job.ticket === ticket) {
+        pending = null
+        rejectJob(job, failure)
+      } else {
+        handler.post {
+          active?.takeIf { it.ticket === ticket }?.let { fail(it, failure) }
+        }
+      }
     }
   }
 
   private fun start(job: Job, planJson: String) {
-    active = job
+    synchronized(lifecycle) {
+      if (pending !== job) return
+      pending = null
+      active = job
+    }
     try {
       job.ticket.cancellation?.let { throw it }
       val plan = PlanParser.parse(planJson)
@@ -220,9 +282,12 @@ class NativeExportModule : Module() {
     }
     val settle = Runnable {
       active = null
-      gate.settle(job.ticket) {
-        job.progress.finish()?.let { emit(job, it) }
-        job.promise.resolve(mapOf("uri" to job.outputUri, "durationSec" to durationMs / 1000.0))
+      synchronized(lifecycle) {
+        gate.settle(job.ticket) {
+          exportReserved = false
+          job.progress.finish()?.let { emit(job, it) }
+          job.promise.resolve(mapOf("uri" to job.outputUri, "durationSec" to durationMs / 1000.0))
+        }
       }
     }
     val delay = job.progress.remainingDelay(SystemClock.elapsedRealtime())
@@ -250,10 +315,17 @@ class NativeExportModule : Module() {
       }
       job.partial = null
       active = null
-      gate.settle(job.ticket) { cancellation ->
-        val error = cancellation ?: failure
-        job.promise.reject(error.code, error.message, error)
+      synchronized(lifecycle) {
+        rejectJob(job, failure)
       }
+    }
+  }
+
+  private fun rejectJob(job: Job, failure: ExportFailure) {
+    gate.settle(job.ticket) { cancellation ->
+      exportReserved = false
+      val error = cancellation ?: failure
+      job.promise.reject(error.code, error.message, error)
     }
   }
 

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,20 +8,26 @@ import {
   Platform,
   Alert,
   GestureResponderEvent,
+  LayoutChangeEvent,
   NativeTouchEvent,
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { pickedVideoDuration } from "@/lib/media-duration";
 import {
   TimelineTrack,
   TimelineClip,
   TrackType,
   TextOverlay,
+  TimelineMarker,
   getNextTrackColor,
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
+import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH, TIMELINE_ORIGIN_X } from "@/lib/timeline-markers";
+import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
+import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
 
 interface MultiTrackTimelineProps {
   tracks: TimelineTrack[];
@@ -42,6 +48,8 @@ interface MultiTrackTimelineProps {
   selectedTextId?: string | null;
   /** Callback when user drags the playhead to seek */
   onSeek?: (time: number) => void;
+  /** Timeline markers, shown read-only under the ruler */
+  markers?: TimelineMarker[];
 }
 
 // Zoom: continuous seconds-per-screen (not discrete levels)
@@ -52,6 +60,118 @@ const TRACK_ROW_HEIGHT = 54;
 const HANDLE_HIT_SLOP = 20; // extra touch area for handles
 const LONG_PRESS_DELAY = 350;
 const PLAYHEAD_COLOR = "#FFD60A"; // Yellow playhead
+const TRACKS_MAX_HEIGHT = 290;
+const MARKER_ROW_HEIGHT = 18;
+const MARKER_LANE_PADDING = 2;
+const MARKER_TICK_STRIP_HEIGHT = 5; // exact times of summarized markers, below the flags
+
+// Native Pressable overrides the caller's responder handlers with its own press
+// handlers, so trim handles must be a raw View there. Web keeps Pressable and
+// trims through pointer events.
+const TrimHandle = (Platform.OS === "web" ? Pressable : View) as typeof View;
+const NATIVE_TRIM_HANDLE_PROPS = {
+  // Same native view defaults Pressable applied
+  accessible: true,
+  focusable: true,
+  collapsable: false,
+  // Don't let the parent ScrollViews take over mid-trim
+  onResponderTerminationRequest: () => false,
+};
+
+// Waveform rendering limits
+const WAVEFORM_MAX_BARS = 200; // cap node count for long clips
+const WAVEFORM_MIN_SLOT = 3; // minimum px per bar slot (bar + gap)
+const WAVEFORM_HEIGHT = 18;
+const WAVEFORM_MIN_BAR_HEIGHT = 2;
+
+/**
+ * Decorative waveform drawn from real decoded peaks.
+ * Renders nothing while loading, on failure, or when the source has no waveform.
+ * trimStart/trimEnd are source-axis seconds; clip speed only changes the painted
+ * width (the wrapper's measured width), never the input coordinates.
+ */
+const ClipWaveform = React.memo(function ClipWaveform({
+  uri,
+  trimStart,
+  trimEnd,
+  color,
+}: {
+  uri: string;
+  trimStart: number;
+  trimEnd: number;
+  color: string;
+}) {
+  // Result is tagged with the uri it was decoded for so a stale/late response
+  // (or a uri change before the new load finishes) can never be drawn.
+  const [loaded, setLoaded] = useState<{ uri: string; waveform: AudioWaveform | null } | null>(null);
+  const [width, setWidth] = useState(0);
+
+  // Depends only on source identity, so playback/trim/zoom rerenders don't decode again.
+  useEffect(() => {
+    if (!uri) return;
+    let cancelled = false;
+    loadAudioWaveform(uri)
+      .then((waveform) => {
+        if (!cancelled) setLoaded({ uri, waveform });
+      })
+      .catch(() => {
+        if (!cancelled) setLoaded({ uri, waveform: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uri]);
+
+  const waveform = loaded && loaded.uri === uri ? loaded.waveform : null;
+
+  const count = width > 0
+    ? Math.min(WAVEFORM_MAX_BARS, Math.max(1, Math.floor(width / WAVEFORM_MIN_SLOT)))
+    : 0;
+
+  const bars = useMemo(() => {
+    return waveform ? getWaveformBars(waveform, trimStart, trimEnd, count) : [];
+  }, [waveform, trimStart, trimEnd, count]);
+
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    setWidth((prev) => (prev === w ? prev : w));
+  }, []);
+
+  // Before the first layout (width 0) we still render the empty wrapper so onLayout can fire.
+  if (!waveform || (width > 0 && bars.length === 0)) return null;
+
+  // Wider slots (capped long clips) get slightly thicker bars; spacing is even.
+  const slot = width > 0 && bars.length > 0 ? width / bars.length : WAVEFORM_MIN_SLOT;
+  const barWidth = Math.min(4, Math.max(2, Math.floor(slot - 1)));
+
+  return (
+    <View
+      style={st.waveformContainer}
+      pointerEvents="none"
+      aria-hidden
+      onLayout={onLayout}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {bars.map((v, i) => {
+        const amp = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+        return (
+          <View
+            key={i}
+            style={[
+              st.waveformBar,
+              {
+                width: barWidth,
+                height: WAVEFORM_MIN_BAR_HEIGHT + amp * (WAVEFORM_HEIGHT - WAVEFORM_MIN_BAR_HEIGHT),
+                backgroundColor: `${color}60`,
+              },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+});
 
 type DragMode = "none" | "trim-left" | "trim-right" | "move";
 
@@ -65,7 +185,12 @@ interface DragState {
   isLongPress: boolean;
   startX: number;
   startY: number;
+  /** Snap targets frozen at gesture start; null when snapping is off */
+  snapAnchors: number[] | null;
 }
+
+// Clip IDs can repeat across tracks, so the drag preview needs both IDs
+type ActiveDrag = Pick<DragState, "mode" | "trackId" | "clipId">;
 
 // Clipboard for cut/copy/paste
 interface ClipboardData {
@@ -87,6 +212,7 @@ export function MultiTrackTimeline({
   onTextOverlaySelect,
   selectedTextId,
   onSeek,
+  markers,
 }: MultiTrackTimelineProps) {
   const colors = useColors();
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
@@ -113,19 +239,42 @@ export function MultiTrackTimeline({
     isLongPress: false,
     startX: 0,
     startY: 0,
+    snapAnchors: null,
   });
-  const [activeDrag, setActiveDrag] = useState<{ mode: DragMode; clipId: string } | null>(null);
+  const [activeDrag,setActiveDrag] = useState<ActiveDrag | null>(null);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [trimLeftDelta, setTrimLeftDelta] = useState(0);
   const [trimRightDelta, setTrimRightDelta] = useState(0);
+
+  // Clip-edge snapping: opt-in, not persisted. snapPatch overrides the dragged
+  // geometry in both the preview and the commit while an edge is snapped.
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [snapPatch, setSnapPatch] = useState<SnapPatch | null>(null);
 
   // Store latest pixelsPerSecond in ref for use in trim callbacks
   const ppsRef = useRef(pixelsPerSecond);
   ppsRef.current = pixelsPerSecond;
 
+  const captureSnapAnchors = (trackId: string, clipId: string) =>
+    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime) : null;
+
+  const updateSnap = useCallback((dx: number) => {
+    const { mode, originalClip, snapAnchors } = dragRef.current;
+    const patch = mode !== "none" && snapAnchors
+      ? snapClipGesture({ mode, clip: originalClip, dx, pixelsPerSecond: ppsRef.current, anchors: snapAnchors })
+      : null;
+    setSnapPatch(patch);
+    return patch;
+  }, []);
+
   const haptic = useCallback((style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) => {
     if (Platform.OS !== "web") Haptics.impactAsync(style);
   }, []);
+
+  const toggleSnap = () => {
+    setSnapEnabled((prev) => !prev);
+    haptic();
+  };
 
   // ---- Zoom controls ----
   const zoomIn = () => {
@@ -213,7 +362,7 @@ export function MultiTrackTimeline({
       }).then((result) => {
         if (!result.canceled && result.assets[0]) {
           const asset = result.assets[0];
-          const dur = (asset.duration ?? 0) / 1000;
+          const dur = pickedVideoDuration(asset.duration, Platform.OS);
           const existingCount = tracks.filter((t) => t.type === type).length;
           const label = type === "video" ? `ビデオ ${existingCount + 1}` : `音声 ${existingCount + 1}`;
           const newTrack: TimelineTrack = {
@@ -394,10 +543,12 @@ export function MultiTrackTimeline({
       isLongPress: false,
       startX: evt.nativeEvent.pageX,
       startY: evt.nativeEvent.pageY,
+      snapAnchors: captureSnapAnchors(trackId, clip.id),
     };
-    setActiveDrag({ mode, clipId: clip.id });
+    setActiveDrag({ mode, trackId, clipId: clip.id });
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
+    setSnapPatch(null);
     haptic();
   };
 
@@ -417,6 +568,7 @@ export function MultiTrackTimeline({
       const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
       setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
     }
+    updateSnap(dx);
   };
 
   const onTrimEnd = useCallback(() => {
@@ -429,6 +581,7 @@ export function MultiTrackTimeline({
         ...t,
         clips: t.clips.map((c) => {
           if (c.id !== drag.clipId) return c;
+          if (snapPatch) return { ...c, ...snapPatch };
           if (drag.mode === "trim-left") {
             const newTrimStart = Math.max(0, Math.min(c.trimEnd - 0.5, drag.originalClip.trimStart + trimLeftDelta));
             // When left-trimming, shift timelineOffset by the amount trimmed
@@ -447,7 +600,8 @@ export function MultiTrackTimeline({
     setActiveDrag(null);
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
-  }, [tracks, trimLeftDelta, trimRightDelta, onTracksChange]);
+    setSnapPatch(null);
+  }, [tracks, trimLeftDelta, trimRightDelta, snapPatch, onTracksChange]);
 
   // ---- Web pointer events for trim dragging ----
   useEffect(() => {
@@ -468,6 +622,7 @@ export function MultiTrackTimeline({
         const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
         setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
       }
+      updateSnap(dx);
     };
 
     const onPointerUp = () => {
@@ -480,7 +635,7 @@ export function MultiTrackTimeline({
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
-  }, [activeDrag, onTrimEnd]);
+  }, [activeDrag, onTrimEnd, updateSnap]);
 
   // ---- Long press + drag move (horizontal only, same track) ----
   const startMoveDrag = (
@@ -492,7 +647,7 @@ export function MultiTrackTimeline({
     const timer = setTimeout(() => {
       dragRef.current.isLongPress = true;
       dragRef.current.mode = "move";
-      setActiveDrag({ mode: "move", clipId: clip.id });
+      setActiveDrag({ mode: "move", trackId, clipId: clip.id });
       haptic(Haptics.ImpactFeedbackStyle.Medium);
     }, LONG_PRESS_DELAY);
 
@@ -506,8 +661,10 @@ export function MultiTrackTimeline({
       isLongPress: false,
       startX: evt.nativeEvent.pageX,
       startY: evt.nativeEvent.pageY,
+      snapAnchors: captureSnapAnchors(trackId, clip.id),
     };
     setDragOffsetX(0);
+    setSnapPatch(null);
   };
 
   const onMoveMove = (evt: GestureResponderEvent) => {
@@ -525,7 +682,10 @@ export function MultiTrackTimeline({
     }
 
     if (drag.mode !== "move") return;
-    setDragOffsetX(dx);
+    const snappedOffset = updateSnap(dx)?.timelineOffset;
+    setDragOffsetX(
+      snappedOffset === undefined ? dx : (snappedOffset - drag.originalClip.timelineOffset) * ppsRef.current
+    );
   };
 
   const onMoveEnd = () => {
@@ -544,7 +704,7 @@ export function MultiTrackTimeline({
 
     // Apply horizontal move (same track only)
     const deltaSec = dragOffsetX / ppsRef.current;
-    const newOffset = Math.max(0, drag.originalClip.timelineOffset + deltaSec);
+    const newOffset = snapPatch?.timelineOffset ?? Math.max(0, drag.originalClip.timelineOffset + deltaSec);
 
     onTracksChange(tracks.map((t) => {
       if (t.id !== drag.trackId) return t;
@@ -559,6 +719,7 @@ export function MultiTrackTimeline({
     dragRef.current.mode = "none";
     setActiveDrag(null);
     setDragOffsetX(0);
+    setSnapPatch(null);
   };
 
   // ---- Rendering ----
@@ -569,6 +730,14 @@ export function MultiTrackTimeline({
   for (let t = 0; t <= totalDuration; t += rulerInterval) {
     rulerMarks.push(t);
   }
+
+  const markerFlags = layoutRulerMarkers(markers, totalDuration, pixelsPerSecond, timelineWidth + TIMELINE_ORIGIN_X);
+  const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
+  const markerTicks = markerFlags.flatMap(summaryTicks);
+  const markerTickTop = MARKER_LANE_PADDING + markerRows * MARKER_ROW_HEIGHT;
+  const markerLaneHeight = markerRows > 0
+    ? markerTickTop + (markerTicks.length > 0 ? MARKER_TICK_STRIP_HEIGHT : 0) + MARKER_LANE_PADDING
+    : 0;
 
   const formatTime = (seconds: number): string => {
     const m = Math.floor(seconds / 60);
@@ -586,7 +755,7 @@ export function MultiTrackTimeline({
 
   const renderClip = (track: TimelineTrack, clip: TimelineClip) => {
     const isSelected = selectedClipId === clip.id;
-    const isDragging = activeDrag?.clipId === clip.id;
+    const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
     const isTrimLeft = isDragging && activeDrag?.mode === "trim-left";
     const isTrimRight = isDragging && activeDrag?.mode === "trim-right";
@@ -604,6 +773,11 @@ export function MultiTrackTimeline({
     }
     if (isTrimRight) {
       visualTrimEnd = Math.max(clip.trimStart + 0.5, Math.min(clip.duration, clip.trimEnd + trimRightDelta));
+    }
+    if ((isTrimLeft || isTrimRight) && snapPatch) {
+      visualTrimStart = snapPatch.trimStart ?? visualTrimStart;
+      visualTrimEnd = snapPatch.trimEnd ?? visualTrimEnd;
+      visualOffset = snapPatch.timelineOffset ?? visualOffset;
     }
 
     const clipWidth = ((visualTrimEnd - visualTrimStart) / clip.speed) * pixelsPerSecond;
@@ -626,7 +800,7 @@ export function MultiTrackTimeline({
         ]}
       >
         {/* Left trim handle - large hit area */}
-        <Pressable
+        <TrimHandle
           style={[
             st.trimHandleHitArea,
             { left: 0 },
@@ -638,6 +812,7 @@ export function MultiTrackTimeline({
           onResponderGrant={(evt) => {
             evt.stopPropagation?.();
             startTrimDrag("trim-left", track.id, clip, evt);
+            return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
           onResponderRelease={onTrimEnd}
@@ -656,13 +831,15 @@ export function MultiTrackTimeline({
                 isLongPress: false,
                 startX: e.pageX,
                 startY: e.pageY,
+                snapAnchors: captureSnapAnchors(track.id, clip.id),
               };
-              setActiveDrag({ mode: "trim-left", clipId: clip.id });
+              setActiveDrag({ mode: "trim-left", trackId: track.id, clipId: clip.id });
               setTrimLeftDelta(0);
               setTrimRightDelta(0);
+              setSnapPatch(null);
               haptic();
             },
-          } : {})}
+          } : NATIVE_TRIM_HANDLE_PROPS)}
         >
           <View
             style={[
@@ -676,7 +853,7 @@ export function MultiTrackTimeline({
           >
             <View style={st.trimHandleBar} />
           </View>
-        </Pressable>
+        </TrimHandle>
 
         {/* Clip body (long press to move horizontally) */}
         <View
@@ -734,14 +911,12 @@ export function MultiTrackTimeline({
             )}
           </View>
           {(track.type === "audio" || track.type === "bgm") && (
-            <View style={st.waveformContainer}>
-              {Array.from({ length: Math.max(Math.floor(clipWidth / 4), 5) }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[st.waveformBar, { height: 4 + Math.random() * 14, backgroundColor: `${track.color}60` }]}
-                />
-              ))}
-            </View>
+            <ClipWaveform
+              uri={clip.sourceUri}
+              trimStart={visualTrimStart}
+              trimEnd={visualTrimEnd}
+              color={track.color}
+            />
           )}
           {isDragMove && (
             <View style={[st.movingIndicator, { backgroundColor: `${track.color}30` }]}>
@@ -774,7 +949,7 @@ export function MultiTrackTimeline({
         </View>
 
         {/* Right trim handle - large hit area */}
-        <Pressable
+        <TrimHandle
           style={[
             st.trimHandleHitArea,
             { right: 0 },
@@ -786,6 +961,7 @@ export function MultiTrackTimeline({
           onResponderGrant={(evt) => {
             evt.stopPropagation?.();
             startTrimDrag("trim-right", track.id, clip, evt);
+            return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
           onResponderRelease={onTrimEnd}
@@ -804,13 +980,15 @@ export function MultiTrackTimeline({
                 isLongPress: false,
                 startX: e.pageX,
                 startY: e.pageY,
+                snapAnchors: captureSnapAnchors(track.id, clip.id),
               };
-              setActiveDrag({ mode: "trim-right", clipId: clip.id });
+              setActiveDrag({ mode: "trim-right", trackId: track.id, clipId: clip.id });
               setTrimLeftDelta(0);
               setTrimRightDelta(0);
+              setSnapPatch(null);
               haptic();
             },
-          } : {})}
+          } : NATIVE_TRIM_HANDLE_PROPS)}
         >
           <View
             style={[
@@ -824,7 +1002,7 @@ export function MultiTrackTimeline({
           >
             <View style={st.trimHandleBar} />
           </View>
-        </Pressable>
+        </TrimHandle>
       </View>
     );
   };
@@ -888,6 +1066,40 @@ export function MultiTrackTimeline({
       <View style={[st.header, { borderBottomColor: colors.border }]}>
         <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
         <View style={st.headerActions}>
+          <Pressable
+            onPress={toggleSnap}
+            accessibilityRole="switch"
+            accessibilityLabel="スナップ"
+            accessibilityState={{ checked: snapEnabled }}
+            aria-checked={snapEnabled}
+            style={({ pressed }) => [
+              st.snapSwitch,
+              {
+                backgroundColor: snapEnabled ? `${colors.primary}15` : "transparent",
+                borderColor: snapEnabled ? colors.primary : colors.border,
+              },
+              pressed && { opacity: 0.7 },
+            ]}
+            // react-native-web only maps Space to onPress for buttons, not switches.
+            {...(Platform.OS === "web" ? ({
+              onKeyDown: (e: any) => {
+                if (e.key !== " ") return;
+                e.preventDefault();
+                if (!e.repeat) toggleSnap();
+              },
+            } as object) : {})}
+          >
+            <View
+              style={[
+                st.snapDot,
+                {
+                  backgroundColor: snapEnabled ? colors.primary : "transparent",
+                  borderColor: snapEnabled ? colors.primary : colors.muted,
+                },
+              ]}
+            />
+            <Text style={[st.snapLabel, { color: colors.foreground }]}>スナップ</Text>
+          </Pressable>
           <Pressable onPress={zoomIn} style={({ pressed }) => [st.zoomBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}>
             <Text style={{ color: colors.foreground, fontWeight: "700", fontSize: 16 }}>+</Text>
           </Pressable>
@@ -925,6 +1137,54 @@ export function MultiTrackTimeline({
               <Text style={[st.pinchHintText, { color: `${colors.muted}80` }]}>⇔ ピンチでズーム</Text>
             </View>
           </View>
+
+          {/* Markers: display only, so scroll / seek / trim gestures pass through */}
+          {markerFlags.length > 0 && (
+            <View
+              testID="timeline-marker-lane"
+              style={[st.markerLane, { height: markerLaneHeight, borderBottomColor: colors.border }]}
+              pointerEvents="none"
+            >
+              {markerFlags.map((flag) => {
+                const grouped = flag.markers.length > 1;
+                // A summary stands for several colors, so it is drawn in neutral ones
+                const accent = grouped ? colors.foreground : flag.markers[0].color;
+                const text = describeFlag(flag);
+                return (
+                  <View
+                    key={flag.markers[0].index}
+                    testID={grouped ? "timeline-marker-group" : "timeline-marker"}
+                    style={[st.markerAnchor, { left: flag.x, top: MARKER_LANE_PADDING + flag.row * MARKER_ROW_HEIGHT }]}
+                  >
+                    <View
+                      accessible
+                      accessibilityRole="image"
+                      accessibilityLabel={text.accessibilityLabel}
+                      style={[
+                        st.markerFlag,
+                        flag.flipped ? st.markerFlagLeftward : st.markerFlagRightward,
+                        { backgroundColor: colors.background, borderColor: accent },
+                      ]}
+                    >
+                      <View style={[st.markerSwatch, { backgroundColor: accent, borderColor: colors.foreground }]} />
+                      <Text style={[st.markerLabel, { color: colors.foreground }]} numberOfLines={1}>
+                        {text.title}
+                      </Text>
+                      <Text style={[st.markerTime, { color: colors.muted }]}>{text.time}</Text>
+                    </View>
+                    <View style={[st.markerPole, { backgroundColor: accent }]} />
+                  </View>
+                );
+              })}
+              {markerTicks.map((m) => (
+                <View
+                  key={m.index}
+                  testID="timeline-marker-tick"
+                  style={[st.markerTick, { left: m.x - 1, top: markerTickTop, backgroundColor: colors.foreground }]}
+                />
+              ))}
+            </View>
+          )}
 
           {/* Playhead line (spans ruler + all tracks) - draggable */}
           {currentTime >= 0 && currentTime <= totalDuration && (
@@ -973,7 +1233,8 @@ export function MultiTrackTimeline({
 
           {/* Tracks */}
           <ScrollView
-            style={st.tracksScroll}
+            // Give up the marker lane's height so the bottom track is not clipped
+            style={[st.tracksScroll, { maxHeight: TRACKS_MAX_HEIGHT - markerLaneHeight }]}
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
             scrollEnabled={!activeDrag}
@@ -1313,6 +1574,26 @@ const st = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
+  snapSwitch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginRight: 4,
+  },
+  snapDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  snapLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
   zoomBtn: {
     width: 28,
     height: 28,
@@ -1369,7 +1650,65 @@ const st = StyleSheet.create({
     letterSpacing: 1.5,
   },
   tracksScroll: {
-    maxHeight: 290,
+    maxHeight: TRACKS_MAX_HEIGHT,
+  },
+  markerLane: {
+    position: "relative",
+    borderBottomWidth: 0.5,
+  },
+  // Zero-width anchor at the marker's exact time; the flag hangs to one side of it
+  markerAnchor: {
+    position: "absolute",
+    width: 0,
+    height: MARKER_ROW_HEIGHT - 2,
+  },
+  markerPole: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: -1,
+    width: 2,
+  },
+  markerFlag: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: MARKER_FLAG_WIDTH,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 4,
+    borderWidth: 1,
+  },
+  markerFlagRightward: {
+    left: 0,
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+  },
+  markerFlagLeftward: {
+    right: 0,
+    borderTopLeftRadius: 8,
+    borderBottomLeftRadius: 8,
+  },
+  markerTick: {
+    position: "absolute",
+    width: 2,
+    height: MARKER_TICK_STRIP_HEIGHT - 1,
+  },
+  markerSwatch: {
+    width: 7,
+    height: 7,
+    borderWidth: 0.5,
+    transform: [{ rotate: "45deg" }],
+  },
+  markerLabel: {
+    flex: 1,
+    fontSize: 9,
+    fontWeight: "600",
+  },
+  markerTime: {
+    fontSize: 8,
+    fontWeight: "500",
   },
   trackRow: {
     flexDirection: "row",
@@ -1522,8 +1861,8 @@ const st = StyleSheet.create({
     right: 4,
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: 1,
-    height: 18,
+    justifyContent: "space-between",
+    height: WAVEFORM_HEIGHT,
     overflow: "hidden",
   },
   waveformBar: {

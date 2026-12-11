@@ -1,10 +1,29 @@
-import type { BlendMode, KeyframeProperty, TransitionType } from "../editor-context";
+import type { BlendMode, TransitionType } from "../editor-context";
 
 export type Sec = number;
 export type RGBA = [number, number, number, number];
 
+/** Capabilities a plan can require from the native exporter. The union grows with each slice. */
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "look.lut33";
+export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
+export interface OpacityKey {
+  prop: "opacity";
+  t: Sec;
+  v: number;
+  ease: KeyEase;
+}
+
+/** A 33³ table of output R′G′B′ bytes, R fastest, as unpadded Base64. */
+export interface LutEntry {
+  size: 33;
+  format: "u8rgb";
+  data: string;
+}
+
 export interface RenderPlan {
-  version: 1;
+  version: 1 | 2;
+  /** Present if and only if version === 2. Strictly ascending and equal to the features the segments use. */
+  requires?: Feature[];
   output: {
     width: number;
     height: number;
@@ -20,6 +39,8 @@ export interface RenderPlan {
   videoLayers: VideoLayer[];
   audioLayers: AudioLayer[];
   texts: TextLayer[];
+  /** Keyed by the SHA-256 of the decoded bytes. Present if and only if a video segment has a `look`. */
+  luts?: { [lutId: string]: LutEntry };
 }
 
 export interface VideoLayer {
@@ -37,14 +58,16 @@ export interface VideoSegment {
   speed: number;
   fit: "contain";
   transitionIn?: { type: TransitionType; durationSec: Sec };
-  look?: { lut33?: string; vignette?: number; sharpness?: number };
+  /** The segment's picture pixels pass through `luts[lutId]`. Padding, background and text do not. */
+  look?: { lutId: string };
   geom?: {
+    /** Fractions of the oriented frame in [0, 0.45]; never all zero. */
     crop?: { t: number; r: number; b: number; l: number };
-    flipH?: boolean;
-    flipV?: boolean;
+    flipH?: true;
+    flipV?: true;
   };
   kind?: "video" | "still" | "reversed";
-  keyframes?: { prop: KeyframeProperty; t: Sec; v: number; ease: string }[];
+  keyframes?: OpacityKey[];
   blend?: BlendMode;
   chroma?: { color: RGBA; similarity: number; smoothness: number };
 }

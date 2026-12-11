@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, useId } from "react";
+import { useState, useCallback, useRef, useEffect, useId, type KeyboardEvent } from "react";
 import {
   Text,
   View,
@@ -8,6 +8,8 @@ import {
   ActivityIndicator,
   BackHandler,
   ScrollView,
+  TextInput,
+  AccessibilityInfo,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -25,17 +27,30 @@ import { useEditor } from "@/lib/editor-context";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
 
-import { ExportError, ExportUnavailableError } from "@/lib/export-runner";
+import { ExportError, ExportUnavailableError, ExportUnsupportedError } from "@/lib/export-runner";
+import { resolveCustomSizeInput, resolveOutputSize, type CustomSizeIssue } from "@/lib/render-plan/size";
 
-type ExportState = "settings" | "exporting" | "complete" | "error";
+type ExportState = "settings" | "exporting" | "complete" | "error" | "unsupported";
+
+const FEATURE_LABELS: Record<string, string> = {
+  "geom.crop": "クロップ",
+  "geom.flip": "反転",
+  "key.opacity": "透明度キーフレーム",
+  "look.lut33": "フィルター・カラー調整",
+};
+
+function featureList(missing: readonly string[]): string {
+  return missing.map((feature) => FEATURE_LABELS[feature] ?? feature).join(" / ");
+}
 type Quality = ExportSettings["quality"];
 type FPS = ExportSettings["fps"];
 type Codec = ExportSettings["codec"];
 
 const QUALITY_OPTIONS: { key: Quality; label: string; desc: string }[] = [
-  { key: "high", label: "高品質", desc: "1080p · 最高画質" },
-  { key: "medium", label: "標準", desc: "720p · バランス" },
-  { key: "low", label: "軽量", desc: "480p · 小さいファイル" },
+  { key: "uhd", label: "4K UHD", desc: "大きいファイル · 端末によっては書き出せない場合があります" },
+  { key: "high", label: "高品質", desc: "きれいな画質" },
+  { key: "medium", label: "標準", desc: "バランス" },
+  { key: "low", label: "軽量", desc: "小さいファイル" },
 ];
 
 const FPS_OPTIONS: { key: FPS; label: string }[] = [
@@ -49,6 +64,35 @@ const CODEC_OPTIONS: { key: Codec; label: string; desc: string }[] = [
   { key: "h265", label: "H.265 (HEVC)", desc: "高圧縮・高画質" },
 ];
 
+function customSizeError(issue: CustomSizeIssue, aspectRatio: string | undefined): string {
+  switch (issue) {
+    case "empty":
+      return "幅を入力してください";
+    case "notDigits":
+      return "幅は半角数字で入力してください";
+    case "odd":
+      return "幅は偶数で入力してください";
+    case "tooSmall":
+      return "幅が小さすぎます。幅と高さが2以上になる値を入力してください";
+    case "tooLarge": {
+      const max = resolveOutputSize(aspectRatio, "uhd");
+      return `大きすぎます。${max.width}×${max.height} 以内になる幅を入力してください`;
+    }
+  }
+}
+
+// react-native-web turns Enter into onPress for any Pressable, but Space only for buttons.
+function webSpaceKeyProps(onSelect: () => void) {
+  if (Platform.OS !== "web") return {};
+  return {
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== " ") return;
+      event.preventDefault();
+      if (!event.repeat) onSelect();
+    },
+  };
+}
+
 export default function ExportScreen() {
   const colors = useColors();
   const router = useRouter();
@@ -60,9 +104,18 @@ export default function ExportScreen() {
   const [quality, setQuality] = useState<Quality>("high");
   const [fps, setFps] = useState<FPS>(30);
   const [codec, setCodec] = useState<Codec>("h264");
+  // The draft width lives only as long as this screen, and survives turning custom off or cancelling.
+  const [useCustomSize, setUseCustomSize] = useState(false);
+  const [customWidthText, setCustomWidthText] = useState("");
+  const customSize = useCustomSize ? resolveCustomSizeInput(project?.aspectRatio, customWidthText) : null;
+  const customError = customSize && customSize.issue !== null
+    ? customSizeError(customSize.issue, project?.aspectRatio)
+    : null;
+  const customStatusId = `custom-size-status-${useId()}`;
   const [progressMessage, setProgressMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [exportedUri, setExportedUri] = useState<string | null>(null);
+  const [unsupported, setUnsupported] = useState<string[]>([]);
   const progress = useSharedValue(0);
   const activeExport = useRef<ReturnType<typeof startAwakeExport<string>> | null>(null);
   const keepAwakeTag = `video-export-${useId()}`;
@@ -85,10 +138,17 @@ export default function ExportScreen() {
     };
   }, []);
 
+  // iOS has no live regions, so the error is announced explicitly.
   useEffect(() => {
-    if (exportState !== "exporting") return;
+    if (Platform.OS === "ios" && customError) AccessibilityInfo.announceForAccessibility(customError);
+  }, [customError]);
+
+  useEffect(() => {
+    if (exportState !== "exporting" && exportState !== "unsupported") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      requestCancel();
+      // Back on the unsupported-feature dialog means "cancel": return to the settings.
+      if (exportState === "unsupported") setExportState("settings");
+      else requestCancel();
       return true;
     });
     return () => subscription.remove();
@@ -98,8 +158,11 @@ export default function ExportScreen() {
     width: `${progress.value * 100}%`,
   }));
 
-  const startExport = useCallback(async () => {
+  const startExport = useCallback(async (opts?: { omit: readonly string[] }) => {
     if (!project || activeExport.current || Platform.OS === "web") return;
+    const custom = useCustomSize ? resolveCustomSizeInput(project.aspectRatio, customWidthText) : null;
+    // An invalid custom width must never turn into a preset-sized export.
+    if (custom && custom.issue !== null) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     setExportState("exporting");
@@ -114,6 +177,7 @@ export default function ExportScreen() {
       fps,
       codec,
       ...(parsedPreviewWidth > 0 ? { previewWidth: parsedPreviewWidth } : {}),
+      ...(custom ? { customWidth: custom.width } : {}),
     };
 
     const onProgress = (p: ExportProgress) => {
@@ -125,7 +189,7 @@ export default function ExportScreen() {
 
     try {
       activeExport.current = startAwakeExport(
-        keepAwakeTag, () => runExport(project, settings, onProgress), cancelExport,
+        keepAwakeTag, () => runExport(project, settings, onProgress, opts), cancelExport,
       );
       const uri = await activeExport.current.result;
       if (!mounted.current) return;
@@ -140,6 +204,14 @@ export default function ExportScreen() {
         progress.value = 0;
         return;
       }
+      if (error instanceof ExportUnsupportedError) {
+        // Nothing was prompted, saved or written. The user decides whether to export without these effects.
+        setUnsupported(error.missing);
+        setExportState("unsupported");
+        progress.value = 0;
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        return;
+      }
       setErrorMessage(error instanceof ExportUnavailableError
         ? "書き出しには iOS または Android の開発ビルドが必要です。"
         : error instanceof Error ? error.message : "エクスポートに失敗しました");
@@ -148,7 +220,7 @@ export default function ExportScreen() {
     } finally {
       activeExport.current = null;
     }
-  }, [project, quality, fps, codec, progress, previewWidthParam, keepAwakeTag]);
+  }, [project, quality, fps, codec, useCustomSize, customWidthText, progress, previewWidthParam, keepAwakeTag]);
 
   const handleShare = useCallback(async () => {
     const uri = exportedUri ?? project?.videoUri;
@@ -215,7 +287,12 @@ export default function ExportScreen() {
         </View>
 
         {exportState === "settings" && (
-          <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
             {/* Project Summary */}
             <View style={[styles.summaryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Text style={[styles.summaryTitle, { color: colors.foreground }]}>{project.title}</Text>
@@ -263,39 +340,129 @@ export default function ExportScreen() {
 
             {/* Quality Selection */}
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>画質</Text>
-            {QUALITY_OPTIONS.map((opt) => (
-              <Pressable
-                key={opt.key}
-                onPress={() => {
-                  setQuality(opt.key);
+            {QUALITY_OPTIONS.map((opt) => {
+              const size = resolveOutputSize(project.aspectRatio, opt.key);
+              const select = () => {
+                setQuality(opt.key);
+                if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              };
+              return (
+                <Pressable
+                  key={opt.key}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: quality === opt.key, selected: quality === opt.key }}
+                  aria-checked={quality === opt.key}
+                  onPress={select}
+                  {...webSpaceKeyProps(select)}
+                  style={({ pressed }) => [
+                    styles.optionRow,
+                    {
+                      borderColor: quality === opt.key ? colors.primary : colors.border,
+                      backgroundColor: quality === opt.key ? `${colors.primary}15` : "transparent",
+                    },
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <View style={styles.optionInfo}>
+                    <Text
+                      style={{
+                        color: quality === opt.key ? colors.primary : colors.foreground,
+                        fontWeight: "600",
+                        fontSize: 16,
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                    <Text style={{ color: colors.muted, fontSize: 13 }}>
+                      {`${size.width}×${size.height} · ${opt.desc}`}
+                    </Text>
+                  </View>
+                  {quality === opt.key && (
+                    <IconSymbol name="checkmark" size={20} color={colors.primary} />
+                  )}
+                </Pressable>
+              );
+            })}
+
+            {/* Resolution Selection */}
+            <Text style={[styles.sectionTitle, { color: colors.foreground, marginTop: 12 }]}>解像度</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel="解像度">
+              {[
+                { custom: false, label: "画質に合わせる", desc: "選択中の画質のサイズ" },
+                { custom: true, label: "カスタム", desc: "幅を指定 · 縦横比はそのまま" },
+              ].map((opt) => {
+                const checked = useCustomSize === opt.custom;
+                const select = () => {
+                  setUseCustomSize(opt.custom);
                   if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }}
-                style={({ pressed }) => [
-                  styles.optionRow,
-                  {
-                    borderColor: quality === opt.key ? colors.primary : colors.border,
-                    backgroundColor: quality === opt.key ? `${colors.primary}15` : "transparent",
-                  },
-                  pressed && { opacity: 0.7 },
-                ]}
-              >
-                <View style={styles.optionInfo}>
-                  <Text
-                    style={{
-                      color: quality === opt.key ? colors.primary : colors.foreground,
-                      fontWeight: "600",
-                      fontSize: 16,
-                    }}
+                };
+                return (
+                  <Pressable
+                    key={opt.label}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked, selected: checked }}
+                    aria-checked={checked}
+                    onPress={select}
+                    {...webSpaceKeyProps(select)}
+                    style={({ pressed }) => [
+                      styles.optionRow,
+                      {
+                        borderColor: checked ? colors.primary : colors.border,
+                        backgroundColor: checked ? `${colors.primary}15` : "transparent",
+                      },
+                      pressed && { opacity: 0.7 },
+                    ]}
                   >
-                    {opt.label}
-                  </Text>
-                  <Text style={{ color: colors.muted, fontSize: 13 }}>{opt.desc}</Text>
-                </View>
-                {quality === opt.key && (
-                  <IconSymbol name="checkmark" size={20} color={colors.primary} />
-                )}
-              </Pressable>
-            ))}
+                    <View style={styles.optionInfo}>
+                      <Text
+                        style={{
+                          color: checked ? colors.primary : colors.foreground,
+                          fontWeight: "600",
+                          fontSize: 16,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                      <Text style={{ color: colors.muted, fontSize: 13 }}>{opt.desc}</Text>
+                    </View>
+                    {checked && <IconSymbol name="checkmark" size={20} color={colors.primary} />}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {customSize && (
+              <View style={styles.customSize}>
+                <Text style={[styles.summaryLabel, { color: colors.foreground }]}>幅（ピクセル）</Text>
+                <TextInput
+                  accessibilityLabel="カスタム解像度の幅（ピクセル）"
+                  accessibilityHint={customError ?? undefined}
+                  {...(Platform.OS === "web"
+                    ? { "aria-invalid": customError !== null, "aria-describedby": customStatusId }
+                    : {})}
+                  value={customWidthText}
+                  onChangeText={setCustomWidthText}
+                  inputMode="numeric"
+                  returnKeyType="done"
+                  autoCorrect={false}
+                  placeholder="例: 960"
+                  placeholderTextColor={colors.muted}
+                  style={[
+                    styles.customWidthInput,
+                    { color: colors.foreground, borderColor: customError ? colors.error : colors.border },
+                  ]}
+                />
+                {/* Stays mounted so that screen readers announce each change. */}
+                <Text
+                  nativeID={customStatusId}
+                  accessibilityLiveRegion="polite"
+                  style={[styles.summaryLabel, { color: customError ? colors.error : colors.muted }]}
+                >
+                  {customSize.issue === null
+                    ? `出力サイズ: ${customSize.width}×${customSize.height}`
+                    : customError}
+                </Text>
+              </View>
+            )}
 
             {/* FPS Selection */}
             <Text style={[styles.sectionTitle, { color: colors.foreground, marginTop: 20 }]}>フレームレート</Text>
@@ -368,12 +535,12 @@ export default function ExportScreen() {
             {/* Export Button */}
             <Pressable
               accessibilityRole="button"
-              disabled={Platform.OS === "web"}
-              onPress={startExport}
+              disabled={Platform.OS === "web" || customError !== null}
+              onPress={() => void startExport()}
               style={({ pressed }) => [
                 styles.exportButton,
                 { backgroundColor: colors.primary },
-                Platform.OS === "web" && { opacity: 0.5 },
+                (Platform.OS === "web" || customError !== null) && { opacity: 0.5 },
                 pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
               ]}
             >
@@ -412,6 +579,43 @@ export default function ExportScreen() {
             >
               <Text style={{ color: colors.foreground, fontWeight: "600" }}>キャンセル</Text>
             </Pressable>
+          </View>
+        )}
+
+        {exportState === "unsupported" && (
+          <View accessibilityRole="alert" accessibilityViewIsModal style={styles.center}>
+            <Text accessibilityRole="header" style={[styles.completeTitle, { color: colors.foreground }]}>
+              一部の効果は書き出せません
+            </Text>
+            <Text style={[styles.completeHint, { color: colors.muted }]}>
+              次の効果は書き出しに反映されません: {featureList(unsupported)}
+            </Text>
+            <View style={styles.dialogActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="除外して書き出す"
+                onPress={() => void startExport({ omit: unsupported })}
+                style={({ pressed }) => [
+                  styles.dialogButton,
+                  { backgroundColor: colors.primary },
+                  pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
+                ]}
+              >
+                <Text style={styles.actionBtnText}>除外して書き出す</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="キャンセル"
+                onPress={() => setExportState("settings")}
+                style={({ pressed }) => [
+                  styles.dialogButton,
+                  { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <Text style={[styles.actionBtnText, { color: colors.foreground }]}>キャンセル</Text>
+              </Pressable>
+            </View>
           </View>
         )}
 
@@ -577,6 +781,17 @@ const styles = StyleSheet.create({
   optionInfo: {
     flex: 1,
   },
+  customSize: {
+    gap: 8,
+    marginBottom: 8,
+  },
+  customWidthInput: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    fontSize: 16,
+  },
   chipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -658,6 +873,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     width: "100%",
+  },
+  dialogActions: {
+    width: "100%",
+    gap: 12,
+  },
+  dialogButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 52,
+    paddingHorizontal: 16,
+    borderRadius: 12,
   },
   actionBtn: {
     flex: 1,

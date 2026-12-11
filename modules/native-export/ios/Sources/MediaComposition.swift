@@ -14,14 +14,14 @@ struct MediaComposition: @unchecked Sendable {
     let audio: AVAssetTrack?
   }
 
-  static func build(_ plan: RenderPlan, scratch: URL) async throws -> MediaComposition {
+  static func build(_ plan: RenderPlan, scratch: URL? = nil) async throws -> MediaComposition {
     let duration = time(plan.output.durationSec)
     var tracks: [String: Tracks] = [:]
     for item in plan.video {
       let input = try await probe(item.uri, cache: &tracks)
       guard input.video != nil else { throw missingInput(item.uri) }
     }
-    let audioLayers = plan.audio.map { $0.compactMap { TimeMap.clip($0, to: plan.output.durationSec) } }
+    let audioLayers = (scratch == nil ? [] : plan.audio).map { $0.compactMap { TimeMap.clip($0, to: plan.output.durationSec) } }
     for item in audioLayers.joined() {
       let input = try await probe(item.uri, cache: &tracks)
       guard input.audio != nil || input.video != nil else { throw missingInput(item.uri) }
@@ -48,15 +48,23 @@ struct MediaComposition: @unchecked Sendable {
       }
       return bitmap
     }
-    func instruction(_ start: CMTime, _ end: CMTime, _ source: PlanInstruction.Source?) -> PlanInstruction {
-      PlanInstruction(range: CMTimeRange(start: start, end: end), source: source,
+    // One immutable cube per table for the whole export.
+    let cubes = plan.luts.mapValues(LutCodec.cubeData)
+    func instruction(_ start: CMTime, _ end: CMTime, _ source: PlanInstruction.Source?,
+                     segment: Segment? = nil) -> PlanInstruction {
+      PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: segment?.geom,
+                      cube: segment?.look.flatMap { cubes[$0.lutId] }, opacity: segment?.opacity,
                       background: background, texts: texts)
     }
 
     var cursor = CMTime.zero
     var instructions: [PlanInstruction] = []
     var lastFrameRanges: [String: CMTimeRange] = [:]
-    let segments = plan.video.compactMap { TimeMap.clip($0, to: output.durationSec) }
+    let segments = plan.video.compactMap { segment -> Segment? in
+      guard var clipped = TimeMap.clip(segment, to: output.durationSec) else { return nil }
+      clipped.opacity = segment.opacity
+      return clipped
+    }
     for (index, item) in segments.enumerated() {
       try Task.checkCancellation()
       guard let input = tracks[item.uri], let source = input.video else { throw missingInput(item.uri) }
@@ -69,7 +77,8 @@ struct MediaComposition: @unchecked Sendable {
       } catch {
         throw missingInput(item.uri)
       }
-      instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform)))
+      instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform),
+                                      segment: item))
       cursor = played.end
 
       let nextStart = index + 1 < segments.count ? segments[index + 1].start : nil
@@ -85,7 +94,8 @@ struct MediaComposition: @unchecked Sendable {
         } catch {
           throw missingInput(item.uri)
         }
-        instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform)))
+        // The hold reuses the segment's orientation, geometry and look.
+        instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform), segment: item))
         cursor = end
       }
     }
@@ -95,6 +105,10 @@ struct MediaComposition: @unchecked Sendable {
     }
     video.instructions = instructions
 
+    let audio = AVMutableAudioMix()
+    guard let scratch else {
+      return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
+    }
     var mix: [AVAudioMixInputParameters] = []
     for layer in audioLayers {
       let audible = layer.filter { $0.gain > 0 && tracks[$0.uri]?.audio != nil }
@@ -117,7 +131,6 @@ struct MediaComposition: @unchecked Sendable {
     }
     try track(in: asset, type: .audio).insertTimeRange(CMTimeRange(start: .zero, duration: duration),
                                                       of: silentSource, at: .zero)
-    let audio = AVMutableAudioMix()
     audio.inputParameters = mix
     return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
   }

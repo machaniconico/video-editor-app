@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Checks the device-render tables of the RenderPlan v2 geom SPEC (section 5, "Device render") against the files a
+# dv-export run left in <dir>:  out_<case>.mp4  and  log_<case>.json  for every case in
+# modules/native-export/test-vectors/geom-v2-dv.json.
+#
+#   scripts/dv-geom-check.sh <dir> [vectors.json]
+#
+# Prints one line per gate:  F-0 | RG-0 .. RG-10  PASS|FAIL  (F-0 may print SKIP, see below). Reasons go to stderr.
+# Exit status: 0 only when nothing failed, 1 when any gate failed, 2 for usage / missing tools.
+#
+# F-0 (fixture recipe gate) reads quad.mp4, quad_rot.mp4 and quad_short.mp4 from $DV_FIXTURE_DIR (default <dir>).
+# If none of them is there F-0 prints SKIP (not a failure) unless DV_REQUIRE_F0=1, which turns SKIP into FAIL.
+#
+# Needs: node (builtin modules only), ffmpeg, ffprobe. Paths are passed as arguments and never through a shell.
+set -u
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: $0 <dir> [vectors.json]" >&2
+  exit 2
+fi
+dir=$1
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+vectors=${2:-$here/../modules/native-export/test-vectors/geom-v2-dv.json}
+
+[ -d "$dir" ] || { echo "not a directory: $dir" >&2; exit 2; }
+[ -f "$vectors" ] || { echo "vector file not found: $vectors" >&2; exit 2; }
+for tool in node ffmpeg ffprobe; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "missing tool: $tool" >&2; exit 2; }
+done
+
+# Make every path absolute before changing directory below.
+dir=$(cd -- "$dir" && pwd) || exit 2
+vectors=$(cd -- "$(dirname -- "$vectors")" && pwd)/$(basename -- "$vectors")
+if [ -n "${DV_FIXTURE_DIR:-}" ]; then
+  [ -d "$DV_FIXTURE_DIR" ] || { echo "DV_FIXTURE_DIR is not a directory: $DV_FIXTURE_DIR" >&2; exit 2; }
+  DV_FIXTURE_DIR=$(cd -- "$DV_FIXTURE_DIR" && pwd)
+  export DV_FIXTURE_DIR
+fi
+
+# Run from a neutral directory so no module in the caller's cwd can be picked up.
+cd -- "${TMPDIR:-/tmp}" || exit 2
+exec node - "$dir" "$vectors" <<'NODE'
+"use strict";
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [dir, vectorsPath] = process.argv.slice(-2);
+const V = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
+const HI = V.thresholds.high;
+const LO = V.thresholds.low;
+const W = V.frame.width;
+const H = V.frame.height;
+
+const results = new Map();
+const order = [];
+function gate(id) {
+  if (!results.has(id)) {
+    results.set(id, { status: "PASS", notes: [] });
+    order.push(id);
+  }
+  return results.get(id);
+}
+function fail(id, message) {
+  const r = gate(id);
+  r.status = "FAIL";
+  r.notes.push(message);
+}
+
+// ---- pixels -------------------------------------------------------------------------------------------
+const frames = new Map();
+function frame(file, t) {
+  const key = `${file}@${t}`;
+  if (!frames.has(key)) {
+    // BT.709 limited-range source -> full-range rgb24. ffmpeg autorotates by default.
+    const r = spawnSync(
+      "ffmpeg",
+      ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1",
+        "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=rgb24", "-f", "rawvideo", "-"],
+      { maxBuffer: 64 * 1024 * 1024 },
+    );
+    let value;
+    if (r.error || r.status !== 0) {
+      value = new Error(`ffmpeg could not decode ${path.basename(file)} @${t}s: ${r.error ? r.error.message : String(r.stderr).trim()}`);
+    } else if (r.stdout.length !== W * H * 3) {
+      value = new Error(`${path.basename(file)} @${t}s: decoded frame is ${r.stdout.length} bytes, expected ${W * H * 3} (${W}x${H} rgb24)`);
+    } else {
+      value = r.stdout;
+    }
+    frames.set(key, value);
+  }
+  const value = frames.get(key);
+  if (value instanceof Error) throw value;
+  return value;
+}
+function px(file, t, x, y) {
+  const buf = frame(file, t);
+  const sum = [0, 0, 0];
+  for (let dy = -2; dy < 2; dy++) {
+    for (let dx = -2; dx < 2; dx++) {
+      const o = ((y + dy) * W + (x + dx)) * 3;
+      sum[0] += buf[o]; sum[1] += buf[o + 1]; sum[2] += buf[o + 2];
+    }
+  }
+  return sum.map((s) => s / 16);
+}
+function classify([r, g, b]) {
+  const hi = (v) => v >= HI;
+  const lo = (v) => v <= LO;
+  if (lo(r) && lo(g) && lo(b)) return "K";
+  if (hi(r) && lo(g) && lo(b)) return "R";
+  if (lo(r) && hi(g) && lo(b)) return "G";
+  if (lo(r) && lo(g) && hi(b)) return "B";
+  if (hi(r) && hi(g) && lo(b)) return "Y";
+  if (hi(r) && lo(g) && hi(b)) return "M";
+  return "?";
+}
+const show = (rgb) => `rgb(${rgb.map(Math.round).join(",")})`;
+function expectColor(id, file, t, x, y, want, label) {
+  const rgb = px(file, t, x, y);
+  const got = classify(rgb);
+  if (got !== want) fail(id, `${label} @${t}s (${x},${y}): expected ${want}, got ${got} ${show(rgb)}`);
+}
+function checkLayout(id, file, t, name) {
+  const rows = V.layouts[name];
+  V.rows.forEach((y, ri) => V.columns.forEach((x, ci) => expectColor(id, file, t, x, y, rows[ri][ci], name)));
+}
+
+// ---- ffprobe / volumedetect ---------------------------------------------------------------------------
+function ffprobeJson(file, args) {
+  const r = spawnSync("ffprobe", ["-v", "error", ...args, "-of", "json", file], { maxBuffer: 8 * 1024 * 1024 });
+  if (r.error || r.status !== 0) throw new Error(`ffprobe failed for ${path.basename(file)}: ${r.error ? r.error.message : String(r.stderr).trim()}`);
+  return JSON.parse(String(r.stdout));
+}
+function formatDuration(file) {
+  return Number(ffprobeJson(file, ["-show_entries", "format=duration"]).format.duration);
+}
+function audioStream(file) {
+  const info = ffprobeJson(file, ["-select_streams", "a:0", "-show_entries", "stream=codec_name,sample_rate,channels,duration"]);
+  return info.streams && info.streams[0] ? info.streams[0] : null;
+}
+function meanVolume(file) {
+  const r = spawnSync("ffmpeg", ["-nostats", "-i", file, "-vn", "-af", "volumedetect", "-f", "null", "-"], { maxBuffer: 8 * 1024 * 1024 });
+  const match = /mean_volume:\s*(-?[\d.]+|-inf)\s*dB/.exec(String(r.stderr));
+  if (!match) throw new Error(`volumedetect gave no mean_volume for ${path.basename(file)}`);
+  return Number(match[1]);
+}
+
+// ---- F-0 ------------------------------------------------------------------------------------------------
+function runF0() {
+  const fixtureDir = process.env.DV_FIXTURE_DIR || dir;
+  const present = V.f0.fixtures.filter((f) => fs.existsSync(path.join(fixtureDir, f)));
+  gate("F-0");
+  if (present.length === 0) {
+    if (process.env.DV_REQUIRE_F0 === "1") fail("F-0", `no fixtures in ${fixtureDir} and DV_REQUIRE_F0=1`);
+    else {
+      results.get("F-0").status = "SKIP";
+      results.get("F-0").notes.push(`no fixtures (${V.f0.fixtures.join(", ")}) in ${fixtureDir}; set DV_FIXTURE_DIR or DV_REQUIRE_F0=1`);
+    }
+    return;
+  }
+  for (const f of V.f0.fixtures) {
+    const file = path.join(fixtureDir, f);
+    if (!fs.existsSync(file)) { fail("F-0", `fixture missing: ${f}`); continue; }
+    try {
+      for (const p of V.f0.probes) expectColor("F-0", file, V.f0.t, p.x, p.y, p.c, f);
+    } catch (e) { fail("F-0", e.message); }
+  }
+}
+
+// ---- RG-n -------------------------------------------------------------------------------------------------
+const outPath = (c) => path.join(dir, `out_${c.name}.mp4`);
+function runCase(c) {
+  const id = c.id;
+  gate(id);
+  try {
+    const logFile = path.join(dir, `log_${c.name}.json`);
+    let log = null;
+    if (!fs.existsSync(logFile)) fail(id, `missing ${path.basename(logFile)}`);
+    else {
+      try { log = JSON.parse(fs.readFileSync(logFile, "utf8")); } catch { fail(id, `${path.basename(logFile)} is not valid JSON`); }
+    }
+    const leftovers = fs.readdirSync(dir).filter((f) => f === `out_${c.name}.mp4` || f.startsWith(`out_${c.name}.partial.`));
+
+    if (c.expectError) {
+      const code = log && log.error ? log.error.code : undefined;
+      if (code !== c.expectError.code) fail(id, `expected error ${c.expectError.code}, log has ${code === undefined ? "no error" : code}`);
+      if (log && log.result) fail(id, "log has a result although the export must fail");
+      if (c.expectError.noFile && leftovers.length) fail(id, `files left behind: ${leftovers.join(", ")}`);
+      if (log && Array.isArray(log.filesAfter) && log.filesAfter.length) fail(id, `log.filesAfter is not empty: ${log.filesAfter.join(", ")}`);
+      return;
+    }
+
+    if (log && log.error) fail(id, `native error ${log.error.code}: ${log.error.message}`);
+    const file = outPath(c);
+    if (!fs.existsSync(file)) { fail(id, `missing ${path.basename(file)}`); return; }
+
+    for (const f of c.frames || []) checkLayout(id, file, f.t, f.layout);
+    if (c.edges) {
+      for (const f of c.frames || []) {
+        for (const e of V.edges[c.edges] || []) expectColor(id, file, f.t, e.x, e.y, e.c, `edge ${c.edges}`);
+      }
+    }
+    for (const p of c.points || []) {
+      const rgb = px(file, p.t, p.x, p.y);
+      const got = classify(rgb);
+      if (p.is && got !== p.is) fail(id, `point @${p.t}s (${p.x},${p.y}): expected ${p.is}, got ${got} ${show(rgb)}`);
+      if (p.not && got === p.not) fail(id, `point @${p.t}s (${p.x},${p.y}): must not be ${p.not}, got ${got} ${show(rgb)}`);
+    }
+    if (c.duration) {
+      const d = formatDuration(file);
+      if (!(Math.abs(d - c.duration.sec) <= c.duration.tol)) fail(id, `duration ${d}s, expected ${c.duration.sec} +/- ${c.duration.tol}`);
+    }
+  } catch (e) {
+    fail(id, e.message);
+  }
+}
+
+// ---- RG-8 (audio) -----------------------------------------------------------------------------------------
+function runAudio() {
+  const A = V.audio;
+  gate("RG-8");
+  const byId = new Map(V.cases.map((c) => [c.id, c]));
+  let reference = null;
+  try { reference = meanVolume(outPath(byId.get(A.reference))); } catch (e) { fail("RG-8", `reference ${A.reference}: ${e.message}`); }
+  for (const id of A.cases) {
+    const file = outPath(byId.get(id));
+    try {
+      if (!fs.existsSync(file)) { fail("RG-8", `${id}: missing ${path.basename(file)}`); continue; }
+      const stream = audioStream(file);
+      if (!stream) { fail("RG-8", `${id}: no audio stream`); continue; }
+      if (stream.codec_name !== A.codec) fail("RG-8", `${id}: codec ${stream.codec_name}, expected ${A.codec}`);
+      if (Number(stream.sample_rate) !== A.sampleRate) fail("RG-8", `${id}: sample rate ${stream.sample_rate}, expected ${A.sampleRate}`);
+      if (Number(stream.channels) !== A.channels) fail("RG-8", `${id}: channels ${stream.channels}, expected ${A.channels}`);
+      const duration = Number.isFinite(Number(stream.duration)) ? Number(stream.duration) : formatDuration(file);
+      if (!(Math.abs(duration - A.durationSec) <= A.durationTol)) fail("RG-8", `${id}: audio duration ${duration}s, expected ${A.durationSec} +/- ${A.durationTol}`);
+      if (reference !== null) {
+        const mean = meanVolume(file);
+        if (!(Math.abs(mean - reference) <= A.meanVolumeTolDb)) fail("RG-8", `${id}: mean volume ${mean} dB vs ${A.reference} ${reference} dB (limit +/- ${A.meanVolumeTolDb})`);
+      }
+    } catch (e) {
+      fail("RG-8", `${id}: ${e.message}`);
+    }
+  }
+}
+
+runF0();
+for (const c of V.cases) runCase(c);
+runAudio();
+
+const rank = (id) => (id === "F-0" ? -1 : Number(id.slice(3)));
+let failed = 0;
+for (const id of [...order].sort((a, b) => rank(a) - rank(b))) {
+  const r = results.get(id);
+  console.log(`${id} ${r.status}`);
+  for (const note of r.notes) console.error(`  ${id}: ${note}`);
+  if (r.status === "FAIL") failed++;
+}
+process.exit(failed === 0 ? 0 : 1);
+NODE

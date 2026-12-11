@@ -73,6 +73,8 @@ final class ExportController: @unchecked Sendable {
 
   private let gate = JobGate()
   private var current: Job?
+  let frames = FrameRenderer()
+  var isExporting: Bool { current != nil }
 
   private init() {}
 
@@ -84,6 +86,7 @@ final class ExportController: @unchecked Sendable {
       promise.reject("E_BUSY", "An export is already running")
       return
     }
+    frames.cancel(failure: .cancelled)
     do {
       let plan = try PlanParser.parse(json)
       let destination = try ExportDestination(uri)

@@ -1,5 +1,6 @@
 import type { VideoProject } from "./editor-context";
 import type { ExportProgress, ExportSettings } from "./export-service";
+import { checkPlanSupport } from "./render-plan/support";
 import type { RenderPlan } from "./render-plan/types";
 
 const nativeErrorCodes = [
@@ -17,6 +18,7 @@ const nativeErrorCodes = [
 export type ExportErrorCode =
   | (typeof nativeErrorCodes)[number]
   | "E_UNAVAILABLE"
+  | "E_UNSUPPORTED_FEATURE"
   | "E_PERMISSION"
   | "E_SAVE"
   | "E_UNKNOWN";
@@ -35,7 +37,22 @@ export class ExportUnavailableError extends ExportError {
   }
 }
 
+/** The native exporter cannot render these plan features. Raised before any permission prompt or native call. */
+export class ExportUnsupportedError extends ExportError {
+  constructor(readonly missing: string[]) {
+    super("E_UNSUPPORTED_FEATURE", `Unsupported plan features: ${missing.join(", ")}`);
+    this.name = "ExportUnsupportedError";
+  }
+}
+
+export interface ExportRunOptions {
+  /** Passed to `buildPlan` unchanged. The runner never decides to omit anything on its own. */
+  omit?: readonly string[];
+}
+
 export interface NativeExportModule {
+  /** Plan features the native side renders. Missing or malformed counts as none. */
+  capabilities?: unknown;
   export(planJson: string, outputUri: string, jobId: string): Promise<{ uri: string; durationSec: number }>;
   cancel(jobId: string): Promise<void>;
   addListener(
@@ -46,7 +63,7 @@ export interface NativeExportModule {
 
 export interface ExportDeps {
   native: NativeExportModule | null;
-  buildPlan(project: VideoProject, settings: ExportSettings): RenderPlan;
+  buildPlan(project: VideoProject, settings: ExportSettings, opts?: ExportRunOptions): RenderPlan;
   requestSavePermission(): Promise<boolean>;
   newJobId(): string;
   newOutputUri(): string;
@@ -97,6 +114,55 @@ function matchesOutputUri(uri: string | undefined, outputUri: string): boolean {
   }
 }
 
+const featureName = /^[\x21-\x7E]{1,64}$/;
+
+function readCapabilities(native: NativeExportModule): string[] {
+  try {
+    const value = native.capabilities;
+    return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const hasOwn = (value: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(value, key);
+
+// 1 to 64 feature names, every index an own element (a hole is malformed even when the prototype
+// supplies a value), strictly ascending in byte order. Names are ASCII, so `<` is byte order.
+function isWellFormedRequires(requires: unknown): requires is string[] {
+  if (!Array.isArray(requires) || requires.length < 1 || requires.length > 64) return false;
+  let previous: string | undefined;
+  for (let index = 0; index < requires.length; index += 1) {
+    if (!hasOwn(requires, index)) return false;
+    const entry: unknown = requires[index];
+    if (typeof entry !== "string" || !featureName.test(entry)) return false;
+    if (previous !== undefined && !(previous < entry)) return false;
+    previous = entry;
+  }
+  return true;
+}
+
+// Mirrors the native check order: version, then the shape of `requires`, then unsupported features.
+// Key presence is own-property presence, so an explicit `requires: undefined` counts as present
+// (and malformed) just like `null` does natively.
+function negotiate(plan: RenderPlan, native: NativeExportModule): void {
+  const source = (plan ?? {}) as object;
+  const version = hasOwn(source, "version") ? (source as { version?: unknown }).version : undefined;
+  const hasRequires = hasOwn(source, "requires");
+  if (version !== 1 && version !== 2) throw new ExportError("E_PLAN_VERSION");
+  if (!hasRequires) {
+    if (version === 2) throw new ExportError("E_PLAN_VERSION");
+    return;
+  }
+  if (version === 1) throw new ExportError("E_PLAN_INVALID");
+
+  const requires = (source as { requires?: unknown }).requires;
+  if (!isWellFormedRequires(requires)) throw new ExportError("E_PLAN_INVALID");
+
+  const missing = checkPlanSupport({ requires }, readCapabilities(native));
+  if (missing.length > 0) throw new ExportUnsupportedError(missing);
+}
+
 export function createExportRunner(deps: ExportDeps) {
   const { native } = deps;
   let activeJob: ExportJob | null = null;
@@ -105,6 +171,7 @@ export function createExportRunner(deps: ExportDeps) {
     project: VideoProject,
     settings: ExportSettings,
     onProgress: (progress: ExportProgress) => void,
+    opts?: ExportRunOptions,
   ): Promise<string> {
     if (!native) throw new ExportUnavailableError();
     if (activeJob) throw new ExportError("E_BUSY");
@@ -118,8 +185,12 @@ export function createExportRunner(deps: ExportDeps) {
     try {
       reportProgress({ phase: "preparing", progress: 0, message: "書き出しを準備中…" });
       await ignoreFailure(() => deps.sweepStale());
-      const plan = deps.buildPlan(project, settings);
+      // Absent options keep the original two-argument call.
+      const plan = opts?.omit === undefined
+        ? deps.buildPlan(project, settings)
+        : deps.buildPlan(project, settings, { omit: opts.omit });
       if (job.cancelled) throw new ExportError("E_CANCELLED");
+      negotiate(plan, native);
       if (!(await deps.requestSavePermission())) throw new ExportError("E_PERMISSION");
       if (job.cancelled) throw new ExportError("E_CANCELLED");
 

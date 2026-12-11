@@ -1,18 +1,61 @@
 import { Directory, File, Paths } from "expo-file-system";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { DevSettings, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, DevSettings, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
+import type { VideoProject } from "@/lib/editor-context";
+import type { ExportSettings } from "@/lib/export-service";
+import type { FrameImage } from "@/lib/preview/paused-frame";
+import { buildRenderPlan } from "@/lib/render-plan";
 import type { AudioSegment, RenderPlan, TextLayer, VideoSegment } from "@/lib/render-plan/types";
 import NativeExport from "@/modules/native-export";
+import geomVectors from "@/modules/native-export/test-vectors/geom-v2-dv.json";
+import lookVectors from "@/modules/native-export/test-vectors/look-v2-dv.json";
 
-type Case = "A" | "B" | "C" | "L" | "cancel_0" | "cancel_200" | "cancel_1000" | "cancel_3000" | "cancel_90" | "reload"
+type KeyVectors = typeof import("@/modules/native-export/test-vectors/key-v2-dv.json");
+const keyVectors: Pick<KeyVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/key-v2-dv.json") : { cases: [], frameCases: [] };
+
+// The LUT tables are large and only this development screen needs them. A conditional require, unlike
+// an import, leaves them out of release bundles.
+const lookBlobs: Record<string, { id: string; data?: string }> = __DEV__
+  ? require("@/modules/native-export/test-vectors/look-v2.json").blobs
+  : {};
+
+// RenderPlan v2 geometry cases (RG-0..RG-10). The plans live in the shared fixture file, so the device
+// run and scripts/dv-geom-check.sh read the same definitions. Output is out_<name>.mp4 / log_<name>.json.
+const geomCases = [
+  "geom_none", "geom_crop", "geom_crop_h", "geom_crop_v", "geom_crop_hv", "geom_rot_h",
+  "geom_eof_hold", "geom_mixed_text", "geom_bad_v1", "geom_unknown_feature",
+] as const;
+type GeomCase = (typeof geomCases)[number];
+const geomButtons: { id: Case; label: string }[] = geomCases.map((id) => {
+  const entry = geomVectors.cases.find((candidate) => candidate.name === id);
+  return { id, label: entry ? `${entry.id} · ${id}` : id };
+});
+
+// RenderPlan v2 look cases (RC-0..RC-14; RC-9 and RC-15 are checks over these outputs and logs).
+// Run them with set=look so that scripts/dv-look-check.sh finds everything in Documents/dv-look.
+const lookCases = [
+  "look_none", "look_identity", "look_dir", "look_dir_crop_h", "look_dir_rot", "look_dir_eof_hold",
+  "look_mixed_ref", "look_mixed", "look_two_luts", "look_bad_hash", "look_bad_missing_input",
+  "look_declared_only", "look_v1_ignored", "look_built_mono",
+] as const;
+type LookCase = (typeof lookCases)[number];
+const lookButtons: { id: Case; label: string }[] = lookCases.map((id) => {
+  const entry = lookVectors.cases.find((candidate) => candidate.name === id);
+  return { id, label: entry ? `${entry.id} · ${id}` : id };
+});
+
+type LegacyCase ="A" | "B" | "C" | "L" | "cancel_0" | "cancel_200" | "cancel_1000" | "cancel_3000" | "cancel_90" | "reload"
   | "alpha" | "drift" | "drift10" | "rotation" | "background" | "collision"
   | "trailing_gap" | "source_past_end" | "short_duration_bad_output" | "outside_timeline_bad_output";
+type Case = LegacyCase | GeomCase | LookCase;
 type RepeatedCancel = { index: number; delayMs?: number; threshold?: number };
 type ProgressEvent = { jobId: string; progress: number; elapsedMs: number };
 type Log = {
+  capabilities: unknown;
   events: ProgressEvent[];
   result?: { uri: string; durationSec: number };
   error?: { code: string; message: string };
@@ -40,7 +83,59 @@ const extraCases = ["alpha", "drift", "drift10", "rotation", "background", "coll
   "trailing_gap", "source_past_end", "short_duration_bad_output", "outside_timeline_bad_output"] as const;
 let runningMeasurement = false;
 
-function fixturePlan(dir: Directory, name: Case, repeated = false): RenderPlan {
+function isGeomCase(name: Case): name is GeomCase {
+  return (geomCases as readonly string[]).includes(name);
+}
+
+function isLookCase(name: Case): name is LookCase {
+  return (lookCases as readonly string[]).includes(name);
+}
+
+// The fixtures name their media as file://{DIR}/<file>. Resolve those against the run directory.
+function resolvedJson(dir: Directory, fixture: unknown): string {
+  const prefix = "file://{DIR}/";
+  return JSON.stringify(fixture, (_key, value: unknown) =>
+    typeof value === "string" && value.startsWith(prefix) ? new File(dir, value.slice(prefix.length)).uri : value);
+}
+
+function geomPlanJson(dir: Directory, name: GeomCase): string {
+  const entry = geomVectors.cases.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`geom-v2-dv.json has no case ${name}`);
+  return resolvedJson(dir, entry.plan);
+}
+
+// Look plans are templates over the LUT blobs. The placeholders also stand for object keys, so they are
+// replaced in the serialised text. A case with `build` instead runs the real builder on its project.
+function lookPlanJson(dir: Directory, name: LookCase): string {
+  const entry = lookVectors.cases.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`look-v2-dv.json has no case ${name}`);
+  if (entry.build) {
+    const project = JSON.parse(resolvedJson(dir, entry.build.project)) as VideoProject;
+    return JSON.stringify(buildRenderPlan(project, entry.build.settings as ExportSettings));
+  }
+  return expandedLutPlan(dir, entry.plan, name);
+}
+
+function expandedLutPlan(dir: Directory, plan: unknown, name: string): string {
+  const json = resolvedJson(dir, plan).replace(
+    /\{\{(\w+)\.(id|data)(?::set\((\d+),(.)\))?\}\}/g,
+    (placeholder, blob: string, field: "id" | "data", index?: string, character?: string) => {
+      const value = lookBlobs[blob]?.[field];
+      if (value === undefined) throw new Error(`look-v2.json cannot fill ${placeholder}`);
+      return index === undefined ? value : value.slice(0, Number(index)) + character + value.slice(Number(index) + 1);
+    },
+  );
+  if (json.includes("{{")) throw new Error(`${name} has an unknown placeholder`);
+  return json;
+}
+
+function exportPlanJson(dir: Directory, name: Case, repeated: boolean): string {
+  if (isGeomCase(name)) return geomPlanJson(dir, name);
+  if (isLookCase(name)) return lookPlanJson(dir, name);
+  return JSON.stringify(fixturePlan(dir, name, repeated));
+}
+
+function fixturePlan(dir: Directory, name: LegacyCase, repeated = false): RenderPlan {
   const isComposite = name === "A" || name === "B";
   const segment = (file: string, start: number, sourceOut: number, speed = 1): VideoSegment => ({
     clipId: file, uri: new File(dir, file).uri, start, end: start + sourceOut / speed,
@@ -123,7 +218,9 @@ function VerifyScreen() {
   const current = useRef<Case | null>(null);
   const lastRequestedCase = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<Case | null>(null);
-  const [status, setStatus] = useState("Documents/dv に a.mp4、b.mp4、bgm.m4a、long.mp4 を配置してください。");
+  const [status, setStatus] = useState(
+    "Documents/dv に a.mp4、b.mp4、bgm.m4a、long.mp4 を配置してください。geom_* と look_* には quad.mp4、quad_rot.mp4、quad_short.mp4 も必要です。",
+  );
 
   useEffect(() => {
     const dir = new Directory(Paths.document, directoryName);
@@ -164,7 +261,10 @@ function VerifyScreen() {
     runningMeasurement = true;
     setRunning(name);
     setStatus(`${name} · 書き出し中…`);
-    const log: Log = { events: [], cancelLatencyMs: null, filesAfter: [], nextExportOk: null };
+    const log: Log = {
+      capabilities: native.capabilities,
+      events: [], cancelLatencyMs: null, filesAfter: [], nextExportOk: null,
+    };
     const dir = new Directory(Paths.document, directoryName);
     const label = repeat ? `cancel_repeat_${repeat.index}` : name;
     const output = new File(dir, `out_${label}.mp4`);
@@ -211,7 +311,7 @@ function VerifyScreen() {
         }
       });
       const outputUri = name.endsWith("_bad_output") ? "http://bad" : output.uri;
-      const pending = native.export(JSON.stringify(fixturePlan(dir, name, repeat !== undefined)), outputUri, jobId);
+      const pending = native.export(exportPlanJson(dir, name, repeat !== undefined), outputUri, jobId);
       if (repeat?.delayMs !== undefined) timer = setTimeout(cancel, repeat.delayMs);
       else if (name === "cancel_0") cancel();
       else if (!repeat && name.startsWith("cancel_") && name !== "cancel_90") {
@@ -286,7 +386,9 @@ function VerifyScreen() {
       return;
     }
     const id = cases.find((entry) => entry.id === requestedCase)?.id
-      ?? extraCases.find((entry) => entry === requestedCase);
+      ?? extraCases.find((entry) => entry === requestedCase)
+      ?? geomCases.find((entry) => entry === requestedCase)
+      ?? lookCases.find((entry) => entry === requestedCase);
     if (id) {
       lastRequestedCase.current = requestedCase;
       void run(id);
@@ -301,7 +403,7 @@ function VerifyScreen() {
           {NativeExport ? status : "NativeExport を含む開発ビルドが必要です。"}
         </Text>
         <View style={styles.buttons}>
-          {cases.map(({ id, label }) => (
+          {[...cases, ...geomButtons, ...lookButtons].map(({ id, label }) => (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={label}
@@ -324,8 +426,308 @@ function VerifyScreen() {
   );
 }
 
+type KeyExportCase = KeyVectors["cases"][number];
+type KeyFrameCase = KeyVectors["frameCases"][number];
+type FrameAttempt = { label: string; frameIndex: number; output: string };
+type AttemptLog = FrameAttempt & {
+  result?: FrameImage;
+  error?: NonNullable<Log["error"]>;
+  fileExists: boolean;
+  elapsedMs: number;
+  cancelToSettleMs?: number;
+};
+type ExportOutcome = Pick<Log, "result" | "error">;
+type Snapshot = { after: string; runDir: string[]; tempEntries: string[] };
+type KeyNative = NonNullable<typeof NativeExport>;
+
+const keyDirectory = () => new Directory(Paths.document, "dv-key");
+const keyMetadata = (native: KeyNative) => ({
+  capabilities: native.capabilities ?? null,
+  renderFrameVersion: native.renderFrameVersion ?? null,
+});
+const keyLog = (dir: Directory, name: string) => new File(dir, `log_${name}.json`);
+const frameAttempt = (outputName: string, frameIndex: number, label = String(frameIndex)): FrameAttempt =>
+  ({ label, frameIndex, output: `frame_${outputName}_${frameIndex}.png` });
+
+function keyExportCase(name: string): KeyExportCase {
+  const entry = keyVectors.cases.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`Unknown key DV plan ${name}`);
+  return entry;
+}
+
+function keyPlan(dir: Directory, entry: KeyExportCase, preview?: NonNullable<KeyFrameCase["build"]>): string {
+  if (entry.build) {
+    const project = JSON.parse(resolvedJson(dir, entry.build.project)) as VideoProject;
+    const plan = buildRenderPlan(project, (preview?.settings ?? entry.build.settings) as ExportSettings,
+      preview ? { omit: preview.omit } : undefined);
+    return JSON.stringify(preview?.clearTextsAndAudio ? { ...plan, texts: [], audioLayers: [] } : plan);
+  }
+  return expandedLutPlan(dir, entry.plan, entry.name);
+}
+
+function recordSnapshot(dir: Directory, native: KeyNative, after: string) {
+  const file = keyLog(dir, "frame_cleanup");
+  const previous: { snapshots: Snapshot[] } = file.exists ? JSON.parse(file.textSync()) : { snapshots: [] };
+  const temp = new Directory(Paths.cache, "../../tmp");
+  const snapshot: Snapshot = {
+    after,
+    runDir: dir.list().map(({ name }) => name),
+    tempEntries: [...Paths.cache.list(), ...(Platform.OS === "ios" && temp.exists ? temp.list() : [])]
+      .map(({ name }) => name),
+  };
+  file.write(JSON.stringify({
+    ...keyMetadata(native),
+    snapshots: [...previous.snapshots.filter((entry) => entry.after !== after), snapshot],
+  }, null, 2));
+}
+
+async function settleKeyExport(native: KeyNative, json: string, output: File, id: string): Promise<ExportOutcome> {
+  if (output.exists) output.delete();
+  try {
+    return { result: await native.export(json, output.uri, id) };
+  } catch (error) {
+    return { error: errorRecord(error) };
+  }
+}
+
+async function runKeyFrameCase(
+  dir: Directory, native: KeyNative, entry: KeyFrameCase, setStatus: (status: string) => void,
+) {
+  const renderFrame = native.renderFrame;
+  const cancelFrame = native.cancelFrame;
+  if (native.renderFrameVersion !== 1 || typeof renderFrame !== "function" || typeof cancelFrame !== "function") {
+    throw new Error("renderFrameVersion 1 is unavailable");
+  }
+  const id = `dv-key-${entry.name}-${Date.now()}`;
+  let sequence = 0;
+  async function attempt(json: string, spec: FrameAttempt, options?: {
+    cancelDelay?: number;
+    existingContent?: string;
+    reload?: boolean;
+  }): Promise<AttemptLog> {
+    const file = new File(dir, spec.output);
+    if (file.exists) file.delete();
+    if (options?.existingContent !== undefined) file.write(options.existingContent);
+    const frameId = `${id}-${++sequence}`;
+    const startedAt = performance.now();
+    let cancelledAt: number | undefined;
+    const pending = renderFrame!.call(native, json, spec.frameIndex, file.uri, frameId);
+    if (options?.reload) DevSettings.reload();
+    const cancel = () => {
+      cancelledAt = performance.now();
+      void cancelFrame!.call(native, frameId).catch(() => {});
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (options?.cancelDelay === 0) cancel();
+    else if (options?.cancelDelay !== undefined) timer = setTimeout(cancel, options.cancelDelay);
+    let outcome: Pick<AttemptLog, "result" | "error">;
+    try {
+      outcome = { result: await pending };
+    } catch (error) {
+      outcome = { error: errorRecord(error) };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    const settledAt = performance.now();
+    return {
+      ...spec, ...outcome, fileExists: file.exists, elapsedMs: settledAt - startedAt,
+      // A request that settles before its scheduled cancellation has zero cancellation wait.
+      ...(options?.cancelDelay === undefined ? {} : {
+        cancelToSettleMs: cancelledAt === undefined ? 0 : settledAt - cancelledAt,
+      }),
+    };
+  }
+
+  if (entry.name === "frame_cleanup") {
+    const marker = new File(dir, "key_frame_reload_pending.json");
+    marker.write("{}");
+    await attempt(keyPlan(dir, keyExportCase("key_fade_built")), frameAttempt("cleanup_reload", 45), { reload: true });
+    return;
+  }
+
+  const attempts: AttemptLog[] = [];
+  let exportOutcome: ExportOutcome | undefined;
+  let progressAtRequest: number | undefined;
+  if (entry.targets) {
+    for (const target of entry.targets) {
+      const json = keyPlan(dir, keyExportCase(target.planCase));
+      for (const k of target.frames) {
+        attempts.push(await attempt(json, frameAttempt(target.planCase, k, `${target.planCase}:${k}`)));
+      }
+    }
+  } else {
+    const name = entry.build?.projectFromCase ?? entry.planCase;
+    if (!name) throw new Error(`No plan for ${entry.name}`);
+    const json = keyPlan(dir, keyExportCase(name), entry.build);
+
+    if (entry.name === "frame_during_export" && entry.exportOutput && entry.attempts) {
+      let pending: Promise<AttemptLog> | undefined;
+      const spec = entry.attempts[0];
+      const subscription = native.addListener("onProgress", ({ jobId, progress }) => {
+        if (jobId !== id || pending || progress < (entry.minProgress ?? 0.1) || progress >= 1) return;
+        progressAtRequest = progress;
+        pending = attempt(json, spec);
+      });
+      try {
+        exportOutcome = await settleKeyExport(native, json, new File(dir, entry.exportOutput), id);
+        if (pending) attempts.push(await pending);
+      } finally {
+        subscription.remove();
+      }
+    } else if (entry.name === "frame_cancelled_by_export" && entry.exportOutput && entry.attempts) {
+      const [frame, exported] = await Promise.all([
+        attempt(json, entry.attempts[0]),
+        settleKeyExport(native, json, new File(dir, entry.exportOutput), id),
+      ]);
+      attempts.push(frame);
+      exportOutcome = exported;
+    } else if (entry.name === "frame_busy" && entry.attempts) {
+      attempts.push(...await Promise.all(entry.attempts.map((spec) => attempt(json, spec))));
+    } else if (entry.name === "frame_background" && entry.attempts) {
+      setStatus("frame_background · 端末のホーム画面に移動し、この画面に戻ってください");
+      const [during, after] = entry.attempts;
+      // Keep one request in flight until the tester leaves the app. Preserve the request that
+      // straddled the lifecycle transition and run the second assertion only after resuming.
+      let backgrounded = false;
+      let resume!: () => void;
+      const resumed = new Promise<void>((resolve) => { resume = resolve; });
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "background") backgrounded = true;
+        if (state === "active" && backgrounded) resume();
+      });
+      try {
+        let first: AttemptLog;
+        do {
+          first = await attempt(json, during);
+          if (!backgrounded && first.error) throw new Error(first.error.message);
+        } while (!backgrounded);
+        attempts.push(first);
+        await resumed;
+        attempts.push(await attempt(json, after));
+      } finally {
+        subscription.remove();
+      }
+    } else if (entry.pairs) {
+      for (const pair of entry.pairs) {
+        attempts.push(await attempt(json, pair.cancel, { cancelDelay: pair.delayMs }));
+        attempts.push(await attempt(json, pair.next));
+      }
+    } else if (entry.attempts) {
+      for (const spec of entry.attempts) {
+        attempts.push(await attempt(json, spec, {
+          existingContent: spec.label === "existing_file" ? entry.existingContent : undefined,
+        }));
+      }
+    } else {
+      for (const k of entry.frames ?? []) attempts.push(await attempt(json, frameAttempt(entry.name, k)));
+    }
+  }
+  keyLog(dir, entry.name).write(JSON.stringify({
+    ...keyMetadata(native), attempts, export: exportOutcome, progressAtRequest,
+  }, null, 2));
+  const cleanup = keyVectors.frameCases.find((candidate) => candidate.name === "frame_cleanup");
+  if (cleanup?.after?.includes(entry.name)) recordSnapshot(dir, native, entry.name);
+}
+
+function KeyVerifyScreen() {
+  const native = NativeExport;
+  const colors = useColors();
+  const { run: requestedCase } = useLocalSearchParams<{ run?: string }>();
+  const lastRequested = useRef<string | undefined>(undefined);
+  const [running, setRunning] = useState<string | null>(null);
+  const [status, setStatus] = useState("Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
+  const [resumeFailed, setResumeFailed] = useState(false);
+
+  useEffect(() => {
+    if (!native) return;
+    const dir = keyDirectory();
+    const marker = new File(dir, "key_frame_reload_pending.json");
+    if (!marker.exists) return;
+    lastRequested.current = "frame_cleanup";
+    try {
+      const png = new File(dir, "frame_cleanup_reload_45.png");
+      if (png.exists) png.delete();
+      marker.delete();
+      recordSnapshot(dir, native, "reload");
+      setStatus("frame_cleanup · 再起動後のファイル一覧を記録しました");
+    } catch (error) {
+      setResumeFailed(true);
+      setStatus(errorRecord(error).message);
+    }
+  }, [native]);
+
+  async function run(name: string) {
+    if (!native || runningMeasurement) return;
+    runningMeasurement = true;
+    setRunning(name);
+    setStatus(`${name} · 実行中…`);
+    try {
+      const dir = keyDirectory();
+      dir.create({ idempotent: true, intermediates: true });
+      const frame = keyVectors.frameCases.find((entry) => entry.name === name);
+      if (frame) {
+        await runKeyFrameCase(dir, native, frame, setStatus);
+      } else {
+        const entry = keyExportCase(name);
+        const json = keyPlan(dir, entry);
+        const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), `dv-key-${name}-${Date.now()}`);
+        keyLog(dir, name).write(JSON.stringify({
+          ...keyMetadata(native), ...outcome, filesAfter: outputFiles(dir, name),
+          ...(entry.build ? { plan: JSON.parse(json) } : {}),
+        }, null, 2));
+      }
+      setStatus(`${name} · ログを記録しました`);
+    } catch (error) {
+      setStatus(`${name} · ${errorRecord(error).message}`);
+    } finally {
+      runningMeasurement = false;
+      setRunning(null);
+    }
+  }
+
+  const buttons = [...keyVectors.cases, ...keyVectors.frameCases];
+  useEffect(() => {
+    if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed) return;
+    if (buttons.some((entry) => entry.name === requestedCase)) {
+      lastRequested.current = requestedCase;
+      void run(requestedCase);
+    }
+  });
+
+  return (
+    <ScreenContainer>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>透明度キーフレーム検証</Text>
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.muted }}>
+          {native ? status : "NativeExport を含む開発ビルドが必要です。"}
+        </Text>
+        <View style={styles.buttons}>
+          {buttons.map(({ id, name }) => (
+            <Pressable
+              key={name}
+              accessibilityRole="button"
+              accessibilityState={{ busy: running === name }}
+              disabled={running !== null || !native}
+              onPress={() => void run(name)}
+              style={({ pressed }) => [
+                styles.button,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                (pressed || running !== null || !native) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={{ color: colors.foreground }}>{id} · {name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    </ScreenContainer>
+  );
+}
+
 export default function DVExportScreen() {
-  return __DEV__ && (Platform.OS === "android" || Platform.OS === "ios") ? <VerifyScreen /> : null;
+  const { set } = useLocalSearchParams<{ set?: string }>();
+  if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
+  return set === "key" ? <KeyVerifyScreen /> : <VerifyScreen />;
 }
 
 

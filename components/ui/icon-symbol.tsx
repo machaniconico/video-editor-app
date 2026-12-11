@@ -6,6 +6,7 @@ import { ComponentProps } from "react";
 import { OpaqueColorValue, type StyleProp, type TextStyle } from "react-native";
 
 type IconSymbolName = keyof typeof MAPPING;
+type MaterialIconName = ComponentProps<typeof MaterialIcons>["name"];
 
 const MAPPING = {
   "house.fill": "home",
@@ -61,7 +62,27 @@ const MAPPING = {
   "doc.on.doc": "content-copy",
   "doc.on.clipboard": "content-paste",
   "text.badge.plus": "post-add",
-} as const;
+  "square.grid.2x2": "grid-view",
+  "arrow.uturn.backward": "undo",
+  "arrow.uturn.forward": "redo",
+  "hand.raised": "pan-tool",
+  "pause.circle": "pause-circle-outline",
+  "square.on.square.dashed": "flip-to-back",
+  "mic": "mic",
+  "circle.fill": "fiber-manual-record",
+  "waveform.and.magnifyingglass": "audio-file",
+  "arrow.clockwise": "refresh",
+  "sparkles": "auto-awesome",
+  "face.smiling": "emoji-emotions",
+  "slider.vertical.3": "equalizer",
+  "speaker.wave.3": "volume-up",
+  "wrench": "build",
+  "arrow.right.arrow.left": "swap-horiz",
+  "diamond": "diamond",
+  "square.dashed": "crop-din",
+  "list.bullet": "format-list-bulleted",
+  "flag": "flag",
+} as const satisfies Record<string, MaterialIconName>;
 
 export function IconSymbol({
   name,
@@ -75,5 +96,5 @@ export function IconSymbol({
   style?: StyleProp<TextStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name] as any} style={style} />;
+  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
 }

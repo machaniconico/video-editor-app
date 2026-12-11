@@ -1,0 +1,375 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/render-plan-v2-lut-spec.md section 6.6 'Device render' (hand transcribed; never produced by running an implementation)",
+  "expansion": "Plans are TEMPLATES. Before export, the dev screen replaces (a) file://{DIR}/ with the run directory (as for geom-v2-dv.json) and (b) the placeholders {{DIR.id}} {{DIR.data}} {{INV.id}} {{INV.data}} {{IDENT.id}} {{IDENT.data}} with the values in look-v2.json blobs (text-level replacement on the serialised plan, so object KEYS are replaced too). The blob DIR is the LUT 'DIR'; the single-brace {DIR} is the directory placeholder. Member order of `luts` is irrelevant to the native; the JS builder emits one member only.",
+  "launch": "manus20260214001357://dv-export?run=<name>&set=look  (outputs land in Documents/dv-look: out_<name>.mp4, log_<name>.json)",
+  "frame": { "width": 1280, "height": 720 },
+  "thresholds": { "high": 190, "low": 70 },
+  "tolerance": { "abs": 28, "rel": 6, "bg": 4, "hold": 12, "holdEnd": 4 },
+  "patch": "4x4 mean centred on (x, y): offsets -2..+1 on both axes. Class (R,G,B,Y,K,M): channel high >= 190, low <= 70. Absolute colour check: every channel within tolerance.abs of the expected value. Relative check: every channel within the stated tolerance of the same probe in the reference output.",
+  "colors": {
+    "R": [1, 0, 0], "G": [0, 1, 0], "B": [0, 0, 1], "Y": [1, 1, 0], "K": [0, 0, 0], "M": [1, 0, 1]
+  },
+  "maps": {
+    "DIR": { "R": [0, 223, 32], "G": [0, 96, 159], "B": [255, 96, 32], "Y": [0, 223, 159] },
+    "INV": { "R": [0, 255, 255], "G": [255, 0, 255], "B": [255, 255, 0], "Y": [0, 0, 255] }
+  },
+  "backgrounds": {
+    "BLACK": [0, 0, 0],
+    "BG": [51, 102, 153]
+  },
+  "columns": [80, 320, 560, 720, 960, 1200],
+  "rows": [120, 300, 420, 600],
+  "layouts": {
+    "L0": ["RRRGGG", "RRRGGG", "BBBYYY", "BBBYYY"],
+    "L1": ["KRGGGK", "KRGGGK", "KRGGGK", "KBYYYK"],
+    "L2": ["KGGGRK", "KGGGRK", "KGGGRK", "KYYYBK"],
+    "L3": ["KBYYYK", "KRGGGK", "KRGGGK", "KRGGGK"],
+    "L4": ["KYYYBK", "KGGGRK", "KGGGRK", "KGGGRK"]
+  },
+  "textPoints": [[106, 166], [1170, 166], [106, 550], [1170, 550]],
+  "capabilities": ["geom.crop", "geom.flip", "key.opacity", "look.lut33"],
+  "f0": {
+    "note": "Gate F-0 is the geometry slice's: ffmpeg's autorotated frame of every fixture must classify like this (sampled at 0.5 s).",
+    "fixtures": ["quad.mp4", "quad_rot.mp4", "quad_short.mp4"],
+    "t": 0.5,
+    "probes": [
+      { "x": 320, "y": 180, "c": "R" }, { "x": 960, "y": 180, "c": "G" },
+      { "x": 320, "y": 540, "c": "B" }, { "x": 960, "y": 540, "c": "Y" }
+    ]
+  },
+  "audio": {
+    "note": "RC-9",
+    "cases": ["RC-1", "RC-2", "RC-3", "RC-4", "RC-7", "RC-8"],
+    "reference": "RC-0",
+    "codec": "aac", "sampleRate": 48000, "channels": 2,
+    "durationSec": 2, "durationTol": 0.1, "meanVolumeTolDb": 1
+  },
+  "fixtures": {
+    "quad.mp4": "1280x720, 30 fps, 2 s, 440 Hz tone, BT.709 tagged; quadrants TL red, TR lime, BL blue, BR yellow (the geometry fixture)",
+    "quad_rot.mp4": "same picture stored 720x1280 with 90 degree rotation metadata (the geometry fixture)",
+    "quad_short.mp4": "first 1.0 s of quad.mp4, no audio (the geometry fixture)"
+  },
+  "checkTypes": {
+    "layout": "{t, layout, map, bg}: per probe of the grid: class K -> backgrounds[bg] +/- abs; other classes -> maps[map][class] +/- abs, or (map null) the threshold class of the layout",
+    "bgAll": "{t, bg}: every grid probe is backgrounds[bg] +/- abs",
+    "relGrid": "{ref, times, cells, tol}: grid probes (cells: all | K@L4 | nonK@L4) equal the same probes of the reference case's output within tol",
+    "relPoints": "{ref, times, tol}: textPoints equal the same points of the reference output within tol",
+    "points": "{times, x, y, is}: the threshold class at (x, y)",
+    "pair": "{a, b, tol}: every grid probe at time a equals the same probe at time b of the same file within tol",
+    "colorProbes": "{t, probes:[{x,y,rgb}], tol, maxSpread}: absolute colours, and max-min of the three channels <= maxSpread"
+  },
+  "cases": [
+    {
+      "id": "RC-0", "name": "look_none", "fixture": "quad.mp4",
+      "note": "v1, no look: layout L0 by class. Its output is the reference for RC-1, RC-9, RC-13.",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L0", "map": null, "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L0", "map": null, "bg": "BLACK" }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RC-1", "name": "look_identity", "fixture": "quad.mp4",
+      "note": "look IDENT: every probe within +/-6 of RC-0",
+      "checks": [
+        { "type": "relGrid", "ref": "RC-0", "times": [0.5, 1.5], "cells": "all", "tol": 6 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{IDENT.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{IDENT.id}}": { "size": 33, "format": "u8rgb", "data": "{{IDENT.data}}" } }
+      }
+    },
+    {
+      "id": "RC-2", "name": "look_dir", "fixture": "quad.mp4",
+      "note": "look DIR: L0 with each letter mapped by DIR (R->(0,223,32) G->(0,96,159) B->(255,96,32) Y->(0,223,159))",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L0", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L0", "map": "DIR", "bg": "BLACK" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-3", "name": "look_dir_crop_h", "fixture": "quad.mp4",
+      "note": "crop C + flipH + DIR on a black background: L2 mapped; the K columns stay (0,0,0) +/-28 (padding is not recoloured)",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L2", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L2", "map": "DIR", "bg": "BLACK" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip", "look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true },
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-4", "name": "look_dir_rot", "fixture": "quad_rot.mp4",
+      "note": "rotated source, crop C + flipH + DIR: L2 mapped",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L2", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L2", "map": "DIR", "bg": "BLACK" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip", "look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad_rot", "uri": "file://{DIR}/quad_rot.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true },
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad_rot.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-5", "name": "look_dir_eof_hold", "fixture": "quad_short.mp4",
+      "note": "1 s source in a 0-2 s segment, crop C + flipH + DIR: L2 mapped while playing (0.5 s) and in the EOF hold (1.5, 1.9 s); hold vs played <= 12; 1.9 s vs 1.5 s <= 4",
+      "duration": { "sec": 2, "tol": 0.0833 },
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L2", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L2", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.9, "layout": "L2", "map": "DIR", "bg": "BLACK" },
+        { "type": "pair", "a": 0.5, "b": 1.5, "tol": 12 },
+        { "type": "pair", "a": 1.9, "b": 1.5, "tol": 4 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip", "look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad_short", "uri": "file://{DIR}/quad_short.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true },
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-6", "name": "look_mixed_ref", "fixture": "quad.mp4",
+      "note": "reference for RC-7: background BG=(51,102,153); seg1 [0,0.8) crop C + flipH + flipV; gap [0.8,1.2); seg2 [1.2,2) plain; text T as RG-7. No look.",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L4", "map": null, "bg": "BG" },
+        { "type": "bgAll", "t": 1.0, "bg": "BG" },
+        { "type": "layout", "t": 1.5, "layout": "L0", "map": null, "bg": "BG" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0.2, 0.4, 0.6, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad-1", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 0.8, "sourceIn": 0, "sourceOut": 0.8, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true, "flipV": true } },
+          { "clipId": "quad-2", "uri": "file://{DIR}/quad.mp4", "start": 1.2, "end": 2, "sourceIn": 1.2, "sourceOut": 2, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [{
+          "id": "T", "text": "T", "start": 0.2, "end": 1.8, "x": 100, "y": 160, "rotationDeg": 0, "fontSizePx": 40,
+          "fontFamily": null, "bold": false, "italic": false, "align": "left", "letterSpacingPx": 0, "lineHeight": 1,
+          "color": [1, 1, 1, 1],
+          "background": { "color": [1, 0, 1, 1], "padH": 30, "padV": 30, "radiusPx": 0 }
+        }]
+      }
+    },
+    {
+      "id": "RC-7", "name": "look_mixed", "fixture": "quad.mp4",
+      "note": "RC-6 plus DIR on seg1 only: seg1 cells mapped by DIR; BG, gap and text probes within +/-4 of RC-6; seg2 probes within +/-6 of RC-6; (106,166) is M at 0.5, 1.0 and 1.5 s",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L4", "map": "DIR", "bg": "BG" },
+        { "type": "relGrid", "ref": "RC-6", "times": [0.5], "cells": "K@L4", "tol": 4 },
+        { "type": "relGrid", "ref": "RC-6", "times": [1.0], "cells": "all", "tol": 4 },
+        { "type": "relPoints", "ref": "RC-6", "times": [0.5, 1.0], "tol": 4 },
+        { "type": "relGrid", "ref": "RC-6", "times": [1.5], "cells": "all", "tol": 6 },
+        { "type": "relPoints", "ref": "RC-6", "times": [1.5], "tol": 6 },
+        { "type": "points", "times": [0.5, 1.0, 1.5], "x": 106, "y": 166, "is": "M" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip", "look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0.2, 0.4, 0.6, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad-1", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 0.8, "sourceIn": 0, "sourceOut": 0.8, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true, "flipV": true },
+            "look": { "lutId": "{{DIR.id}}" } },
+          { "clipId": "quad-2", "uri": "file://{DIR}/quad.mp4", "start": 1.2, "end": 2, "sourceIn": 1.2, "sourceOut": 2, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [{
+          "id": "T", "text": "T", "start": 0.2, "end": 1.8, "x": 100, "y": 160, "rotationDeg": 0, "fontSizePx": 40,
+          "fontFamily": null, "bold": false, "italic": false, "align": "left", "letterSpacingPx": 0, "lineHeight": 1,
+          "color": [1, 1, 1, 1],
+          "background": { "color": [1, 0, 1, 1], "padH": 30, "padV": 30, "radiusPx": 0 }
+        }],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-8", "name": "look_two_luts", "fixture": "quad.mp4",
+      "note": "seg1 [0,1) looks DIR, seg2 [1,2) looks INV: DIR colours at 0.5 s, INV colours at 1.5 s",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L0", "map": "DIR", "bg": "BLACK" },
+        { "type": "layout", "t": 1.5, "layout": "L0", "map": "INV", "bg": "BLACK" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad-1", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 1, "sourceIn": 0, "sourceOut": 1, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } },
+          { "clipId": "quad-2", "uri": "file://{DIR}/quad.mp4", "start": 1, "end": 2, "sourceIn": 1, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{INV.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": {
+          "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" },
+          "{{INV.id}}": { "size": 33, "format": "u8rgb", "data": "{{INV.data}}" }
+        }
+      }
+    },
+    {
+      "id": "RC-10", "name": "look_bad_hash", "fixture": "quad.mp4",
+      "note": "valid alphabet and length, character 0 of the DIR data changed to B: E_PLAN_INVALID and no output file",
+      "expectError": { "code": "E_PLAN_INVALID", "noFile": true },
+      "plan": {
+        "version": 2, "requires": ["look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data:set(0,B)}}" } }
+      }
+    },
+    {
+      "id": "RC-11", "name": "look_bad_missing_input", "fixture": "quad.mp4",
+      "note": "bad hash AND an input file that does not exist: the plan error wins, E_PLAN_INVALID and not E_INPUT_UNREADABLE (LUT failures are raised in parse, before any file work)",
+      "expectError": { "code": "E_PLAN_INVALID", "noFile": true },
+      "plan": {
+        "version": 2, "requires": ["look.lut33"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "missing", "uri": "file://{DIR}/does_not_exist.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data:set(0,B)}}" } }
+      }
+    },
+    {
+      "id": "RC-12", "name": "look_declared_only", "fixture": "quad.mp4",
+      "note": "requires look.lut33 + look.vignette with a valid LUT: no native lists look.vignette, so E_PLAN_VERSION and no output file (independent of how D1 is decided)",
+      "expectError": { "code": "E_PLAN_VERSION", "noFile": true },
+      "plan": {
+        "version": 2, "requires": ["look.lut33", "look.vignette"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-13", "name": "look_v1_ignored", "fixture": "quad.mp4",
+      "note": "a v1 plan carrying look and luts (DIR): the native ignores both, output within +/-6 of RC-0",
+      "checks": [
+        { "type": "layout", "t": 0.5, "layout": "L0", "map": null, "bg": "BLACK" },
+        { "type": "relGrid", "ref": "RC-0", "times": [0.5, 1.5], "cells": "all", "tol": 6 }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "quad", "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "fit": "contain",
+            "look": { "lutId": "{{DIR.id}}" } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/quad.mp4", "start": 0, "end": 2, "sourceIn": 0, "sourceOut": 2, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RC-14", "name": "look_built_mono", "fixture": "quad.mp4",
+      "note": "NO static plan: the dev screen runs buildRenderPlan(build.project, build.settings) on a quad project with filter mono 100 and exports the result (file://{DIR}/ replaced in the project). Expected: R 54, G 182, B 18, Y 237 on all channels +/-28, channel spread <= 12.",
+      "build": {
+        "settings": { "quality": "medium", "fps": 30, "codec": "h264" },
+        "project": {
+          "id": "look-built-mono", "title": "look built mono", "videoUri": "file://{DIR}/quad.mp4", "thumbnailUri": null,
+          "duration": 2, "createdAt": "", "updatedAt": "", "trimStart": 0, "trimEnd": 2,
+          "filter": { "id": "mono", "name": "mono", "intensity": 100 },
+          "textOverlay": null, "textOverlays": [], "bgmTrack": null, "speed": 1, "frameLayout": "single", "frameSlots": [],
+          "tracks": [{
+            "id": "video", "type": "video", "label": "video", "isMuted": false, "isSolo": false, "volume": 1, "color": "#fff",
+            "clips": [{ "id": "quad", "sourceUri": "file://{DIR}/quad.mp4", "name": "quad", "duration": 2, "trimStart": 0, "trimEnd": 2, "timelineOffset": 0, "speed": 1, "volume": 1 }]
+          }]
+        }
+      },
+      "checks": [
+        {
+          "type": "colorProbes", "t": 0.5, "tol": 28, "maxSpread": 12,
+          "probes": [
+            { "x": 320, "y": 180, "rgb": [54, 54, 54] },
+            { "x": 960, "y": 180, "rgb": [182, 182, 182] },
+            { "x": 320, "y": 540, "rgb": [18, 18, 18] },
+            { "x": 960, "y": 540, "rgb": [237, 237, 237] }
+          ]
+        }
+      ]
+    }
+  ]
+}

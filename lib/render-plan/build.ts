@@ -1,9 +1,18 @@
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
 import { parseColor } from "./color";
+import { bakeProjectLook } from "./look";
+import { normalizeOpacityKeys } from "./opacity";
 import { resolveOutputSize } from "./size";
 import { PlanError } from "./types";
-import type { AudioLayer, AudioSegment, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
+import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
+
+/** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
+export interface BuildOptions {
+  omit?: readonly string[] | "v2";
+}
+
+type SegmentGeom = NonNullable<VideoSegment["geom"]>;
 
 const TEXT_PREVIEW_REF_WIDTH = 360;
 const LEGACY_Y = { top: 10, center: 45, bottom: 80 };
@@ -42,6 +51,39 @@ function buildVideoSegment(clip: ClipInput, offset: number, minimumStart = 0): V
   const sourceIn = trimStart + (start - offset) * speed;
   if (!Number.isFinite(end) || !(end > start && sourceOut > sourceIn)) return null;
   return { clipId: clip.id, uri: clip.sourceUri, start, end, sourceIn, sourceOut, speed, fit: "contain" };
+}
+
+// Percent in [0, 45] to a fraction. Anything that is not a finite number, including -0, becomes +0.
+function cropSide(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
+}
+
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "look.lut33"];
+
+function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
+  const omit = options?.omit;
+  if (omit === "v2") return new Set(FEATURES);
+  const names = Array.isArray(omit) ? omit : [];
+  return new Set(FEATURES.filter((feature) => names.includes(feature)));
+}
+
+// Canonical geometry of one clip: no empty objects, no false flags, all four crop sides or none.
+function clipGeom(clip: TimelineClip, skip: ReadonlySet<Feature>): SegmentGeom | undefined {
+  const geom: SegmentGeom = {};
+  const raw: unknown = clip.crop;
+  if (!skip.has("geom.crop") && raw !== null && typeof raw === "object") {
+    const sides = raw as Record<string, unknown>;
+    const t = cropSide(sides.top);
+    const r = cropSide(sides.right);
+    const b = cropSide(sides.bottom);
+    const l = cropSide(sides.left);
+    if (t > 0 || r > 0 || b > 0 || l > 0) geom.crop = { t, r, b, l };
+  }
+  if (!skip.has("geom.flip")) {
+    if (clip.isFlippedH === true) geom.flipH = true;
+    if (clip.isFlippedV === true) geom.flipV = true;
+  }
+  return Object.keys(geom).length > 0 ? geom : undefined;
 }
 
 function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number, duration: number): AudioSegment | null {
@@ -137,7 +179,8 @@ function byOffset(a: TimelineClip, b: TimelineClip): number {
   return finite(a.timelineOffset, 0) - finite(b.timelineOffset, 0);
 }
 
-export function buildRenderPlan(project: ProjectInput, settings: ExportSettings): RenderPlan {
+export function buildRenderPlan(project: ProjectInput, settings: ExportSettings, options?: BuildOptions): RenderPlan {
+  const skip = omitted(options);
   const tracks = project.tracks ?? [];
   const availableTracks = tracks.filter((track) => !track.isMuted && !track.isHidden);
   const hasSolo = availableTracks.some((track) => track.isSolo);
@@ -153,6 +196,12 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings)
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const segment = buildVideoSegment(clip, offset, duration);
       if (!segment) continue;
+      const geom = clipGeom(clip, skip);
+      if (geom) segment.geom = geom;
+      if (!skip.has("key.opacity")) {
+        const keys = normalizeOpacityKeys(clip.keyframes, offset);
+        if (keys.length > 0) segment.keyframes = keys;
+      }
       videoSegments.push(segment);
       videoClips.set(segment, clip);
       duration = segment.end;
@@ -235,13 +284,37 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings)
     }
   }
 
-  const size = resolveOutputSize(project.aspectRatio, settings.quality);
+  // The colour controls are project level, so every video segment gets the same look.
+  const look = skip.has("look.lut33") ? null : bakeProjectLook(project.filter, project.colorAdjustments);
+  if (look) {
+    for (const segment of videoSegments) segment.look = { lutId: look.lutId };
+  }
+
+  // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
+  const requires: Feature[] = [];
+  if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
+  if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
+  if (videoSegments.some((segment) => segment.keyframes)) requires.push("key.opacity");
+  if (look) requires.push("look.lut33");
+
+  const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
+    project.aspectRatio,
+    settings.quality,
+    settings.customWidth,
+  );
+  const bitrates = { videoBitrate, audioBitrate };
+  const encoding: Pick<RenderPlan["output"], "fps" | "videoCodec"> = {
+    fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
+    videoCodec: settings.codec === "h265" ? "hevc" : "h264",
+  };
   return {
-    version: 1,
+    version: requires.length > 0 ? 2 : 1,
+    ...(requires.length > 0 ? { requires } : {}),
     output: {
-      ...size,
-      fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
-      videoCodec: settings.codec === "h265" ? "hevc" : "h264",
+      width,
+      height,
+      // Key order only: plans with a look match the shared native vectors as text, others keep their bytes.
+      ...(look ? { ...encoding, ...bitrates } : { ...bitrates, ...encoding }),
       audioSampleRate: 48000,
       audioChannels: 2,
       durationSec: duration,
@@ -249,6 +322,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings)
     },
     videoLayers: [{ id: videoId, segments: videoSegments }],
     audioLayers,
-    texts: buildTexts(project, size.width, size.height, duration, settings.previewWidth),
+    texts: buildTexts(project, width, height, duration, settings.previewWidth),
+    ...(look ? { luts: { [look.lutId]: { size: look.size, format: look.format, data: look.data } } } : {}),
   };
 }
