@@ -34,6 +34,7 @@ import { useOrientation } from "@/hooks/use-orientation";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
+import { applySlip, planSlipSeek, resolveSlipSeek, type SlipCommand, type SlipSeek } from "@/lib/timeline-slip";
 import { activeClipPlaybackRate, clipSpeed, computeTimelineDuration, resolvePlaybackTimelinePosition, sanitizeSourceTime, timelineToSourceTime } from "@/lib/timeline-seek";
 import { seekVideoPlayer } from "@/lib/video-player-seek";
 import type { TimelineTrack, TransitionType, ClipTransition, Keyframe, KeyframeProperty, SpeedCurve, TextAnimationType, VideoEffect, ColorAdjustments, ColorAdjustmentKey, BlendMode, ChromaKeySettings, TimelineMarker, LoudnessTarget } from "@/lib/editor-context";
@@ -418,11 +419,27 @@ export default function EditorScreen() {
     }
   }, [player, effectivePlayerState.volume, effectivePlayerState.muted, getWebVideoElement]);
 
-  // Apply trim changes: seek to trimStart when trim changes
+  // Set by a slip commit for the effects below. `seek` is null when the slipped clip is not
+  // the one the preview player shows, so the player must not move at all.
+  const slipSeekRef = useRef<{ seek: SlipSeek | null } | null>(null);
+
+  // Apply trim changes: seek to trimStart when trim changes. A slip is handled below instead.
   useEffect(() => {
-    if (!player) return;
+    if (!player || slipSeekRef.current) return;
     seekVideoPlayer(effectivePlayerState.trimStart, player, getWebVideoElement());
   }, [player, effectivePlayerState.trimStart, getWebVideoElement]);
+
+  // A slip of the previewed clip seeks within its new source range so the timeline playhead
+  // stays put. The plan only belongs to the very next tracks change (declared after the effect above).
+  useEffect(() => {
+    const slip = slipSeekRef.current;
+    slipSeekRef.current = null;
+    if (!slip?.seek || !player) return;
+    const sourceTime = resolveSlipSeek(slip.seek, tracks);
+    if (sourceTime === null) return;
+    seekVideoPlayer(sourceTime, player, getWebVideoElement());
+    setCurrentPlaybackTime(slip.seek.timelineTime);
+  }, [tracks, player, getWebVideoElement]);
 
   // Enforce the active clip's trim boundaries during playback & update playhead position
   useEffect(() => {
@@ -527,6 +544,24 @@ export default function EditorScreen() {
     panelOpacity.value = withTiming(0, { duration: 150 });
     panelHeight.value = withTiming(0, { duration: 250 });
   }, [project, dispatch, panelOpacity, panelHeight]);
+
+  const commitSlip = useCallback((command: SlipCommand) => {
+    const current = latestLocal.current?.tracks;
+    const videoUri = project?.videoUri ?? "";
+    if (!current || applySlip(current, command, videoUri) === current) return;
+    let playerTime = Number.NaN;
+    try {
+      playerTime = getWebVideoElement()?.currentTime ?? player.currentTime;
+    } catch { /* player not ready: no live seek */ }
+    // Only the clip the preview shows (active clip, player's source) may move the player.
+    slipSeekRef.current = {
+      seek: planSlipSeek(current, command, playerTime, videoUri, {
+        activeClipId: activeVideoClipIdRef.current,
+        playerSourceUri: videoUri,
+      }),
+    };
+    setTracks((prev) => applySlip(prev, command, videoUri));
+  }, [player, project?.videoUri, getWebVideoElement]);
 
   const previewWidthRef = useRef(0);
 
@@ -1622,6 +1657,8 @@ export default function EditorScreen() {
                   totalDuration={timelineTotalDuration}
                   currentTime={currentPlaybackTime}
                   markers={markers}
+                  projectVideoUri={project.videoUri}
+                  onSlipCommit={commitSlip}
                   onTracksChange={(newTracks) => {
                     setTracks(newTracks);
                   }}
@@ -1770,6 +1807,8 @@ export default function EditorScreen() {
               totalDuration={timelineTotalDuration}
               currentTime={currentPlaybackTime}
               markers={markers}
+              projectVideoUri={project.videoUri}
+              onSlipCommit={commitSlip}
               onTracksChange={(newTracks) => {
                 setTracks(newTracks);
               }}

@@ -28,6 +28,41 @@ import {
 import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH, TIMELINE_ORIGIN_X } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
+import { ownedTouchStep, trimGestureAction, type GestureTouchEvent, type TrimGesturePhase } from "@/lib/timeline-trim-gesture";
+import {
+  applyRippleTrim,
+  beginRippleTrim,
+  computeRippleTrim,
+  isRippleTrimCurrent,
+  type RippleTrimBlock,
+  type RippleTrimMode,
+  type RippleTrimPatches,
+  type RippleTrimSession,
+} from "@/lib/timeline-ripple";
+import {
+  applyRoll,
+  collectRollAnchors,
+  isRollPairCurrent,
+  projectRoll,
+  resolveRollPair,
+  type RollHandle,
+  type RollPair,
+  type RollProjection,
+  type RollRejection,
+} from "@/lib/timeline-roll";
+import {
+  SLIP_STEP_SECONDS,
+  applySlip,
+  captureSlip,
+  getSlipBlockReason,
+  isSlipCurrent,
+  resolveSelectedClip,
+  slipDeltaFromDrag,
+  slipRange,
+  type SlipBlockReason,
+  type SlipCommand,
+  type SlipSnapshot,
+} from "@/lib/timeline-slip";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, rulerMarkTimes, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
 
 interface MultiTrackTimelineProps {
@@ -51,6 +86,10 @@ interface MultiTrackTimelineProps {
   onSeek?: (time: number) => void;
   /** Timeline markers, shown read-only under the ruler */
   markers?: TimelineMarker[];
+  /** Video source used when no video track has clips (decides which audio is linked) */
+  projectVideoUri?: string;
+  /** Commits a slip against the latest tracks; falls back to onTracksChange */
+  onSlipCommit?: (command: SlipCommand) => void;
 }
 
 // Zoom: continuous seconds-per-screen (not discrete levels)
@@ -61,6 +100,44 @@ const TRACK_ROW_HEIGHT = 54;
 const HANDLE_HIT_SLOP = 20; // extra touch area for handles
 const LONG_PRESS_DELAY = 350;
 const PLAYHEAD_COLOR = "#FFD60A"; // Yellow playhead
+const RIPPLE_NOTICE_MS = 2500;
+const RIPPLE_BLOCK_MESSAGES: Record<RippleTrimBlock, string> = {
+  overlap: "クリップが重なっているためリップルできません",
+  invalid: "クリップ情報が不正なためリップルできません",
+};
+const RIPPLE_STALE_MESSAGE = "タイムラインが変わったためリップルを中止しました";
+const ROLL_REJECTION_MESSAGES: Record<RollRejection, string> = {
+  "no-neighbor": "ロールできません: このハンドル側に隣接クリップがありません",
+  overlap: "ロールできません: クリップが重なっています",
+  ambiguous: "ロールできません: 隣接クリップを特定できません",
+  unsupported: "ロールできません: 逆再生・静止・速度カーブは対象外です",
+  invalid: "ロールできません: クリップの範囲または速度が不正です",
+};
+const ROLL_STALE_MESSAGE = "ロールを取り消しました: クリップが変更されました";
+const MULTI_TOUCH_CANCEL_MESSAGE = "2本目の指が触れたためトリムを取り消しました";
+// In slip mode the trim handles stay visible (dimmed) but take no input
+const DISABLED_TRIM_HANDLE_PROPS = {
+  pointerEvents: "none",
+  accessible: false,
+  focusable: false,
+  tabIndex: -1,
+  onPointerDown: undefined,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
+// Pointer travel before a press on a clip body counts as a slip drag
+const SLIP_DRAG_THRESHOLD = 8;
+// Vertical touch pans still scroll; sideways ones reach the slip drag
+const WEB_SLIP_BODY_STYLE = { touchAction: "pan-y", userSelect: "none", cursor: "ew-resize" };
+const SLIP_BLOCK_MESSAGES: Record<SlipBlockReason, string> = {
+  missing: "クリップをタップして選択してください",
+  "no-source": "素材がないため対象外です",
+  reversed: "逆再生のクリップは対象外です",
+  freeze: "静止フレームのクリップは対象外です",
+  "speed-ramp": "速度ランプのクリップは対象外です",
+  invalid: "素材の長さ・範囲が不正なため対象外です",
+  "linked-audio": "映像の音量用です。映像側をスリップしてください",
+};
 const TRACKS_MAX_HEIGHT = 290;
 const MARKER_ROW_HEIGHT = 18;
 const MARKER_LANE_PADDING = 2;
@@ -193,6 +270,67 @@ interface DragState {
 // Clip IDs can repeat across tracks, so the drag preview needs both IDs
 type ActiveDrag = Pick<DragState, "mode" | "trackId" | "clipId">;
 
+// Ripple trim keeps its own gesture state so the ordinary drag paths never see it
+interface RippleGesture {
+  session: RippleTrimSession;
+  /** Web pointerId / native touch identifier that started the gesture, as a string */
+  pointerId: string;
+  startX: number;
+  /** Pointer position of the latest move; a release without a position commits here */
+  lastX: number;
+  /** Latest previewed updates; the release commits exactly these */
+  patches: RippleTrimPatches | null;
+  /** Removes the window listeners (web) */
+  detach: () => void;
+}
+
+/** A roll in progress. Everything here is frozen at gesture start except `projection`. */
+interface RollSession {
+  pair: RollPair;
+  pointerId: string;
+  startX: number;
+  /** Pointer position of the latest move; a release without a position commits here */
+  lastX: number;
+  pixelsPerSecond: number;
+  /** null when snapping is off */
+  anchors: number[] | null;
+  projection: RollProjection | null;
+  detach: () => void;
+}
+
+interface SlipGesture {
+  /** Pointer id (web) or touch identifier (native) that owns the gesture */
+  ownerId: string;
+  trackId: string;
+  clipId: string;
+  /** null when the clip cannot be slipped; the press can still be a tap */
+  snapshot: SlipSnapshot | null;
+  startX: number;
+  startY: number;
+  /** Zoom frozen at gesture start */
+  pixelsPerSecond: number;
+  dragging: boolean;
+  removeListeners?: () => void;
+}
+
+const slipCommandAt = (gesture: SlipGesture, snapshot: SlipSnapshot, x: number): SlipCommand => ({
+  snapshot,
+  sourceDelta: slipDeltaFromDrag(x - gesture.startX, gesture.pixelsPerSecond, snapshot.speed),
+});
+
+/** What a trim handle / clip body drag does. Exactly one mode is active; snapping is independent. */
+type TrimMode = "normal" | "ripple" | "roll" | "slip";
+
+const TRIM_MODE_OPTIONS: { mode: TrimMode; label: string; a11yLabel: string; hint: string }[] = [
+  { mode: "normal", label: "通常", a11yLabel: "通常トリム", hint: "クリップの端だけを動かします。後ろのクリップは動きません" },
+  { mode: "ripple", label: "リップル", a11yLabel: "リップルトリム", hint: "端を動かし、同じトラックの後ろのクリップを詰めたり押し出したりします" },
+  { mode: "roll", label: "ロール", a11yLabel: "ロールトリム", hint: "隣り合う2つのクリップの境界を動かします。全体の長さは変わりません" },
+  { mode: "slip", label: "スリップ", a11yLabel: "スリップ編集", hint: "クリップを横にドラッグして、位置と長さはそのままで使う素材範囲をずらします" },
+];
+
+/** Native: a second finger on the timeline cancels an in-progress ripple / roll / slip. */
+const hasExtraTouch = (evt: GestureResponderEvent) => (evt.nativeEvent.touches?.length ?? 0) > 1;
+
 // Clipboard for cut/copy/paste
 interface ClipboardData {
   clip: TimelineClip;
@@ -214,6 +352,8 @@ export function MultiTrackTimeline({
   selectedTextId,
   onSeek,
   markers,
+  projectVideoUri = "",
+  onSlipCommit,
 }: MultiTrackTimelineProps) {
   const colors = useColors();
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
@@ -278,6 +418,109 @@ export function MultiTrackTimeline({
     setSnapEnabled((prev) => !prev);
     haptic();
   };
+
+  // Trim mode: opt-in, not persisted. Ripple / roll / slip are mutually exclusive.
+  const [trimMode, setTrimMode] = useState<TrimMode>("normal");
+  // Why the last ripple / roll did not write. Overlaid so the tracks don't shift.
+  const [trimNotice, setTrimNotice] = useState<string | null>(null);
+  // Web: the pointerdown that cancelled a gesture as a second pointer, so it cannot start another
+  const cancelPointerRef = useRef<PointerEvent | null>(null);
+
+  // Gestures commit against the newest props, even from listeners added at their start
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const onTracksChangeRef = useRef(onTracksChange);
+  onTracksChangeRef.current = onTracksChange;
+
+  useEffect(() => {
+    if (!trimNotice) return;
+    const timer = setTimeout(() => setTrimNotice(null), RIPPLE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [trimNotice]);
+
+  // ---- Ripple trim (same track: followers move with the dragged edge) ----
+  // `ripple` is the one preview that both the dragged clip and its followers render from.
+  const [ripple, setRipple] = useState<Pick<RippleGesture, "session" | "patches"> | null>(null);
+  const rippleRef = useRef<RippleGesture | null>(null);
+
+  const moveRipple = useCallback((pageX: number) => {
+    const gesture = rippleRef.current;
+    if (!gesture) return;
+    gesture.lastX = pageX;
+    const patches = computeRippleTrim(gesture.session, pageX - gesture.startX);
+    gesture.patches = patches;
+    setRipple({ session: gesture.session, patches });
+  }, []);
+
+  const finishRipple = useCallback((commit: boolean) => {
+    const gesture = rippleRef.current;
+    if (!gesture) return;
+    rippleRef.current = null;
+    gesture.detach();
+    setRipple(null);
+    if (!commit || !gesture.patches) return;
+    const next = applyRippleTrim(tracksRef.current, gesture.session, gesture.patches);
+    if (next) onTracksChangeRef.current(next);
+    else setTrimNotice(RIPPLE_STALE_MESSAGE);
+  }, []);
+
+  // Cancel as soon as the track being rippled changes under the gesture
+  useEffect(() => {
+    const gesture = rippleRef.current;
+    if (!gesture || isRippleTrimCurrent(tracks, gesture.session)) return;
+    finishRipple(false);
+    setTrimNotice(RIPPLE_STALE_MESSAGE);
+  }, [tracks, finishRipple]);
+
+  useEffect(() => () => finishRipple(false), [finishRipple]);
+
+  // ---- Roll trim (move the cut shared by two adjacent clips) ----
+  const [rollPreview, setRollPreview] = useState<Pick<RollSession, "pair" | "projection"> | null>(null);
+  const rollRef = useRef<RollSession | null>(null);
+
+  /** Ends the current roll without writing anything. */
+  const cancelRoll = useCallback(() => {
+    const session = rollRef.current;
+    if (!session) return;
+    rollRef.current = null;
+    session.detach();
+    setRollPreview(null);
+  }, []);
+
+  const moveRoll = (pageX: number) => {
+    const session = rollRef.current;
+    if (!session) return;
+    session.lastX = pageX;
+    const { pair, startX, anchors } = session;
+    session.projection = projectRoll({
+      pair,
+      dx: pageX - startX,
+      pixelsPerSecond: session.pixelsPerSecond,
+      anchors,
+    });
+    setRollPreview({ pair, projection: session.projection });
+  };
+
+  const endRoll = () => {
+    const session = rollRef.current;
+    if (!session) return;
+    cancelRoll();
+    if (!session.projection) return; // no net movement
+    const next = applyRoll(tracksRef.current, session.pair, session.projection);
+    if (next) onTracksChangeRef.current(next);
+    else setTrimNotice(ROLL_STALE_MESSAGE);
+  };
+
+  // Cancel as soon as the grabbed cut changes underneath the gesture
+  useEffect(() => {
+    const session = rollRef.current;
+    if (session && !isRollPairCurrent(tracks, session.pair)) {
+      cancelRoll();
+      setTrimNotice(ROLL_STALE_MESSAGE);
+    }
+  }, [tracks, cancelRoll]);
+
+  useEffect(() => () => cancelRoll(), [cancelRoll]);
 
   // ---- Zoom controls ----
   const zoomIn = () => {
@@ -503,6 +746,221 @@ export function MultiTrackTimeline({
     haptic(Haptics.ImpactFeedbackStyle.Medium);
   };
 
+  // ---- Ripple / roll press on a trim handle ----
+  /** Drops any ripple or roll in progress without writing (the clips snap back). */
+  const cancelModeTrim = () => {
+    finishRipple(false);
+    cancelRoll();
+  };
+
+  const startRippleTrim = (mode: RippleTrimMode, trackId: string, clipId: string, pageX: number, pointerId: string) => {
+    const started = beginRippleTrim({
+      tracks,
+      trackId,
+      clipId,
+      mode,
+      pixelsPerSecond: ppsRef.current,
+      snapPlayhead: snapEnabled ? currentTime : null,
+    });
+    if (!started.ok) {
+      setTrimNotice(RIPPLE_BLOCK_MESSAGES[started.reason]);
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      return;
+    }
+
+    let detach = () => {};
+    if (Platform.OS === "web") {
+      const isOwn = (e: PointerEvent) => String(e.pointerId) === pointerId;
+      const onMove = (e: PointerEvent) => {
+        if (isOwn(e)) moveRipple(e.pageX);
+      };
+      // Commits where the pointer was released, not where it last moved
+      const onUp = (e: PointerEvent) => {
+        if (isOwn(e)) modeTrimStep("end", { identifier: pointerId, pageX: e.pageX });
+      };
+      const onCancel = (e: PointerEvent) => {
+        if (isOwn(e)) finishRipple(false);
+      };
+      // A second pointer anywhere cancels the trim and restores the clips
+      const onDown = (e: PointerEvent) => {
+        if (isOwn(e)) return;
+        cancelPointerRef.current = e;
+        finishRipple(false);
+        setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+      };
+      const onBlur = () => finishRipple(false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("blur", onBlur);
+      detach = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("pointerdown", onDown, true);
+        window.removeEventListener("blur", onBlur);
+      };
+    }
+
+    rippleRef.current = { session: started.session, pointerId, startX: pageX, lastX: pageX, patches: null, detach };
+    setRipple({ session: started.session, patches: null });
+    haptic();
+  };
+
+  const listenToRollPointer = (pointerId: string) => {
+    const isOwn = (e: PointerEvent) => String(e.pointerId) === pointerId;
+    const onMove = (e: PointerEvent) => {
+      if (isOwn(e)) moveRoll(e.pageX);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (isOwn(e)) modeTrimStep("end", { identifier: pointerId, pageX: e.pageX });
+    };
+    const onCancel = (e: PointerEvent) => {
+      if (isOwn(e)) cancelRoll();
+    };
+    // A second pointer anywhere cancels the roll and restores both clips
+    const onDown = (e: PointerEvent) => {
+      if (isOwn(e)) return;
+      cancelPointerRef.current = e;
+      cancelRoll();
+      setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", cancelRoll);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", cancelRoll);
+    };
+  };
+
+  const startRoll = (handle: RollHandle, trackId: string, clipId: string, pageX: number, pointerId: string) => {
+    if (dragRef.current.longPressTimer) {
+      clearTimeout(dragRef.current.longPressTimer);
+      dragRef.current.longPressTimer = null;
+    }
+    haptic();
+    const resolution = resolveRollPair(tracks, trackId, clipId, handle);
+    if (!resolution.pair) {
+      setTrimNotice(ROLL_REJECTION_MESSAGES[resolution.rejection]);
+      return;
+    }
+    const { pair } = resolution;
+    rollRef.current = {
+      pair,
+      pointerId,
+      startX: pageX,
+      lastX: pageX,
+      pixelsPerSecond: ppsRef.current,
+      anchors: snapEnabled ? collectRollAnchors(tracks, pair, currentTime) : null,
+      projection: null,
+      detach: Platform.OS === "web" ? listenToRollPointer(pointerId) : () => {},
+    };
+    setRollPreview({ pair, projection: null });
+  };
+
+  /**
+   * A press on a trim handle in ripple / roll mode. Returns true when that mode owns
+   * the press, so the ordinary trim must not start. Only one pointer owns a gesture:
+   * a second pointer cancels it (restoring the clips) instead of taking over.
+   */
+  const startModeTrim = (
+    handle: RippleTrimMode,
+    trackId: string,
+    clipId: string,
+    pageX: number,
+    pointerId: string,
+    button = 0
+  ): boolean => {
+    const owner = rippleRef.current?.pointerId ?? rollRef.current?.pointerId;
+    if (owner !== undefined) {
+      cancelModeTrim();
+      if (owner !== pointerId) {
+        setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+        return true;
+      }
+      // The same pointer pressing again means its release was lost: start over.
+    }
+    if (trimMode === "normal") return false;
+    if (trimMode === "slip" || button !== 0) return true;
+
+    dragRef.current.mode = "none";
+    setActiveDrag(null);
+    setSnapPatch(null);
+    setTrimNotice(null);
+    if (trimMode === "ripple") startRippleTrim(handle, trackId, clipId, pageX, pointerId);
+    else startRoll(handle, trackId, clipId, pageX, pointerId);
+    return true;
+  };
+
+  /**
+   * One event for the ripple / roll in progress (see trimGestureAction): another finger
+   * at any phase cancels and restores the clips; the owner's end commits at its release
+   * position. Does nothing when neither gesture is active.
+   */
+  const modeTrimStep = (phase: TrimGesturePhase, event: GestureTouchEvent) => {
+    const owner = rippleRef.current ?? rollRef.current;
+    if (!owner) return;
+    const action = trimGestureAction({ id: owner.pointerId, lastX: owner.lastX }, phase, event);
+    if (action.kind === "cancel") {
+      cancelModeTrim();
+      setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+    } else if (action.kind === "preview" || action.kind === "commit") {
+      if (rippleRef.current) moveRipple(action.x);
+      else moveRoll(action.x);
+      if (action.kind === "commit") {
+        if (rippleRef.current) finishRipple(true);
+        else endRoll();
+      }
+    }
+  };
+
+  /** Native release / terminate. Only the handle that started a ripple can end it. */
+  const endTrimResponder = (
+    mode: RippleTrimMode,
+    trackId: string,
+    clipId: string,
+    commit: boolean,
+    evt?: GestureResponderEvent
+  ) => {
+    if (rollRef.current) {
+      // A terminated responder cancels a roll; a release commits only for its own finger.
+      // Either way the responder is gone, so nothing may stay in progress.
+      if (commit && evt) modeTrimStep("end", evt.nativeEvent);
+      cancelRoll();
+      return;
+    }
+    const session = rippleRef.current?.session;
+    if (!session) {
+      onTrimEnd();
+      return;
+    }
+    if (session.mode !== mode || session.trackId !== trackId || session.clipId !== clipId) return;
+    if (commit && evt) modeTrimStep("end", evt.nativeEvent);
+    finishRipple(false);
+  };
+
+  // The responder is released only after the last finger leaves the handle, so a
+  // roll also follows its finger's own touch events. Both do nothing otherwise.
+  // A second finger cancels as soon as it lands, even if no finger moves before release.
+  const nativeTrimHandleProps = {
+    ...NATIVE_TRIM_HANDLE_PROPS,
+    onResponderStart: (evt: GestureResponderEvent) => modeTrimStep("start", evt.nativeEvent),
+    onTouchEnd: (evt: GestureResponderEvent) => {
+      if (rollRef.current) modeTrimStep("end", evt.nativeEvent);
+    },
+    onTouchCancel: (evt: GestureResponderEvent) => {
+      const session = rollRef.current;
+      if (session && ownedTouchStep(session.pointerId, evt.nativeEvent).kind !== "ignore") cancelRoll();
+    },
+  };
+
   // ---- Trim handle drag (immediate, no long press needed) ----
   const startTrimDrag = (
     mode: "trim-left" | "trim-right",
@@ -510,6 +968,9 @@ export function MultiTrackTimeline({
     clip: TimelineClip,
     evt: GestureResponderEvent
   ) => {
+    const { pageX, identifier } = evt.nativeEvent;
+    if (startModeTrim(mode, trackId, clip.id, pageX, String(identifier))) return;
+
     const trackIndex = tracks.findIndex((t) => t.id === trackId);
     dragRef.current = {
       mode,
@@ -531,6 +992,11 @@ export function MultiTrackTimeline({
   };
 
   const onTrimMove = (evt: GestureResponderEvent) => {
+    if (rippleRef.current || rollRef.current) {
+      modeTrimStep("move", evt.nativeEvent);
+      return;
+    }
+
     const drag = dragRef.current;
     if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
 
@@ -621,6 +1087,7 @@ export function MultiTrackTimeline({
     clip: TimelineClip,
     evt: GestureResponderEvent
   ) => {
+    if (rippleRef.current || rollRef.current) return;
     const trackIndex = tracks.findIndex((t) => t.id === trackId);
     const timer = setTimeout(() => {
       dragRef.current.isLongPress = true;
@@ -700,6 +1167,245 @@ export function MultiTrackTimeline({
     setSnapPatch(null);
   };
 
+  // ---- Slip: drag a clip body sideways to move its source range ----
+  const slipMode = trimMode === "slip";
+  const [slipPreview, setSlipPreview] = useState<SlipCommand | null>(null);
+  // Native only: which ScrollViews must hold still for the current touch
+  const [slipTouch, setSlipTouch] = useState<"idle" | "pressed" | "dragging">("idle");
+  // Clip IDs can repeat across tracks, so remember which track was tapped
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const slipRef = useRef<SlipGesture | null>(null);
+  // Gesture listeners outlive the render that created them
+  const slipLatest = useRef({ tracks, projectVideoUri, onTracksChange, onSlipCommit, onClipSelect });
+  slipLatest.current = { tracks, projectVideoUri, onTracksChange, onSlipCommit, onClipSelect };
+
+  /** Drops the current gesture and its preview without writing anything. */
+  const endSlip = useCallback(() => {
+    slipRef.current?.removeListeners?.();
+    slipRef.current = null;
+    setSlipPreview(null);
+    setSlipTouch("idle");
+  }, []);
+
+  useEffect(() => endSlip, [endSlip]);
+
+  // The target was replaced or edited elsewhere while being dragged
+  useEffect(() => {
+    const snapshot = slipRef.current?.snapshot;
+    if (snapshot && !isSlipCurrent(tracks, snapshot, projectVideoUri)) endSlip();
+  }, [tracks, projectVideoUri, endSlip]);
+
+  /** A second pointer cancels the slip (restoring the preview) instead of taking over. */
+  const cancelSlipForExtraPointer = () => {
+    const dragging = slipRef.current?.dragging;
+    endSlip();
+    if (dragging) setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+  };
+
+  // ---- Trim mode switch ----
+  /** Selects a mode; choosing the active one returns to normal. Any gesture in progress is dropped. */
+  const changeTrimMode = (requested: TrimMode) => {
+    const next = requested === trimMode ? "normal" : requested;
+    if (next === trimMode) return;
+    cancelModeTrim();
+    endSlip();
+    if (dragRef.current.longPressTimer) {
+      clearTimeout(dragRef.current.longPressTimer);
+      dragRef.current.longPressTimer = null;
+    }
+    dragRef.current.mode = "none";
+    setActiveDrag(null);
+    setDragOffsetX(0);
+    setTrimLeftDelta(0);
+    setTrimRightDelta(0);
+    setSnapPatch(null);
+    setTrimNotice(null);
+    setTrimMode(next);
+    haptic();
+  };
+
+  const selectClip = (trackId: string, clipId: string) => {
+    setSelectedTrackId(trackId);
+    slipLatest.current.onClipSelect?.(trackId, clipId);
+  };
+
+  const commitSlip = (command: SlipCommand) => {
+    const latest = slipLatest.current;
+    const next = applySlip(latest.tracks, command, latest.projectVideoUri);
+    if (next === latest.tracks) return;
+    if (latest.onSlipCommit) latest.onSlipCommit(command);
+    else latest.onTracksChange(next);
+    haptic();
+  };
+
+  const beginSlip = (trackId: string, clipId: string, ownerId: string, x: number, y: number) => {
+    const snapshot = captureSlip(slipLatest.current.tracks, trackId, clipId, slipLatest.current.projectVideoUri);
+    const gesture: SlipGesture = {
+      ownerId,
+      trackId,
+      clipId,
+      snapshot,
+      startX: x,
+      startY: y,
+      pixelsPerSecond: ppsRef.current,
+      dragging: false,
+    };
+    slipRef.current = gesture;
+    if (snapshot && Platform.OS !== "web") setSlipTouch("pressed");
+    return gesture;
+  };
+
+  const moveSlip = (x: number, y: number) => {
+    const gesture = slipRef.current;
+    if (!gesture) return;
+    if (!gesture.dragging) {
+      const dx = Math.abs(x - gesture.startX);
+      const dy = Math.abs(y - gesture.startY);
+      if (Math.max(dx, dy) <= SLIP_DRAG_THRESHOLD) return;
+      // A vertical or unsupported drag is neither a slip nor a tap; let it scroll
+      if (!gesture.snapshot || dy >= dx) {
+        endSlip();
+        return;
+      }
+      gesture.dragging = true;
+      if (Platform.OS !== "web") setSlipTouch("dragging");
+      haptic();
+    }
+    if (gesture.snapshot) setSlipPreview(slipCommandAt(gesture, gesture.snapshot, x));
+  };
+
+  /** The owning pointer lifted at (x, y): a tap selects, a drag commits once. */
+  const finishSlip = (x: number, y: number) => {
+    moveSlip(x, y);
+    const gesture = slipRef.current;
+    if (!gesture) return;
+    endSlip();
+    if (!gesture.dragging) selectClip(gesture.trackId, gesture.clipId);
+    else if (gesture.snapshot) commitSlip(slipCommandAt(gesture, gesture.snapshot, x));
+  };
+
+  const slipBodyProps = (trackId: string, clip: TimelineClip): object => {
+    const a11y = {
+      accessible: true,
+      accessibilityRole: "button" as const,
+      accessibilityLabel: `${clip.name}を選択`,
+    };
+
+    if (Platform.OS === "web") {
+      return {
+        ...a11y,
+        tabIndex: 0,
+        onPointerDown: (e: any) => {
+          // The press that cancelled a gesture (see onDown) never starts one
+          if (e.button > 0 || e.isPrimary === false || e.nativeEvent === cancelPointerRef.current) return;
+          e.stopPropagation();
+          // The same pointer pressing again means its release was lost
+          endSlip();
+          const pointerId: number = e.pointerId;
+          const gesture = beginSlip(trackId, clip.id, String(pointerId), e.pageX, e.pageY);
+          const onMove = (me: PointerEvent) => {
+            if (me.pointerId === pointerId) moveSlip(me.pageX, me.pageY);
+          };
+          const onUp = (ue: PointerEvent) => {
+            if (ue.pointerId === pointerId) finishSlip(ue.pageX, ue.pageY);
+          };
+          const onCancel = (ce: PointerEvent) => {
+            if (ce.pointerId === pointerId) endSlip();
+          };
+          const onDown = (de: PointerEvent) => {
+            if (de.pointerId === pointerId) return;
+            cancelPointerRef.current = de;
+            cancelSlipForExtraPointer();
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
+          window.addEventListener("pointerdown", onDown, true);
+          window.addEventListener("blur", endSlip);
+          gesture.removeListeners = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+            window.removeEventListener("pointerdown", onDown, true);
+            window.removeEventListener("blur", endSlip);
+          };
+        },
+        // A View has no onPress, so this is the only keyboard activation
+        onKeyDown: (e: any) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          if (!e.repeat) selectClip(trackId, clip.id);
+        },
+      };
+    }
+
+    const ownGesture = () => {
+      const gesture = slipRef.current;
+      return gesture?.trackId === trackId && gesture.clipId === clip.id ? gesture : null;
+    };
+    const findOwnTouch = (touches: NativeTouchEvent[]) => {
+      const ownerId = ownGesture()?.ownerId;
+      return touches.find((t) => String(t.identifier) === ownerId);
+    };
+    /** Another finger anywhere (landing, lifting or still down) cancels; true when it did. */
+    const cancelForOtherFinger = (evt: GestureResponderEvent) => {
+      const gesture = ownGesture();
+      if (!gesture || ownedTouchStep(gesture.ownerId, evt.nativeEvent).kind !== "cancel") return false;
+      cancelSlipForExtraPointer();
+      return true;
+    };
+    // Only the owning finger's lift ends the gesture, at that finger's position
+    const onOwnEnd = (evt: GestureResponderEvent) => {
+      if (cancelForOtherFinger(evt)) return;
+      const touch = findOwnTouch(evt.nativeEvent.changedTouches);
+      if (touch) finishSlip(touch.pageX, touch.pageY);
+    };
+    const cancelOwn = () => {
+      if (ownGesture()) endSlip();
+    };
+
+    return {
+      ...a11y,
+      accessibilityActions: [{ name: "activate" }],
+      onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+        if (e.nativeEvent.actionName === "activate") selectClip(trackId, clip.id);
+      },
+      onStartShouldSetResponder: () => true,
+      onResponderGrant: (evt: GestureResponderEvent) => {
+        const { identifier, pageX, pageY, touches } = evt.nativeEvent;
+        const current = slipRef.current;
+        // A second finger cancels a gesture whose finger is still down; it never takes over
+        if (current && touches.some((t) => String(t.identifier) === current.ownerId && t.identifier !== identifier)) {
+          cancelSlipForExtraPointer();
+          return;
+        }
+        endSlip();
+        beginSlip(trackId, clip.id, String(identifier), pageX, pageY);
+      },
+      // A second finger cancels as soon as it lands, even if no finger moves before release.
+      onResponderStart: cancelForOtherFinger,
+      onResponderMove: (evt: GestureResponderEvent) => {
+        if (ownGesture() && hasExtraTouch(evt)) {
+          cancelSlipForExtraPointer();
+          return;
+        }
+        const touch = findOwnTouch(evt.nativeEvent.touches);
+        if (touch) moveSlip(touch.pageX, touch.pageY);
+      },
+      // Not onResponderEnd: React Native also sends it for a cancelled touch, before terminate.
+      onTouchEnd: onOwnEnd,
+      // Release fires before onTouchEnd when no finger is left; whichever comes first commits.
+      // A release for another finger leaves the owning gesture alone; its own end still commits.
+      onResponderRelease: onOwnEnd,
+      onTouchCancel: (evt: GestureResponderEvent) => {
+        if (findOwnTouch(evt.nativeEvent.changedTouches)) endSlip();
+      },
+      onResponderTerminate: cancelOwn,
+      // ScrollViews may take over until the press becomes a real slip drag
+      onResponderTerminationRequest: () => !slipRef.current?.dragging,
+    };
+  };
+
   // ---- Rendering ----
   // Finite, bounded length: a corrupt totalDuration must not hang the ruler or blow up the layout.
   const safeTotalDuration = safeTimelineDuration(totalDuration);
@@ -731,11 +1437,17 @@ export function MultiTrackTimeline({
   };
 
   const renderClip = (track: TimelineTrack, clip: TimelineClip) => {
-    const isSelected = selectedClipId === clip.id;
+    // In slip mode highlight only the tapped pair, since clip IDs can repeat across tracks
+    const isSelected = slipMode
+      ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
+      : selectedClipId === clip.id;
     const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
-    const isTrimLeft = isDragging && activeDrag?.mode === "trim-left";
-    const isTrimRight = isDragging && activeDrag?.mode === "trim-right";
+    const rippleMode = ripple?.session.trackId === track.id && ripple.session.clipId === clip.id
+      ? ripple.session.mode
+      : null;
+    const isTrimLeft = (isDragging && activeDrag?.mode === "trim-left") || rippleMode === "trim-left";
+    const isTrimRight = (isDragging && activeDrag?.mode === "trim-right") || rippleMode === "trim-right";
 
     const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(clip);
     let visualTiming = { trimStart, trimEnd, timelineOffset, speed };
@@ -751,6 +1463,30 @@ export function MultiTrackTimeline({
     if ((isTrimLeft || isTrimRight) && snapPatch) {
       visualTiming = { ...visualTiming, ...snapPatch };
     }
+    if (ripple) {
+      // All ripple geometry, target and followers alike, comes from the shared preview
+      const patch = ripple.session.trackId === track.id ? ripple.patches?.get(clip.id) : undefined;
+      visualTiming = { trimStart, trimEnd, timelineOffset, speed, ...patch };
+    }
+    // Roll moves the shared cut: the left clip's Out and the right clip's In and start
+    const rollPair = rollPreview?.pair.trackId === track.id ? rollPreview.pair : null;
+    const isRollLeftClip = rollPair?.left.id === clip.id;
+    const isRollRightClip = rollPair?.right.id === clip.id;
+    const rolled = rollPreview?.projection;
+    if (rolled && isRollLeftClip) visualTiming.trimEnd = rolled.leftTrimEnd;
+    if (rolled && isRollRightClip) {
+      visualTiming.trimStart = rolled.rightTrimStart;
+      visualTiming.timelineOffset = rolled.rightTimelineOffset;
+    }
+    // Slip previews only the source range; position and width stay put
+    if (slipPreview?.snapshot.trackId === track.id && slipPreview.snapshot.clipId === clip.id) {
+      const range = slipRange(slipPreview.snapshot, slipPreview.sourceDelta);
+      if (range) visualTiming = { ...visualTiming, ...range };
+    }
+    const slipBlocked = slipMode && getSlipBlockReason(tracks, track.id, clip.id, projectVideoUri) !== null;
+    // Both handles facing the rolled cut light up
+    const isLeftHandleActive = isTrimLeft || isRollRightClip;
+    const isRightHandleActive = isTrimRight || isRollLeftClip;
 
     const { trimStart: visualTrimStart, trimEnd: visualTrimEnd, timelineOffset: visualOffset } =
       sanitizeClipTiming(visualTiming);
@@ -779,6 +1515,8 @@ export function MultiTrackTimeline({
           style={[
             st.trimHandleHitArea,
             { left: 0 },
+            (trimMode === "ripple" || trimMode === "roll") && st.trimHandleNoTouchScroll,
+            slipMode && st.trimHandleDisabled,
           ]}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
@@ -790,11 +1528,15 @@ export function MultiTrackTimeline({
             return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
-          onResponderRelease={onTrimEnd}
-          onResponderTerminate={onTrimEnd}
+          onResponderRelease={(evt) => endTrimResponder("trim-left", track.id, clip.id, true, evt)}
+          onResponderTerminate={() => endTrimResponder("trim-left", track.id, clip.id, false)}
           {...(Platform.OS === "web" ? {
             onPointerDown: (e: any) => {
               e.stopPropagation();
+              // The press that cancelled a ripple / roll / slip as a second pointer starts nothing
+              if (e.nativeEvent === cancelPointerRef.current) return;
+              if (trimMode !== "normal") e.preventDefault(); // a text selection drag would cancel the pointer
+              if (startModeTrim("trim-left", track.id, clip.id, e.pageX, String(e.pointerId), e.button)) return;
               const trackIndex = tracks.findIndex((t) => t.id === track.id);
               dragRef.current = {
                 mode: "trim-left",
@@ -814,15 +1556,16 @@ export function MultiTrackTimeline({
               setSnapPatch(null);
               haptic();
             },
-          } : NATIVE_TRIM_HANDLE_PROPS)}
+          } : nativeTrimHandleProps)}
+          {...(slipMode ? (DISABLED_TRIM_HANDLE_PROPS as object) : {})}
         >
           <View
             style={[
               st.trimHandleVisible,
               st.trimHandleLeftShape,
               {
-                backgroundColor: isTrimLeft ? track.color : `${track.color}90`,
-                borderColor: isTrimLeft ? track.color : `${track.color}50`,
+                backgroundColor: isLeftHandleActive ? track.color : `${track.color}90`,
+                borderColor: isLeftHandleActive ? track.color : `${track.color}50`,
               },
             ]}
           >
@@ -841,23 +1584,28 @@ export function MultiTrackTimeline({
               borderColor: isSelected ? track.color : `${track.color}60`,
             },
             isDragMove && { borderColor: track.color, borderWidth: 2 },
+            slipMode && !slipBlocked && Platform.OS === "web" && (WEB_SLIP_BODY_STYLE as any),
+            slipBlocked && st.slipBlockedClip,
           ]}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderGrant={(evt) => startMoveDrag(track.id, clip, evt)}
-          onResponderMove={onMoveMove}
-          onResponderRelease={() => {
-            const drag = dragRef.current;
-            if (!drag.isLongPress && drag.mode !== "move") {
-              if (drag.longPressTimer) {
-                clearTimeout(drag.longPressTimer);
-                drag.longPressTimer = null;
+          {...(slipMode ? slipBodyProps(track.id, clip) : {
+            onStartShouldSetResponder: () => true,
+            onMoveShouldSetResponder: () => true,
+            onResponderGrant: (evt: GestureResponderEvent) => startMoveDrag(track.id, clip, evt),
+            onResponderMove: onMoveMove,
+            onResponderRelease: () => {
+              if (rollRef.current || rippleRef.current) return;
+              const drag = dragRef.current;
+              if (!drag.isLongPress && drag.mode !== "move") {
+                if (drag.longPressTimer) {
+                  clearTimeout(drag.longPressTimer);
+                  drag.longPressTimer = null;
+                }
+                selectClip(track.id, clip.id);
               }
-              onClipSelect?.(track.id, clip.id);
-            }
-            onMoveEnd();
-          }}
-          onResponderTerminate={onMoveEnd}
+              onMoveEnd();
+            },
+            onResponderTerminate: onMoveEnd,
+          })}
         >
           {/* Transition indicator */}
           {clip.transition && clip.transition.type !== "none" && (
@@ -927,6 +1675,8 @@ export function MultiTrackTimeline({
           style={[
             st.trimHandleHitArea,
             { right: 0 },
+            (trimMode === "ripple" || trimMode === "roll") && st.trimHandleNoTouchScroll,
+            slipMode && st.trimHandleDisabled,
           ]}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
@@ -938,11 +1688,15 @@ export function MultiTrackTimeline({
             return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
-          onResponderRelease={onTrimEnd}
-          onResponderTerminate={onTrimEnd}
+          onResponderRelease={(evt) => endTrimResponder("trim-right", track.id, clip.id, true, evt)}
+          onResponderTerminate={() => endTrimResponder("trim-right", track.id, clip.id, false)}
           {...(Platform.OS === "web" ? {
             onPointerDown: (e: any) => {
               e.stopPropagation();
+              // The press that cancelled a ripple / roll / slip as a second pointer starts nothing
+              if (e.nativeEvent === cancelPointerRef.current) return;
+              if (trimMode !== "normal") e.preventDefault(); // a text selection drag would cancel the pointer
+              if (startModeTrim("trim-right", track.id, clip.id, e.pageX, String(e.pointerId), e.button)) return;
               const trackIndex = tracks.findIndex((t) => t.id === track.id);
               dragRef.current = {
                 mode: "trim-right",
@@ -962,15 +1716,16 @@ export function MultiTrackTimeline({
               setSnapPatch(null);
               haptic();
             },
-          } : NATIVE_TRIM_HANDLE_PROPS)}
+          } : nativeTrimHandleProps)}
+          {...(slipMode ? (DISABLED_TRIM_HANDLE_PROPS as object) : {})}
         >
           <View
             style={[
               st.trimHandleVisible,
               st.trimHandleRightShape,
               {
-                backgroundColor: isTrimRight ? track.color : `${track.color}90`,
-                borderColor: isTrimRight ? track.color : `${track.color}50`,
+                backgroundColor: isRightHandleActive ? track.color : `${track.color}90`,
+                borderColor: isRightHandleActive ? track.color : `${track.color}50`,
               },
             ]}
           >
@@ -1030,6 +1785,96 @@ export function MultiTrackTimeline({
     ? `${secondsPerScreen.toFixed(1)}s`
     : `${Math.round(secondsPerScreen)}s`;
 
+  const renderTrimModeSwitch = () => (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="トリムモード"
+      style={[st.trimModeGroup, { borderColor: colors.border, backgroundColor: colors.background }]}
+    >
+      {TRIM_MODE_OPTIONS.map((option) => {
+        const active = trimMode === option.mode;
+        return (
+          <Pressable
+            key={option.mode}
+            onPress={() => changeTrimMode(option.mode)}
+            accessibilityRole="radio"
+            accessibilityLabel={option.a11yLabel}
+            accessibilityHint={
+              active && option.mode !== "normal" ? `${option.hint}。もう一度タップすると通常トリムに戻ります` : option.hint
+            }
+            accessibilityState={{ checked: active, selected: active }}
+            aria-checked={active}
+            hitSlop={{ top: 8, bottom: 8 }}
+            style={({ pressed }) => [
+              st.trimModeOption,
+              active
+                ? { backgroundColor: `${colors.primary}26`, borderColor: colors.primary }
+                : { backgroundColor: "transparent", borderColor: "transparent" },
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Text
+              style={[
+                st.trimModeLabel,
+                active ? { color: colors.primary, fontWeight: "800" } : { color: colors.muted, fontWeight: "500" },
+              ]}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const renderSlipControls = () => {
+    const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+    const track = selected?.track;
+    const clip = selected?.clip;
+    const reason = track && clip ? getSlipBlockReason(tracks, track.id, clip.id, projectVideoUri) : "missing";
+    const snapshot = track && clip ? captureSlip(tracks, track.id, clip.id, projectVideoUri) : null;
+    const previewRange = slipPreview ? slipRange(slipPreview.snapshot, slipPreview.sourceDelta) : null;
+    const range = previewRange ?? snapshot;
+    const status = range
+      ? `素材 ${range.trimStart.toFixed(1)}〜${range.trimEnd.toFixed(1)}秒`
+      : SLIP_BLOCK_MESSAGES[reason ?? "missing"];
+
+    return (
+      <>
+        <Text style={[st.slipStatus, { color: colors.muted }]} accessibilityLiveRegion="polite">
+          {status}
+        </Text>
+        {([
+          { delta: -SLIP_STEP_SECONDS, label: `‹ ${SLIP_STEP_SECONDS}秒前`, a11yLabel: `素材範囲を${SLIP_STEP_SECONDS}秒前へ` },
+          { delta: SLIP_STEP_SECONDS, label: `${SLIP_STEP_SECONDS}秒後 ›`, a11yLabel: `素材範囲を${SLIP_STEP_SECONDS}秒後へ` },
+        ]).map((step) => {
+          const enabled = !!snapshot && !!slipRange(snapshot, step.delta);
+          return (
+            <Pressable
+              key={step.a11yLabel}
+              onPress={() => {
+                if (snapshot) commitSlip({ snapshot, sourceDelta: step.delta });
+              }}
+              disabled={!enabled}
+              accessibilityRole="button"
+              accessibilityLabel={step.a11yLabel}
+              accessibilityState={{ disabled: !enabled }}
+              hitSlop={{ top: 8, bottom: 8 }}
+              style={({ pressed }) => [
+                st.slipStepButton,
+                { borderColor: colors.border, backgroundColor: colors.background },
+                !enabled && st.trimHandleDisabled,
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              <Text style={[st.snapLabel, { color: colors.foreground }]}>{step.label}</Text>
+            </Pressable>
+          );
+        })}
+      </>
+    );
+  };
+
   // Separate video and audio tracks
   const videoTracks = tracks.filter((t) => t.type === "video");
   const audioTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
@@ -1040,6 +1885,8 @@ export function MultiTrackTimeline({
       <View style={[st.header, { borderBottomColor: colors.border }]}>
         <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
         <View style={st.headerActions}>
+          {/* Landscape has the width but not the height for a separate row */}
+          {isLandscape && renderTrimModeSwitch()}
           <Pressable
             onPress={toggleSnap}
             accessibilityRole="switch"
@@ -1084,12 +1931,32 @@ export function MultiTrackTimeline({
         </View>
       </View>
 
+      {(!isLandscape || slipMode) && (
+        <View style={[st.modeRow, { borderBottomColor: colors.border }]}>
+          {!isLandscape && renderTrimModeSwitch()}
+          {slipMode && renderSlipControls()}
+        </View>
+      )}
+
+      {/* Why a ripple / roll did not write. Overlaid so the tracks don't shift. */}
+      {trimNotice && (
+        <View style={st.noticeAnchor} pointerEvents="none">
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[st.notice, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.error }]}
+          >
+            {trimNotice}
+          </Text>
+        </View>
+      )}
+
       {/* Timeline content */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         style={st.scrollH}
-        scrollEnabled={!activeDrag && !pinchRef.current.active}
+        scrollEnabled={!activeDrag && !ripple && !rollPreview && !pinchRef.current.active && slipTouch === "idle"}
       >
         <View style={{ width: timelineWidth + 120 }}>
           {/* Time ruler with pinch zoom */}
@@ -1212,7 +2079,7 @@ export function MultiTrackTimeline({
             style={[st.tracksScroll, { maxHeight: TRACKS_MAX_HEIGHT - markerLaneHeight }]}
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
-            scrollEnabled={!activeDrag}
+            scrollEnabled={!activeDrag && !ripple && !rollPreview && slipTouch !== "dragging"}
           >
             {/* Video section label */}
             {videoTracks.length > 0 && (
@@ -1376,9 +2243,16 @@ export function MultiTrackTimeline({
       {selectedClipId && (() => {
         let selectedTrack: TimelineTrack | undefined;
         let selectedClip: TimelineClip | undefined;
-        for (const t of tracks) {
-          const c = t.clips.find((cl) => cl.id === selectedClipId);
-          if (c) { selectedTrack = t; selectedClip = c; break; }
+        if (slipMode) {
+          // Clip IDs can repeat across tracks: act on the same tapped pair the slip controls use
+          const resolved = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+          selectedTrack = resolved?.track;
+          selectedClip = resolved?.clip;
+        } else {
+          for (const t of tracks) {
+            const c = t.clips.find((cl) => cl.id === selectedClipId);
+            if (c) { selectedTrack = t; selectedClip = c; break; }
+          }
         }
         if (!selectedTrack || !selectedClip) return null;
 
@@ -1531,8 +2405,11 @@ const st = StyleSheet.create({
   },
   header: {
     flexDirection: "row",
+    // Narrow panes wrap the controls below the title instead of clipping them
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 0.5,
@@ -1543,7 +2420,11 @@ const st = StyleSheet.create({
   },
   headerActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    flexShrink: 1,
     alignItems: "center",
+    justifyContent: "flex-end",
+    marginLeft: "auto",
     gap: 6,
   },
   snapSwitch: {
@@ -1563,6 +2444,70 @@ const st = StyleSheet.create({
     borderWidth: 1,
   },
   snapLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  // Trim mode segmented control: 28pt visual height, hitSlop brings it to 44pt
+  trimModeGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    padding: 2,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  trimModeOption: {
+    height: 28,
+    minWidth: 44,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  trimModeLabel: {
+    fontSize: 11,
+  },
+  modeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderBottomWidth: 0.5,
+  },
+  slipStatus: {
+    flex: 1,
+    minWidth: 120,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  slipStepButton: {
+    height: 28,
+    minWidth: 44,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  slipBlockedClip: {
+    opacity: 0.5,
+  },
+  noticeAnchor: {
+    height: 0,
+    zIndex: 200,
+  },
+  notice: {
+    position: "absolute",
+    top: 4,
+    right: 12,
+    maxWidth: "94%",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
     fontSize: 11,
     fontWeight: "600",
   },
@@ -1744,6 +2689,12 @@ const st = StyleSheet.create({
     justifyContent: "center",
     // Ensure touch target is large enough on web
     ...(Platform.OS === "web" ? { cursor: "col-resize" as any } : {}),
+  },
+  // Ripple / roll: stop a web touch drag turning into a scroll (which fires pointercancel)
+  trimHandleNoTouchScroll: (Platform.OS === "web" ? { touchAction: "none" } : {}) as any,
+  // Slip mode: handles stay visible but dimmed and take no input
+  trimHandleDisabled: {
+    opacity: 0.35,
   },
   // Visible trim handle bar
   trimHandleVisible: {
