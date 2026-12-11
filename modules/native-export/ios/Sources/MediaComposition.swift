@@ -51,10 +51,10 @@ struct MediaComposition: @unchecked Sendable {
     // One immutable cube per table for the whole export.
     let cubes = plan.luts.mapValues(LutCodec.cubeData)
     func instruction(_ start: CMTime, _ end: CMTime, _ source: PlanInstruction.Source?,
-                     segment: Segment? = nil) -> PlanInstruction {
+                     segment: Segment? = nil, requiresFrame: Bool = false) -> PlanInstruction {
       PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: segment?.geom,
                       cube: segment?.look.flatMap { cubes[$0.lutId] }, opacity: segment?.opacity,
-                      background: background, texts: texts)
+                      background: background, texts: texts, requiresFrame: requiresFrame)
     }
 
     var cursor = CMTime.zero
@@ -68,34 +68,66 @@ struct MediaComposition: @unchecked Sendable {
     for (index, item) in segments.enumerated() {
       try Task.checkCancellation()
       guard let input = tracks[item.uri], let source = input.video else { throw missingInput(item.uri) }
-      guard let inserted = try await insert(item, from: source, into: videoTrack) else { continue }
-      let played = outputRange(inserted)
-      if played.start > cursor { instructions.append(instruction(cursor, played.start, nil)) }
-      let transform: CGAffineTransform
-      do {
-        transform = try await source.load(.preferredTransform)
-      } catch {
-        throw missingInput(item.uri)
+      // A frozen segment plays up to the freeze point, if that is after its start, then holds one frame.
+      let freeze = FreezeMath.timing(item, output.durationSec)
+      var playing: Segment? = item
+      var holdStartUs: Int64 = 0
+      if let freeze, let at = item.freezeAt {
+        playing = TimeMap.clip(item, to: max(at, item.start))
+        holdStartUs = freeze.holdStartUs
+        // A part with less than 1 µs of source has nothing to play, so the hold covers it.
+        if let part = playing,
+           TimeMap.microseconds(part.sourceOut) <= TimeMap.microseconds(part.sourceIn) {
+          playing = nil
+          holdStartUs = TimeMap.microseconds(item.start)
+        }
       }
-      instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform),
-                                      segment: item))
-      cursor = played.end
 
-      let nextStart = index + 1 < segments.count ? segments[index + 1].start : nil
-      if let hold = TimeMap.eofHoldRange(item, inserted: inserted, nextStart: nextStart, duration: output.durationSec) {
-        let end = CMTime(value: hold.upperBound, timescale: 1_000_000)
+      if let part = playing, let inserted = try await insert(part, from: source, into: videoTrack) {
+        let played = outputRange(inserted)
+        if played.start > cursor { instructions.append(instruction(cursor, played.start, nil)) }
+        let transform = try await orientation(of: source, uri: part.uri)
+        instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform),
+                                        segment: part))
+        cursor = played.end
+
+        let nextStart = index + 1 < segments.count ? segments[index + 1].start : nil
+        if let hold = TimeMap.eofHoldRange(part, inserted: inserted, nextStart: nextStart,
+                                           duration: output.durationSec) {
+          let end = CMTime(value: hold.upperBound, timescale: 1_000_000)
+          do {
+            let frame = try await lastFrameRange(of: source, uri: part.uri, cache: &lastFrameRanges)
+            try Task.checkCancellation()
+            try videoTrack.insertTimeRange(frame, of: source, at: cursor)
+            videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: frame.duration), toDuration: end - cursor)
+          } catch let error as CancellationError {
+            throw error
+          } catch {
+            throw missingInput(part.uri)
+          }
+          // The hold reuses the segment's orientation, geometry and look.
+          instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform), segment: part))
+          cursor = end
+        }
+      }
+
+      // Without a held frame (the source had not started at that instant) the hold stays background.
+      if let freeze, let frame = try await heldRange(of: source, uri: item.uri, at: freeze.sourceUs) {
+        let start = max(cursor, CMTime(value: holdStartUs, timescale: 1_000_000))
+        let end = CMTime(value: freeze.holdEndUs, timescale: 1_000_000)
+        guard end > start else { continue }
+        if start > cursor { instructions.append(instruction(cursor, start, nil)) }
+        let transform = try await orientation(of: source, uri: item.uri)
+        try Task.checkCancellation()
         do {
-          let frame = try await lastFrameRange(of: source, uri: item.uri, cache: &lastFrameRanges)
-          try Task.checkCancellation()
-          try videoTrack.insertTimeRange(frame, of: source, at: cursor)
-          videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: frame.duration), toDuration: end - cursor)
-        } catch let error as CancellationError {
-          throw error
+          // The same track stretch as the EOF hold, so no still image or temporary file is involved.
+          try videoTrack.insertTimeRange(frame, of: source, at: start)
+          videoTrack.scaleTimeRange(CMTimeRange(start: start, duration: frame.duration), toDuration: end - start)
         } catch {
           throw missingInput(item.uri)
         }
-        // The hold reuses the segment's orientation, geometry and look.
-        instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform), segment: item))
+        instructions.append(instruction(start, end, .track(videoTrack.trackID, transform), segment: item,
+                                        requiresFrame: true))
         cursor = end
       }
     }
@@ -180,9 +212,7 @@ struct MediaComposition: @unchecked Sendable {
   private static func insert(_ segment: Segment, from source: AVAssetTrack,
                              into target: AVMutableCompositionTrack) async throws -> TimeMap.InsertRange? {
     do {
-      let available = try await source.load(.timeRange)
-      let startUs = CMTimeConvertScale(available.start, timescale: 1_000_000, method: .roundTowardPositiveInfinity).value
-      let endUs = CMTimeConvertScale(available.end, timescale: 1_000_000, method: .roundTowardZero).value
+      let (startUs, endUs) = microsecondBounds(try await source.load(.timeRange))
       guard let range = try TimeMap.insertRange(segment, availableStartUs: startUs, availableEndUs: endUs) else {
         return nil
       }
@@ -194,6 +224,36 @@ struct MediaComposition: @unchecked Sendable {
       return range
     } catch {
       throw missingInput(segment.uri)
+    }
+  }
+
+  // The whole microseconds that lie inside the track's time range.
+  private static func microsecondBounds(_ range: CMTimeRange) -> (Int64, Int64) {
+    (CMTimeConvertScale(range.start, timescale: 1_000_000, method: .roundTowardPositiveInfinity).value,
+     CMTimeConvertScale(range.end, timescale: 1_000_000, method: .roundTowardZero).value)
+  }
+
+  // The source range a freeze at `sourceUs` stretches, or nil when the track had not started by then.
+  // A frame that should exist but cannot be located fails the export.
+  private static func heldRange(of source: AVAssetTrack, uri: String, at sourceUs: Int64) async throws -> CMTimeRange? {
+    let available: CMTimeRange
+    do {
+      available = try await source.load(.timeRange)
+    } catch {
+      throw missingInput(uri)
+    }
+    let (startUs, endUs) = microsecondBounds(available)
+    if sourceUs < startUs { return nil }
+    guard let range = FreezeMath.sourceRange(sourceUs, startUs, endUs) else { throw missingInput(uri) }
+    return CMTimeRange(start: CMTime(value: range.startUs, timescale: 1_000_000),
+                       end: CMTime(value: range.endUs, timescale: 1_000_000))
+  }
+
+  private static func orientation(of source: AVAssetTrack, uri: String) async throws -> CGAffineTransform {
+    do {
+      return try await source.load(.preferredTransform)
+    } catch {
+      throw missingInput(uri)
     }
   }
 

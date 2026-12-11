@@ -289,7 +289,13 @@ function runChecks(id, file, checks) {
 function readLog(id, name) {
   const file = path.join(dir, `log_${name}.json`);
   if (!fs.existsSync(file)) { fail(id, `missing ${path.basename(file)}`); return null; }
-  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { fail(id, `${path.basename(file)} is not valid JSON`); return null; }
+  let log;
+  try { log = JSON.parse(fs.readFileSync(file, "utf8")); } catch { fail(id, `${path.basename(file)} is not valid JSON`); return null; }
+  if (log === null || typeof log !== "object" || Array.isArray(log)) {
+    fail(id, `${path.basename(file)} must contain a JSON object`);
+    return null;
+  }
+  return log;
 }
 
 function formatDuration(file) {
@@ -418,13 +424,21 @@ function runAudio() {
 function runLogs() {
   const id = "KD-LOG";
   gate(id);
-  const want = JSON.stringify([...V.capabilities].sort());
+  const want = JSON.stringify(["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"]);
+  if (!Array.isArray(V.capabilities) || !V.capabilities.every((feature) => typeof feature === "string") ||
+      JSON.stringify([...V.capabilities].sort()) !== want) {
+    fail(id, `vectors capabilities must be an array of ${want}`);
+    return;
+  }
   const names = [...V.cases.map((c) => c.name), ...(skipFrames ? [] : V.frameCases.map((c) => c.name))];
   for (const name of names) {
     const log = readLog(id, name);
     if (!log) continue;
-    const got = Array.isArray(log.capabilities) ? JSON.stringify([...log.capabilities].sort()) : String(log.capabilities);
-    if (got !== want) fail(id, `log_${name}.json: capabilities ${got}, expected ${want}`);
+    const { capabilities } = log;
+    if (!Array.isArray(capabilities) || !capabilities.every((feature) => typeof feature === "string") ||
+        JSON.stringify([...capabilities].sort()) !== want) {
+      fail(id, `log_${name}.json: capabilities ${JSON.stringify(capabilities)}, expected an array of ${want}`);
+    }
     if (!skipFrames && log.renderFrameVersion !== V.renderFrameVersion) {
       fail(id, `log_${name}.json: renderFrameVersion ${JSON.stringify(log.renderFrameVersion)}, expected ${V.renderFrameVersion}`);
     }

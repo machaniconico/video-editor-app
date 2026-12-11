@@ -9,7 +9,8 @@
     "geom.crop",
     "geom.flip",
     "key.opacity",
-    "look.lut33"
+    "look.lut33",
+    "time.freeze"
   ],
   "plans": {
     "valid": [

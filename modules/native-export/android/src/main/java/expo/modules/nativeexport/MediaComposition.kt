@@ -46,8 +46,16 @@ internal class MediaComposition(
     val videoDuration: Double?, val audioDuration: Double?, val videoStartUs: Long,
     val videoEndUs: Long
   )
+  // What one video segment plays. `range` is null when it plays nothing, which includes a freeze that
+  // covers all of it.
+  private class VideoPart(val segment: Segment, val range: TimeMap.VideoRange?, val freeze: FreezeMath.Timing?)
+  // The frozen frame as two PNGs: `frame` has the video's own values, for HoldFrameEffect, and `still`
+  // is encoded for an image item.
+  private class HeldFrame(val frame: File, val still: File, val times: FreezeFrameDecoder.Times)
+
   private val tracks = mutableMapOf<String, Tracks>()
   private val images = mutableListOf<File>()
+  private val openingFrameTime = OpeningFrameTime()
   // Only a carrier for gapEffects(), which paints the plan background. Null means a plain black gap.
   private val background by lazy {
     if (plan.output.background == Color.BLACK) null else saveImage(gapPlaceholder())
@@ -124,33 +132,25 @@ internal class MediaComposition(
   fun build(): Composition {
     val sequences = mutableListOf<EditedMediaItemSequence>()
     val plannedVideo = plan.video.mapNotNull { TimeMap.clipAudio(it, plan.output.duration) }
-    val videoRanges = plannedVideo.map { segment ->
-      val input = probe(segment.uri)
-      TimeMap.videoRange(segment, input.videoStartUs, input.videoEndUs)
-    }
-    if (videoRanges.all { it == null }) {
+    val parts = plannedVideo.map(::videoPart)
+    if (parts.all { it.range == null && it.freeze == null }) {
       throw ExportFailure("E_INPUT_UNREADABLE", "No readable video range inside the output timeline")
     }
     val video = EditedMediaItemSequence.Builder()
       .experimentalSetForceVideoTrack(true)
       .experimentalSetForceAudioTrack(true)
     var videoEnd = 0L
-    plannedVideo.forEachIndexed { index, segment ->
-      val range = videoRanges[index] ?: return@forEachIndexed
+    parts.forEachIndexed { index, part ->
       checkCancelled()
-      appendBackground(video, range.startUs - videoEnd)
-      video.addItem(videoItem(segment, range))
-      videoEnd = range.endUs
-      val hold = TimeMap.eofHoldRange(segment, range, plannedVideo.getOrNull(index + 1)?.start, plan.output.duration)
-      if (hold != null) {
-        val end = hold.last + 1
-        val image = lastFrameBitmap(segment.uri, range)?.let(::saveImage)
-        // The hold is a separate image item, so it gets the segment's look and its geometry pass with its
-        // own layout. The look sees the frame after the color correction in lastFrame.
-        if (image != null) {
-          video.addItem(imageItem(image, end - videoEnd, plan.output.fps, pictureEffects(segment)))
-        } else appendBackground(video, end - videoEnd)
-        videoEnd = end
+      val segment = part.segment
+      val range = part.range
+      val nextStart = plannedVideo.getOrNull(index + 1)?.start
+      if (part.freeze != null) {
+        videoEnd = appendFrozen(video, segment, range, part.freeze, nextStart, videoEnd)
+      } else if (range != null) {
+        appendBackground(video, range.startUs - videoEnd)
+        video.addItem(videoItem(segment, range))
+        videoEnd = appendEofHold(video, segment, range, nextStart)
       }
     }
     appendBackground(video, TimeMap.us(plan.output.duration) - videoEnd)
@@ -173,6 +173,123 @@ internal class MediaComposition(
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
       .build()
+  }
+
+  private fun videoPart(segment: Segment): VideoPart {
+    val freeze = FreezeMath.timing(segment, plan.output.duration)
+    val input = probe(segment.uri)
+    return VideoPart(segment, FreezeMath.playedRange(segment, freeze, input.videoStartUs, input.videoEndUs), freeze)
+  }
+
+  // Holds the last frame of a source that ends before its segment does, as an image item after the
+  // segment's video item. Returns where the sequence then ends.
+  private fun appendEofHold(
+    sequence: EditedMediaItemSequence.Builder, segment: Segment, range: TimeMap.VideoRange, nextStart: Double?,
+    fallback: File? = null
+  ): Long {
+    val hold = TimeMap.eofHoldRange(segment, range, nextStart, plan.output.duration) ?: return range.endUs
+    val end = hold.last + 1
+    val image = lastFrameBitmap(segment.uri, range)?.let(::saveImage) ?: fallback
+    // The hold is a separate image item, so it gets the segment's look and its geometry pass with its
+    // own layout. The look sees the frame after the color correction in lastFrame.
+    if (image != null) {
+      sequence.addItem(imageItem(image, end - range.endUs, plan.output.fps, pictureEffects(segment)))
+    } else appendBackground(sequence, end - range.endUs)
+    return end
+  }
+
+  // Appends a frozen segment and returns where the sequence then ends.
+  //
+  // A segment that plays into its freeze keeps the video item it would have without one, and
+  // HoldFrameEffect replaces the frames from the hold on, adding some where none arrive. Clipping the
+  // item at the freeze instead loses frames: Media3 ends a clip at the first sample, in decode order,
+  // that reaches the clip's end, and frames presented earlier can follow that one.
+  private fun appendFrozen(
+    sequence: EditedMediaItemSequence.Builder, segment: Segment, range: TimeMap.VideoRange?,
+    freeze: FreezeMath.Timing, nextStart: Double?, videoEnd: Long
+  ): Long {
+    val clip = range?.let { it.sourceInUs until it.sourceOutUs } ?: LongRange.EMPTY
+    // Without a held frame the source had not started at the frozen instant, so any frame the segment
+    // could play is a later one. All of it stays background, which whatever comes next fills in.
+    val held = heldFrame(segment.uri, freeze, clip) ?: return videoEnd
+    val firstUs = held.times.firstClipUs
+    if (range == null || firstUs == null) {
+      val from = minOf(range?.startUs ?: freeze.holdStartUs, freeze.holdStartUs)
+      return appendStill(sequence, segment, held, from, freeze.holdEndUs, videoEnd)
+    }
+    if (freeze.holdStartUs >= range.endUs) {
+      // The video is over when the freeze begins, so what it holds is what is already on screen.
+      appendBackground(sequence, range.startUs - videoEnd)
+      sequence.addItem(videoItem(segment, range))
+      val end = appendEofHold(sequence, segment, range, nextStart, held.still)
+      return appendStill(sequence, segment, held, freeze.holdStartUs, freeze.holdEndUs, end)
+    }
+    val clock = FreezeMath.ItemClock(maxOf(videoEnd, range.startUs), range.sourceInUs, firstUs, segment.speed)
+    val nextPtsUs = held.times.nextUs?.let(clock::ptsUs)
+    val heldPtsUs = clock.ptsUs(held.times.heldUs)
+    val switchUs = FreezeMath.switchUs(freeze.holdStartUs, heldPtsUs, nextPtsUs)
+    // The item plays even if its first frame is already at or past the switch, as can happen at a low or
+    // variable frame rate: that frame can still land before the hold in the output, and a still in the
+    // item's place would add frames there. HoldFrameEffect shows the held picture instead, except in
+    // place of a file's first frame that precedes the held one in the source.
+    // Frames it adds stay inside this item: an image item covers any rest of the hold.
+    val slots = FreezeMath.HoldSlots(freeze.holdStartUs, minOf(range.endUs, freeze.holdEndUs), plan.output.fps)
+    // With nothing before it in the sequence, the item's first frame is the one the muxer moves to 0.
+    val startsFile = videoEnd == 0L && range.startUs == 0L
+    val opening = openingFrameTime.takeIf { startsFile }
+    val hold = HoldFrameEffect(held.frame, switchUs, slots, opening, firstUs < held.times.heldUs, heldPtsUs)
+    appendBackground(sequence, range.startUs - videoEnd)
+    sequence.addItem(videoItem(segment, range, hold))
+    if (range.endUs >= freeze.holdEndUs) return range.endUs
+    // The source ran out inside the hold. Timed like an EOF hold, so a rounding sliver adds no frame.
+    sequence.addItem(imageItem(
+      held.still, freeze.holdEndUs - range.endUs, plan.output.fps, pictureEffects(segment)
+    ))
+    return freeze.holdEndUs
+  }
+
+  // The held frame as an image item over [fromUs, endUs), or what is left of that after `videoEnd`.
+  private fun appendStill(
+    sequence: EditedMediaItemSequence.Builder, segment: Segment, held: HeldFrame,
+    fromUs: Long, endUs: Long, videoEnd: Long
+  ): Long {
+    val startUs = maxOf(videoEnd, fromUs)
+    val durationUs = endUs - startUs
+    if (durationUs <= 0) return videoEnd
+    appendBackground(sequence, startUs - videoEnd)
+    // A hold shorter than one output frame still needs a frame of its own.
+    val fps = maxOf(plan.output.fps, ((durationUs + 999_999) / durationUs).toInt())
+    sequence.addItem(imageItem(held.still, durationUs, fps, pictureEffects(segment)))
+    return endUs
+  }
+
+  // Null when the source had not started at the frozen instant. Any other failure fails the export: a
+  // requested freeze never degrades to background. The PNGs are released with the other export images.
+  private fun heldFrame(uri: String, freeze: FreezeMath.Timing, clip: LongRange): HeldFrame? {
+    val input = probe(uri)
+    if (freeze.sourceUs < input.videoStartUs) return null
+    val source = FreezeMath.sourceRange(freeze.sourceUs, input.videoStartUs, input.videoEndUs)
+      ?: throw FreezeFrameDecoder.unreadable(uri)
+    val decoded = FreezeFrameDecoder.decode(context, uri, source.startUs, clip, checkCancelled)
+    val held = try {
+      // Written before encodeSdrHold, which changes the pixels in place.
+      val frame = writeImage(decoded.bitmap)
+      checkCancelled()
+      val still = encodeSdrHold(decoded.bitmap)?.let(::saveImage)
+      if (frame != null && still != null) HeldFrame(frame, still, decoded.times) else null
+    } catch (failure: ExportFailure) {
+      throw failure
+    } catch (failure: Exception) {
+      checkCancelled()
+      throw FreezeFrameDecoder.unreadable(uri, failure)
+    } catch (failure: OutOfMemoryError) {
+      checkCancelled()
+      throw FreezeFrameDecoder.unreadable(uri, failure)
+    } finally {
+      if (!decoded.bitmap.isRecycled) decoded.bitmap.recycle()
+    }
+    checkCancelled()
+    return held ?: throw FreezeFrameDecoder.unreadable(uri)
   }
 
   private fun appendSegments(
@@ -214,14 +331,20 @@ internal class MediaComposition(
 
   private fun saveImage(bitmap: Bitmap): File? {
     return try {
+      writeImage(bitmap)
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun writeImage(bitmap: Bitmap): File? {
+    return try {
       val file = ExportTempImages.create(context.cacheDir)
       images.add(file)
       if (file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }) file else null
     } catch (failure: Exception) {
       Log.w("NativeExport", "Could not write export frame", failure)
       null
-    } finally {
-      bitmap.recycle()
     }
   }
 
@@ -303,7 +426,7 @@ internal class MediaComposition(
     return MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
   }
 
-  private fun videoItem(segment: Segment, range: TimeMap.VideoRange): EditedMediaItem {
+  private fun videoItem(segment: Segment, range: TimeMap.VideoRange, hold: Effect? = null): EditedMediaItem {
     val effects = mutableListOf<Effect>()
     if (segment.speed != 1.0) effects.add(SpeedChangeEffect(segment.speed.toFloat()))
     val sourceFps = probe(segment.uri).frameRate
@@ -311,6 +434,8 @@ internal class MediaComposition(
     if (sourceFps == null || sourceFps * segment.speed > plan.output.fps) {
       effects.add(FrameDropEffect.createDefaultFrameDropEffect(plan.output.fps.toFloat()))
     }
+    // After the timing effects, so it switches on output timestamps, and before the look.
+    if (hold != null) effects.add(hold)
     // Before geometry, which paints the padding that the look must not touch.
     effects.addAll(pictureEffects(segment))
     return EditedMediaItem.Builder(clippedItem(segment.uri, range.sourceInUs, range.sourceOutUs))
@@ -344,8 +469,7 @@ internal class MediaComposition(
     ) { timestamp ->
       // Media3 adds the sequence offset before item effects. SpeedChangeEffect then preserves the
       // first frame's timestamp and scales its delta, so this is the same clock the titles see.
-      if (keys == null) 1f
-      else KeyMath.opacity(keys, fixedTime ?: timestamp / 1_000_000.0).coerceIn(0.0, 1.0).toFloat()
+      KeyMath.frameOpacity(keys, timestamp, openingFrameTime, fixedTime)
     }) else emptyList()
     return look(segment.look) + geometry
   }
@@ -356,7 +480,7 @@ internal class MediaComposition(
 
   private fun titleEffects(layers: List<TextLayer>): List<Effect> =
     layers.filter { TextBox.hasText(it.text) }.chunked(8).map { group ->
-      OverlayEffect(group.map { TextBitmapOverlay(it, plan.output) })
+      OverlayEffect(group.map { TextBitmapOverlay(it, plan.output, openingFrameTime) })
     }
 
   sealed interface FrameSource {
@@ -377,8 +501,21 @@ internal class MediaComposition(
     if (segment != null) {
       val input = probe(segment.uri)
       requireTrack(segment.uri, input.video)
-      val range = TimeMap.videoRange(segment, input.videoStartUs, input.videoEndUs)
-      if (range != null && timestamp >= range.startUs) {
+      // As in build(): a source that had not started at the frozen instant leaves the whole segment
+      // background, and from the hold on the segment shows the held frame. A hold that covers the
+      // segment reads no range, so one past the end of the source holds its last frame.
+      val part = videoPart(segment)
+      val range = part.range
+      val freeze = part.freeze
+      if (freeze != null && freeze.sourceUs >= input.videoStartUs && timestamp >= freeze.holdStartUs) {
+        val held = FreezeMath.sourceRange(freeze.sourceUs, input.videoStartUs, input.videoEndUs)
+          ?: throw FreezeFrameDecoder.unreadable(segment.uri)
+        val clip = range?.let { it.sourceInUs until it.sourceOutUs } ?: LongRange.EMPTY
+        val decoded = FreezeFrameDecoder.decode(context, segment.uri, held.startUs, clip, checkCancelled)
+        val frame = encodeSdrHold(decoded.bitmap) ?: throw FreezeFrameDecoder.unreadable(segment.uri)
+        return FrameSource.Image(frame, pictureEffects(segment, time) + outputEffects)
+      }
+      if (range != null && timestamp >= range.startUs && (freeze == null || freeze.sourceUs >= input.videoStartUs)) {
         val effects = pictureEffects(segment, time) + outputEffects
         if (timestamp < range.endUs) {
           val delta = ((timestamp - range.startUs) * segment.speed).toLong()

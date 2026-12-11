@@ -26,6 +26,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let opacity: [OpacityKey]?
   let background: CIImage
   let texts: [TextBitmap]
+  // A freeze hold fails the export when its source frame is missing, instead of showing the background.
+  let requiresFrame: Bool
   let enablePostProcessing = false
   let containsTweening = true
   let passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -36,7 +38,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   }
 
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil,
-       opacity: [OpacityKey]? = nil, background: CIImage, texts: [TextBitmap]) {
+       opacity: [OpacityKey]? = nil, background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false) {
+    self.requiresFrame = requiresFrame
     self.timeRange = range
     self.source = source
     self.geom = geom
@@ -89,6 +92,10 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
     case nil:
       input = nil
       transform = .identity
+    }
+    if instruction.requiresFrame, input == nil {
+      request.finish(with: ExportFailure("E_INPUT_UNREADABLE", "Cannot decode the frozen source frame"))
+      return
     }
     guard let frame = Self.image(for: instruction, input: input, transform: transform,
                                  bounds: bounds, time: request.compositionTime) else {

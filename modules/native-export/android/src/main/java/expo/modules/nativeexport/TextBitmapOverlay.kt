@@ -15,7 +15,9 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 @UnstableApi
-internal class TextBitmapOverlay(private val layer: TextLayer, output: Output) : BitmapOverlay() {
+internal class TextBitmapOverlay(
+  private val layer: TextLayer, output: Output, private val openingFrameTime: OpeningFrameTime
+) : BitmapOverlay() {
   private val transparent = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
   private val bitmap: Bitmap
   private val settings: OverlaySettings
@@ -109,7 +111,7 @@ internal class TextBitmapOverlay(private val layer: TextLayer, output: Output) :
   }
 
   override fun getBitmap(presentationTimeUs: Long): Bitmap =
-    if (layer.window.contains(presentationTimeUs)) bitmap else transparent
+    if (layer.window.contains(openingFrameTime.originalUs(presentationTimeUs))) bitmap else transparent
 
   override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = settings
 }

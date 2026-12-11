@@ -1,0 +1,276 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/render-plan-v2-freeze-spec.md section 6.3 as amended by render-plan-v2-freeze-acceptance-amendment.md B.1 (hand transcribed; never produced by running an implementation)",
+  "expansion": "Plan texts are templates. {{<blob>.id}} and {{<blob>.data}} are replaced by the values of blobs.<blob> in look-v2.json. Only FV-01 uses them.",
+  "capabilities": ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"],
+  "parse": [
+    {
+      "id": "FV-01",
+      "note": "all four features: crop C, flipH, look WARM40, freeze at 0.5. This is LV-01 plus the feature name and the freeze member. Must equal the JS plan of XV-03 as text.",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\",\"look.lut33\",\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35},\"flipH\":true},\"look\":{\"lutId\":\"{{WARM40.id}}\"},\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[],\"luts\":{\"{{WARM40.id}}\":{\"size\":33,\"format\":\"u8rgb\",\"data\":\"{{WARM40.data}}\"}}}",
+      "expect": "ok",
+      "freezeAts": [0.5],
+      "looks": ["{{WARM40.id}}"]
+    },
+    {
+      "id": "FV-02",
+      "note": "time.freeze only, at 0.5",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [0.5]
+    },
+    {
+      "id": "FV-03",
+      "note": "at 0",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [0]
+    },
+    {
+      "id": "FV-04",
+      "note": "at written as 5e-1",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":5e-1}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [0.5]
+    },
+    {
+      "id": "FV-05",
+      "note": "three segments: [0,.25) at .125; [.25,.5) not frozen; [.5,1) sourceIn .5 at .25 (before its own start, T = .25)",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":0.25,\"sourceIn\":0,\"sourceOut\":0.25,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.125}},{\"clipId\":\"c2\",\"uri\":\"file:///c1.mp4\",\"start\":0.25,\"end\":0.5,\"sourceIn\":0.25,\"sourceOut\":0.5,\"speed\":1,\"fit\":\"contain\"},{\"clipId\":\"c3\",\"uri\":\"file:///c1.mp4\",\"start\":0.5,\"end\":1,\"sourceIn\":0.5,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.25}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [0.125, null, 0.25]
+    },
+    {
+      "id": "FV-06",
+      "note": "geometry-only v2 plan, the text of PV-01",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35},\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [null]
+    },
+    {
+      "id": "FV-10",
+      "note": "unknown feature kind.still",
+      "plan": "{\"version\":2,\"requires\":[\"kind.still\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"kind\":\"still\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-11",
+      "note": "time.freeze plus unknown time.reverse",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\",\"time.reverse\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-12",
+      "note": "unknown look.lut plus time.freeze",
+      "plan": "{\"version\":2,\"requires\":[\"look.lut\",\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-13",
+      "note": "unknown adjustment plus time.freeze",
+      "plan": "{\"version\":2,\"requires\":[\"adjustment\",\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-14",
+      "note": "time.freeze plus unknown transform",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\",\"transform\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-15",
+      "note": "unknown look.sharpness plus time.freeze",
+      "plan": "{\"version\":2,\"requires\":[\"look.sharpness\",\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-16",
+      "note": "unknown zzz beats a malformed freeze.at",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\",\"zzz\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":\"x\"}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "FV-20",
+      "note": "time.freeze declared but no segment has freeze",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-21",
+      "note": "freeze used but undeclared (requires names only geom.crop)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}},\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-22",
+      "note": "requires not ascending: time.freeze before geom.crop; both are used",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\",\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}},\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-23",
+      "note": "B.1: v1 ignores a video segment's freeze",
+      "plan": "{\"version\":1,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [null]
+    },
+    {
+      "id": "FV-24",
+      "note": "v1 carrying requires [time.freeze]",
+      "plan": "{\"version\":1,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-25",
+      "note": "B.1: v1 ignores an audio segment's freeze:null",
+      "plan": "{\"version\":1,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"audio\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"gain\":1,\"preservePitch\":true,\"freeze\":null}]}],\"texts\":[]}",
+      "expect": "ok",
+      "freezeAts": [null]
+    },
+    {
+      "id": "FV-26",
+      "note": "v2 audio segment with freeze (the video segment's own freeze is valid)",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[{\"id\":\"audio\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"gain\":1,\"preservePitch\":true,\"freeze\":{\"at\":0.5}}]}],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-30",
+      "note": "freeze is an empty object",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-31",
+      "note": "freeze is null (key presence counts)",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":null}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-32",
+      "note": "freeze is an array",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":[]}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-33",
+      "note": "freeze is the number 0.5",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":0.5}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-34",
+      "note": "at is the string \"0.5\"",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":\"0.5\"}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-35",
+      "note": "at is boolean true",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-36",
+      "note": "at is null",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":null}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-37",
+      "note": "at is 1e999 (not finite)",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":1e999}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-38",
+      "note": "freeze with the extra key duration",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5,\"duration\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-39",
+      "note": "freeze with the extra key sourceTime",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5,\"sourceTime\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-40",
+      "note": "at -0.01",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":-0.01}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-41",
+      "note": "at equals end",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":1}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-42",
+      "note": "at past end",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":1.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-43",
+      "note": "segment [.5,1), sourceIn .125, at 0: T = -0.375 is below 0",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0.5,\"end\":1,\"sourceIn\":0.125,\"sourceOut\":0.625,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-44",
+      "note": "speed 1e6, at .5: T = 500000 is above 86400",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1e6,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-50",
+      "note": "valid freeze plus the reserved segment key kind",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5},\"kind\":\"still\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-51",
+      "note": "valid freeze plus the reserved segment key transitionIn",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5},\"transitionIn\":{\"type\":\"fade\",\"durationSec\":0.25}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-52",
+      "note": "valid freeze plus the reserved root key adjustments",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"adjustments\":[],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-53",
+      "note": "valid freeze but fps 25",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":25,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"freeze\":{\"at\":0.5}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "FV-54",
+      "note": "kind still in place of a freeze key",
+      "plan": "{\"version\":2,\"requires\":[\"time.freeze\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"kind\":\"still\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    }
+  ],
+  "timing": [
+    { "id": "FT-01", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "at": 1.5, "duration": 3, "expect": { "holdStartUs": 1500000, "holdEndUs": 3000000, "sourceUs": 1500000 } },
+    { "id": "FT-02", "start": 2, "end": 3.5, "sourceIn": 1, "sourceOut": 4, "speed": 2, "at": 2.5, "duration": 10, "expect": { "holdStartUs": 2500000, "holdEndUs": 3500000, "sourceUs": 2000000 } },
+    { "id": "FT-03", "start": 4, "end": 6, "sourceIn": 2, "sourceOut": 4, "speed": 1, "at": 3, "duration": 10, "expect": { "holdStartUs": 4000000, "holdEndUs": 6000000, "sourceUs": 1000000 } },
+    { "id": "FT-04", "start": 1, "end": 2, "sourceIn": 0.5, "sourceOut": 1.5, "speed": 1, "at": 1, "duration": 10, "expect": { "holdStartUs": 1000000, "holdEndUs": 2000000, "sourceUs": 500000 } },
+    { "id": "FT-05", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "at": 1.5, "duration": 2, "expect": { "holdStartUs": 1500000, "holdEndUs": 2000000, "sourceUs": 1500000 } },
+    { "id": "FT-06", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "at": 2.5, "duration": 2, "expect": null },
+    { "id": "FT-07", "start": 0, "end": 1, "sourceIn": 0, "sourceOut": 1, "speed": 1, "at": 0.99999975, "duration": 1, "expect": null },
+    { "id": "FT-08", "start": 0, "end": 4, "sourceIn": 0, "sourceOut": 2, "speed": 0.5, "at": 3, "duration": 4, "expect": { "holdStartUs": 3000000, "holdEndUs": 4000000, "sourceUs": 1500000 } }
+  ],
+  "sourceRange": [
+    { "id": "FS-01", "sourceUs": "1500000", "availableStartUs": "0", "availableEndUs": "3000000", "expect": { "startUs": "1500000", "endUs": "1500001" } },
+    { "id": "FS-02", "sourceUs": "2000000", "availableStartUs": "0", "availableEndUs": "1000000", "expect": { "startUs": "999999", "endUs": "1000000" } },
+    { "id": "FS-03", "sourceUs": "1000000", "availableStartUs": "0", "availableEndUs": "1000000", "expect": { "startUs": "999999", "endUs": "1000000" } },
+    { "id": "FS-04", "sourceUs": "100000", "availableStartUs": "200000", "availableEndUs": "3000000", "expect": null },
+    { "id": "FS-05", "sourceUs": "200000", "availableStartUs": "200000", "availableEndUs": "3000000", "expect": { "startUs": "200000", "endUs": "200001" } },
+    { "id": "FS-06", "sourceUs": "5000000", "availableStartUs": "0", "availableEndUs": "9223372036854775807", "expect": { "startUs": "5000000", "endUs": "5000001" } },
+    { "id": "FS-07", "sourceUs": "5", "availableStartUs": "5", "availableEndUs": "5", "expect": null }
+  ]
+}

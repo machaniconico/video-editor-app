@@ -4,7 +4,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "look.lut33";
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "look.lut33" | "time.freeze";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -66,6 +66,11 @@ export interface VideoSegment {
     flipH?: true;
     flipV?: true;
   };
+  /**
+   * From `at` (plan timeline seconds) to `end` the picture holds what it shows at `at`. Audio is unaffected.
+   * `at` is below `end`, and can be below `start` when an earlier clip covers the freeze point.
+   */
+  freeze?: { at: Sec };
   kind?: "video" | "still" | "reversed";
   keyframes?: OpacityKey[];
   blend?: BlendMode;

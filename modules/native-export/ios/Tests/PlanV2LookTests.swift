@@ -297,13 +297,17 @@ final class PlanV2LookTests: XCTestCase {
   }
 
   func test_capabilities_exact() throws {
-    XCTAssertEqual(PlanParser.capabilities.sorted(), ["geom.crop", "geom.flip", "key.opacity", "look.lut33"])
-    XCTAssertEqual(PlanParser.capabilities.count, 4, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.sorted(),
+                   ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"])
+    XCTAssertEqual(PlanParser.capabilities.count, 5, "no duplicates and nothing extra")
     // The geometry lock stays exactly as it was.
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)
     let root = try loadVectors()
     XCTAssertEqual((root["capabilities"] as? [String]) ?? [], PlanParser.capabilities.sorted(), "vector file and parser agree")
+    for name in ["look.lut", "look.sharpness", "look.vignette", "adjustment"] {
+      XCTAssertFalse(PlanParser.capabilities.contains(name), "forbidden capability \(name)")
+    }
     XCTAssertEqual((root["supportedFeatures"] as? [String]) ?? [], PlanParser.supportedFeatures.sorted())
   }
 

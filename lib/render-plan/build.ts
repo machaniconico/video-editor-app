@@ -58,7 +58,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "look.lut33"];
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -84,6 +84,17 @@ function clipGeom(clip: TimelineClip, skip: ReadonlySet<Feature>): SegmentGeom |
     if (clip.isFlippedV === true) geom.flipV = true;
   }
   return Object.keys(geom).length > 0 ? geom : undefined;
+}
+
+// Plan time at which the clip's picture freezes, or undefined for no freeze: a negative or unusable saved
+// value, or a point at or past the clip's end. It is measured from the clip's own offset, so an overlap
+// can leave it before the segment's start.
+function freezeTime(clip: TimelineClip, end: number): number | undefined {
+  const saved: unknown = clip.freezeFrameAt;
+  if (typeof saved !== "number" || !Number.isFinite(saved) || saved < 0) return undefined;
+  // `|| 0` turns -0 into +0.
+  const at = Math.max(0, finite(clip.timelineOffset, 0)) + (saved || 0);
+  return at < end ? at : undefined;
 }
 
 function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number, duration: number): AudioSegment | null {
@@ -290,12 +301,22 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     for (const segment of videoSegments) segment.look = { lutId: look.lutId };
   }
 
+  // Added after `look` to keep the segment's key order. Legacy projects have no clips to read.
+  if (!skip.has("time.freeze")) {
+    for (const segment of videoSegments) {
+      const clip = videoClips.get(segment);
+      const at = clip && freezeTime(clip, segment.end);
+      if (at !== undefined) segment.freeze = { at };
+    }
+  }
+
   // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
   const requires: Feature[] = [];
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
   if (videoSegments.some((segment) => segment.keyframes)) requires.push("key.opacity");
   if (look) requires.push("look.lut33");
+  if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
     project.aspectRatio,

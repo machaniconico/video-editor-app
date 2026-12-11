@@ -62,7 +62,7 @@ export function compileBaselinePlan(doc: ProjectDocV2, options: BaselinePlanOpti
     const previewWidth = typeof override === "number" && Number.isFinite(override) && override > 0
       ? override
       : doc.textRefWidth;
-    const omit = options.geometry === "omit" ? "v2" : ["key.opacity", "look.lut33"];
+    const omit = options.geometry === "omit" ? "v2" : ["key.opacity", "look.lut33", "time.freeze"];
 
     return buildRenderPlan(project, { quality, fps, codec, previewWidth }, { omit });
   } catch (error) {

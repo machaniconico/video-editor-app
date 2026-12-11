@@ -37,6 +37,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "geom.flip": "反転",
   "key.opacity": "透明度キーフレーム",
   "look.lut33": "フィルター・カラー調整",
+  "time.freeze": "フリーズフレーム",
 };
 
 function featureList(missing: readonly string[]): string {

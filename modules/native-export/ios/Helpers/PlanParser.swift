@@ -37,6 +37,8 @@ struct Segment: Equatable {
   var geom: Geom? = nil
   var look: Look? = nil
   var opacity: [OpacityKey]? = nil
+  // Plan time from which the picture holds. See FreezeMath.
+  var freezeAt: Double? = nil
 }
 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
@@ -102,7 +104,7 @@ enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "look.lut33"]
+  static let capabilities = supportedFeatures + ["key.opacity", "look.lut33", "time.freeze"]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
@@ -140,7 +142,8 @@ enum PlanParser {
     )
     let layers = try objects(root["videoLayers"])
     guard layers.count == 1 else { throw invalid }
-    let video = try segments(layers[0], audio: false, v2: v2, bytes: bytes, looks: v2 ? lookValues(bytes) : [])
+    let video = try segments(layers[0], audio: false, v2: v2, bytes: bytes,
+                             members: v2 ? videoSegmentMembers(bytes) : [])
     guard video.contains(where: {
       TimeMap.microseconds(min($0.end, duration)) > TimeMap.microseconds($0.start)
     }) else { throw invalid }
@@ -152,6 +155,7 @@ enum PlanParser {
     }
     if video.contains(where: { $0.opacity != nil }) { used.insert("key.opacity") }
     if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
+    if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
     guard Set(requires) == used else { throw invalid }
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     let texts = try objects(root["texts"]).map(text)
@@ -501,9 +505,9 @@ enum PlanParser {
     return !inString
   }
 
-  // `looks` holds the raw `look` value of each video segment, as ranges of `bytes`.
+  // `members` holds the raw values of each video segment, as ranges of `bytes`.
   private static func segments(
-    _ layer: JSONObject, audio: Bool, v2: Bool, bytes: [UInt8] = [], looks: [Range<Int>?] = []
+    _ layer: JSONObject, audio: Bool, v2: Bool, bytes: [UInt8] = [], members: [[String: Range<Int>]] = []
   ) throws -> [Segment] {
     var previousEnd = 0.0
     return try objects(layer["segments"]).enumerated().map { index, segment in
@@ -516,13 +520,19 @@ enum PlanParser {
       // v1 ignores `look`. In v2 it is for video segments only, and key presence counts.
       var look: Look?
       if v2, segment.keys.contains("look") {
-        guard !audio, looks.indices.contains(index), let value = looks[index] else { throw invalid }
+        guard !audio, members.indices.contains(index), let value = members[index]["look"] else { throw invalid }
         look = try parseLook(bytes, value)
       }
       var opacity: [OpacityKey]?
       if v2, let keys = segment["keyframes"] {
         guard !audio else { throw invalid }
         opacity = try parseOpacity(keys)
+      }
+      // `freeze` follows the same rules as `look`.
+      var freezeAt: Double?
+      if v2, segment.keys.contains("freeze") {
+        guard !audio, members.indices.contains(index), let value = members[index]["freeze"] else { throw invalid }
+        freezeAt = try parseFreeze(bytes, value)
       }
       if v2, reservedSegmentKeys.contains(where: { segment.keys.contains($0) }) { throw invalid }
       let start = try time(segment["start"])
@@ -535,9 +545,14 @@ enum PlanParser {
       guard start >= previousEnd, end > start, sourceIn >= 0, sourceOut > sourceIn,
             Float(speed).isFinite, Float(speed) > 0, (0...2).contains(gain),
             !uri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw invalid }
+      if let at = freezeAt {
+        // The bound on the source time also keeps its conversion to microseconds inside Int64.
+        let sourceTime = sourceIn + (at - start) * speed
+        guard at >= 0, at < end, (0...86_400).contains(sourceTime) else { throw invalid }
+      }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
-                     speed: speed, gain: gain, geom: geom, look: look, opacity: opacity)
+                     speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt)
     }
   }
 
@@ -557,16 +572,22 @@ enum PlanParser {
     }
   }
 
-  // The effective (last) `look` value of each video segment, nil where there is none. `videoLayers`
-  // and `segments` are not LUT keys, so the first occurrence of each is followed, which is the one
-  // Foundation read. That keeps these ranges in step with the parsed segments.
-  private static func lookValues(_ bytes: [UInt8]) -> [Range<Int>?] {
+  // The effective (last) member values of each video segment. `videoLayers` and `segments` are not
+  // LUT keys, so the first occurrence of each is followed, which is the one Foundation read. That
+  // keeps these ranges in step with the parsed segments.
+  private static func videoSegmentMembers(_ bytes: [UInt8]) -> [[String: Range<Int>]] {
     guard let rootStart = bytes.firstIndex(of: 123), // {
           let layers = memberValues(bytes, from: rootStart, keepFirst: true)["videoLayers"],
           let layer = objectStarts(bytes, from: layers.lowerBound).first,
           let segments = memberValues(bytes, from: layer, keepFirst: true)["segments"]
     else { return [] }
-    return objectStarts(bytes, from: segments.lowerBound).map { memberValues(bytes, from: $0)["look"] }
+    return objectStarts(bytes, from: segments.lowerBound).map { memberValues(bytes, from: $0) }
+  }
+
+  private static func parseFreeze(_ bytes: [UInt8], _ value: Range<Int>) throws -> Double {
+    let members = try lastMembers(bytes, value)
+    guard Set(members.keys) == ["at"] else { throw invalid }
+    return try number(parseValue(bytes, members["at"]))
   }
 
   private static func parseLook(_ bytes: [UInt8], _ value: Range<Int>) throws -> Look {

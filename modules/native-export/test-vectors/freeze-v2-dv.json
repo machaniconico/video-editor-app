@@ -1,0 +1,505 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/render-plan-v2-freeze-spec.md section 6.4 as amended by render-plan-v2-freeze-acceptance-amendment.md B.1 and B.2 (hand transcribed; never produced by running an implementation)",
+  "expansion": "Before export the dev screen replaces (a) file://{DIR}/ with the run directory and (b) {{DIR.id}} {{DIR.data}} with the values in look-v2.json blobs (text-level replacement on the serialised plan, so object keys are replaced too). The blob DIR is the LUT 'DIR'; the single-brace {DIR} is the directory placeholder. A case with cancelAfterMs is cancelled that many milliseconds after the export call (0 = immediately), then a further export must succeed and set log.nextExportOk.",
+  "launch": "manus20260214001357://dv-export?run=<name>&set=freeze  (outputs land in Documents/dv-freeze: out_<name>.mp4, log_<name>.json)",
+  "logContract": "log_<name>.json: {capabilities, result?, error?:{code,message}, filesAfter:[names of out_<name>.mp4 and partials], nextExportOk, tempAfter:[entry names]}. tempAfter is NEW: after the job settles, the names of every entry in the directory where the native writes temporaries (Android: context.cacheDir; iOS: NSTemporaryDirectory()).",
+  "frame": { "width": 1280, "height": 720 },
+  "bar": { "row": 360, "redMin": 128, "step": 12, "offset": 19.5, "note": "barX = centroid of the columns with R >= 128 on row 360. Source frame n reads X(n) = 12n + 19.5." },
+  "thresholds": { "high": 190, "low": 70 },
+  "tolerance": { "heldPx": 4, "stabilityPx": 1, "abs": 28, "hold": 12, "holdEnd": 4 },
+  "patch": "4x4 mean centred on (x, y): offsets -2..+1 on both axes. Class (R,G,B,Y,K,M): channel high >= 190, low <= 70.",
+  "timing": "t is seconds from the first video frame. The frame at t is the last frame whose timestamp is <= t + 0.001.",
+  "preflightCapabilities": ["geom.crop", "geom.flip", "look.lut33"],
+  "tempListing": {
+    "key": "tempAfter",
+    "forbidden": [
+      "^native-export-frame-.*\\.png$",
+      "^NativeExport-[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$",
+      "\\.partial\\.mp4$"
+    ]
+  },
+  "fixtures": {
+    "clock.mp4": "1280x720, 30 fps, 3 s, BT.709; black field, red 160x90 block top-left, white 40x720 bar spanning columns 12n..12n+39 on frame n; silence until 1.5 s then a 440 Hz stereo tone",
+    "clock_rot.mp4": "the same picture stored 720x1280 with 90 degree rotation metadata",
+    "clock_short.mp4": "first 1.0 s of clock.mp4 re-encoded, no audio",
+    "clock_sparse.mp4": "every sixth frame of clock.mp4 with VFR timestamps (5 fps), no audio",
+    "clock_opengop.mp4": "clock.mp4 picture re-encoded as open-GOP H.264, with the AAC of clock.mp4",
+    "clock_audio_only.m4a": "auxiliary input of RF-14d: the AAC of clock.mp4 with no video track"
+  },
+  "f1": {
+    "note": "Gate F-1. probeFrames are source frame numbers n, checked where the fixture has that frame: bar at X(n) +/- barTol and class R at redAt. sourceStep is the number of source frames between consecutive file frames; with everyFrame, every file frame j is checked for X(j * sourceStep).",
+    "barTol": 1,
+    "ptsTol": 0.001,
+    "redAt": [80, 45],
+    "probeFrames": [0, 15, 45, 89],
+    "fixtures": [
+      { "file": "clock.mp4", "frames": 90, "sourceStep": 1, "everyFrame": false, "storedWidth": 1280, "storedHeight": 720, "audio": true },
+      { "file": "clock_rot.mp4", "frames": 90, "sourceStep": 1, "everyFrame": false, "storedWidth": 720, "storedHeight": 1280, "audio": true },
+      { "file": "clock_short.mp4", "frames": 30, "sourceStep": 1, "everyFrame": false, "storedWidth": 1280, "storedHeight": 720, "audio": false },
+      { "file": "clock_sparse.mp4", "frames": 15, "sourceStep": 6, "everyFrame": true, "storedWidth": 1280, "storedHeight": 720, "audio": false },
+      { "file": "clock_opengop.mp4", "frames": 90, "sourceStep": 1, "everyFrame": false, "storedWidth": 1280, "storedHeight": 720, "audio": true }
+    ],
+    "openGop": { "file": "clock_opengop.mp4", "frame": 59, "pts": 1.966666, "barX": 727.5 },
+    "audioOnly": "clock_audio_only.m4a"
+  },
+  "referenceAudio": {
+    "note": "RF-0 is the audio reference of RF-13, so it must itself be silent before 1.5 s and audible after.",
+    "case": "freeze_ref",
+    "codec": "aac", "sampleRate": 48000, "channels": 2,
+    "silenceWindow": [0.2, 1.3], "silenceMaxDb": -50,
+    "toneWindow": [1.7, 2.8]
+  },
+  "audio": {
+    "note": "RF-13",
+    "cases": ["freeze_mid", "freeze_zero", "freeze_rot", "freeze_stack", "freeze_opengop"],
+    "reference": "freeze_ref",
+    "codec": "aac", "sampleRate": 48000, "channels": 2,
+    "durationSec": 3, "durationTol": 0.1,
+    "toneWindow": [1.7, 2.8], "meanVolumeTolDb": 1,
+    "silenceWindow": [0.2, 1.3], "silenceMaxDb": -50
+  },
+  "notDeviceGated": [
+    "Extraction failure of a frame that should exist -> E_INPUT_UNREADABLE (SPEC 6.4): no fixture forces it. It is a source-review item and the report must say so.",
+    "SK-4 and SK-5 are manual."
+  ],
+  "checkTypes": {
+    "playedN": "{probes:[{t,n}], tol}: the source frame number read from barX at t is n +/- tol",
+    "held": "{times, barX:[candidates], tol?, from?, until?}: one candidate (the nearest to the first probe) matches every probe within tol (default tolerance.heldPx); probes differ by <= stabilityPx; with `from`, every output frame with from <= t (< until) also satisfies both",
+    "monotonicHold": "{maxN, firstConstant:[indices]}: over all frames n never decreases nor exceeds maxN, ends at maxN, and the first output frame index from which n stays constant is one of firstConstant",
+    "never": "{barX, tol}: no output frame has its bar within tol of barX",
+    "noBlank": "{}: every output frame has a bar",
+    "blankBefore": "{t}: no output frame before t has a bar",
+    "lastFrame": "{barX:[candidates]}: the last output frame's bar is within heldPx of one candidate",
+    "firstFrameVsRef": "{ref, tol}: the first frame's bar is within tol px of the reference output's first frame",
+    "frameCountEquals": "{ref}: same number of video frames as the reference output",
+    "class": "{times, x, y, is}: threshold class at (x, y)",
+    "notClass": "{times, x, y, is}: the class at (x, y) is not `is`",
+    "color": "{times, x, y, rgb, tol}: absolute colour",
+    "colorPair": "{x, y, a, b, tol}: the colour at time a equals that at time b within tol",
+    "nDelta": "{a, b, delta, tol}: n(b) - n(a) = delta +/- tol",
+    "vsRef": "{ref, times, barTol, points, tol}: bar and colours match the reference output"
+  },
+  "cases": [
+    {
+      "id": "RF-0", "name": "freeze_ref",
+      "note": "v1, no freeze: n(t) = round(30t) +/- 1. Reference for RF-3, RF-4 and the audio checks.",
+      "checks": [
+        { "type": "playedN", "probes": [{ "t": 0.5, "n": 15 }, { "t": 1.0, "n": 30 }, { "t": 2.0, "n": 60 }, { "t": 2.9, "n": 87 }], "tol": 1 }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-1", "name": "freeze_mid",
+      "note": "at 1.5166: frame 45 held to the end; monotonic; red block intact; duration 3",
+      "duration": { "sec": 3, "tol": 0.0833 },
+      "checks": [
+        { "type": "held", "times": [1.6, 2.0, 2.9], "barX": [559.5], "from": 1.5833 },
+        { "type": "playedN", "probes": [{ "t": 1.0, "n": 30 }], "tol": 1 },
+        { "type": "monotonicHold", "maxN": 45, "firstConstant": [45, 46, 47] },
+        { "type": "class", "times": [1.0, 1.6, 2.0, 2.9], "x": 80, "y": 45, "is": "R" },
+        { "type": "colorPair", "x": 80, "y": 45, "a": 1.0, "b": 2.0, "tol": 12 },
+        { "type": "colorPair", "x": 80, "y": 45, "a": 2.0, "b": 2.9, "tol": 4 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-2", "name": "freeze_boundary",
+      "note": "at 1.5, on a frame boundary: held frame is 44 or 45, constant",
+      "checks": [
+        { "type": "held", "times": [1.6, 2.0, 2.9], "barX": [547.5, 559.5], "from": 1.5667 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-3", "name": "freeze_zero",
+      "note": "at 0: frame 0 on the first output frame and to the end",
+      "checks": [
+        { "type": "held", "times": [0, 1.0, 2.9], "barX": [19.5], "from": 0 },
+        { "type": "firstFrameVsRef", "ref": "freeze_ref", "tol": 1 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 0 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-4", "name": "freeze_last",
+      "note": "at 2.9833: last output frame is source frame 88 or 89; frame count equals RF-0; no blank frame",
+      "checks": [
+        { "type": "lastFrame", "barX": [1075.5, 1087.5] },
+        { "type": "frameCountEquals", "ref": "freeze_ref" },
+        { "type": "noBlank" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 2.9833 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-5", "name": "freeze_speed",
+      "note": "speed 2, segment [0,1.5), at 0.7583: frame 45 held",
+      "checks": [
+        { "type": "held", "times": [0.9, 1.4], "barX": [559.5], "from": 0.825 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 1.5, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 1.5, "sourceIn": 0, "sourceOut": 3, "speed": 2, "fit": "contain", "freeze": { "at": 0.7583 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 1.5, "sourceIn": 0, "sourceOut": 3, "speed": 2, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-6", "name": "freeze_short",
+      "note": "1 s source in a 3 s segment, at 0.5166: frame 15 held; the EOF frame 29 (X 367.5) never appears",
+      "checks": [
+        { "type": "held", "times": [0.7, 1.5, 2.9], "barX": [199.5], "from": 0.5833 },
+        { "type": "never", "barX": 367.5, "tol": 4 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_short", "uri": "file://{DIR}/clock_short.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 0.5166 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-7", "name": "freeze_after_eof_ref",
+      "note": "the RF-7 plan without freeze (legacy EOF hold)",
+      "checks": [
+        { "type": "held", "times": [1.5, 2.5, 2.9], "barX": [367.5] }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_short", "uri": "file://{DIR}/clock_short.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-7", "name": "freeze_after_eof",
+      "note": "at 2.0, past the 1 s source: frame 29, within 1 px and 4 levels of the unfrozen export",
+      "checks": [
+        { "type": "held", "times": [1.5, 2.5, 2.9], "barX": [367.5], "from": 2.0667 },
+        { "type": "vsRef", "ref": "freeze_after_eof_ref", "times": [1.5, 2.5, 2.9], "barTol": 1, "points": [[80, 45], [368, 360], [640, 500]], "tol": 4 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_short", "uri": "file://{DIR}/clock_short.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 2.0 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-8", "name": "freeze_sparse",
+      "note": "5 fps VFR source, at 1.15: the frame at PTS 1.0 (X 379.5), not the nearer later one (451.5)",
+      "checks": [
+        { "type": "held", "times": [1.3, 2.9], "barX": [379.5], "from": 1.2167 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_sparse", "uri": "file://{DIR}/clock_sparse.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.15 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-9", "name": "freeze_rot",
+      "note": "rotated source, at 1.5166: frame 45, red block top-left only",
+      "checks": [
+        { "type": "held", "times": [2.0], "barX": [559.5], "from": 1.5833 },
+        { "type": "class", "times": [2.0], "x": 80, "y": 45, "is": "R" },
+        { "type": "notClass", "times": [2.0], "x": 1200, "y": 45, "is": "R" },
+        { "type": "notClass", "times": [2.0], "x": 80, "y": 675, "is": "R" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_rot", "uri": "file://{DIR}/clock_rot.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock_rot.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-10", "name": "freeze_stack",
+      "note": "crop C + flipH + DIR on the held frame; padding stays black; background colour matches the played frames",
+      "checks": [
+        { "type": "held", "times": [2.0, 2.9], "barX": [933], "tol": 7, "from": 1.5833 },
+        { "type": "color", "times": [2.0, 2.9], "x": 933, "y": 360, "rgb": [255, 223, 159], "tol": 28 },
+        { "type": "color", "times": [2.0, 2.9], "x": 400, "y": 500, "rgb": [0, 96, 32], "tol": 28 },
+        { "type": "color", "times": [2.0, 2.9], "x": 80, "y": 360, "rgb": [0, 0, 0], "tol": 28 },
+        { "type": "colorPair", "x": 400, "y": 500, "a": 1.0, "b": 2.0, "tol": 12 },
+        { "type": "colorPair", "x": 400, "y": 500, "a": 2.0, "b": 2.9, "tol": 4 },
+        { "type": "colorPair", "x": 933, "y": 360, "a": 2.0, "b": 2.9, "tol": 4 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["geom.crop", "geom.flip", "look.lut33", "time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain",
+            "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true },
+            "look": { "lutId": "{{DIR.id}}" },
+            "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [],
+        "luts": { "{{DIR.id}}": { "size": 33, "format": "u8rgb", "data": "{{DIR.data}}" } }
+      }
+    },
+    {
+      "id": "RF-11", "name": "freeze_mixed_text",
+      "note": "frozen segment [0,1.5) at 0.5166, then a played segment [1.5,3); text T as RG-7, window 0.2-2.8",
+      "checks": [
+        { "type": "held", "times": [1.0], "barX": [199.5], "from": 0.5833, "until": 1.49 },
+        { "type": "playedN", "probes": [{ "t": 2.0, "n": 60 }], "tol": 1 },
+        { "type": "nDelta", "a": 2.0, "b": 2.5, "delta": 15, "tol": 2 },
+        { "type": "class", "times": [1.0, 2.0, 2.5], "x": 106, "y": 166, "is": "M" }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock-1", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 1.5, "sourceIn": 0, "sourceOut": 1.5, "speed": 1, "fit": "contain", "freeze": { "at": 0.5166 } },
+          { "clipId": "clock-2", "uri": "file://{DIR}/clock.mp4", "start": 1.5, "end": 3, "sourceIn": 1.5, "sourceOut": 3, "speed": 1, "fit": "contain" }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": [{
+          "id": "T", "text": "T", "start": 0.2, "end": 2.8, "x": 100, "y": 160, "rotationDeg": 0, "fontSizePx": 40,
+          "fontFamily": null, "bold": false, "italic": false, "align": "left", "letterSpacingPx": 0, "lineHeight": 1,
+          "color": [1, 1, 1, 1],
+          "background": { "color": [1, 0, 1, 1], "padH": 30, "padV": 30, "radiusPx": 0 }
+        }]
+      }
+    },
+    {
+      "id": "RF-12", "name": "freeze_covered",
+      "note": "segment [1,3) with at 0.5166, before its own start: background before 1.0, then frame 15 throughout",
+      "checks": [
+        { "type": "blankBefore", "t": 1.0 },
+        { "type": "class", "times": [0, 0.5, 0.9], "x": 80, "y": 45, "is": "K" },
+        { "type": "class", "times": [0, 0.5, 0.9], "x": 200, "y": 360, "is": "K" },
+        { "type": "held", "times": [1.1, 2.0, 2.9], "barX": [199.5], "from": 1.0667 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 1, "end": 3, "sourceIn": 1, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 0.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 1, "end": 3, "sourceIn": 1, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14a", "name": "freeze_at_end",
+      "note": "at equals end",
+      "expectError": { "code": "E_PLAN_INVALID" },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 3 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14b", "name": "freeze_unknown_feature",
+      "note": "requires also names time.reverse",
+      "expectError": { "code": "E_PLAN_VERSION" },
+      "plan": {
+        "version": 2, "requires": ["time.freeze", "time.reverse"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14c", "name": "freeze_bad_missing_input",
+      "note": "at equals end AND the input does not exist: the plan error wins",
+      "expectError": { "code": "E_PLAN_INVALID" },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "missing", "uri": "file://{DIR}/does_not_exist.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 3 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14d", "name": "freeze_missing_input",
+      "note": "valid freeze on a missing file",
+      "expectError": { "code": "E_INPUT_UNREADABLE" },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "missing", "uri": "file://{DIR}/does_not_exist.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14d", "name": "freeze_audio_only_source",
+      "note": "valid freeze on a file with no video track",
+      "expectError": { "code": "E_INPUT_UNREADABLE" },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "audio_only", "uri": "file://{DIR}/clock_audio_only.m4a", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-14e", "name": "freeze_v1_ignored",
+      "note": "B.1: the RF-0 plan plus freeze on the segment; v1 ignores it",
+      "checks": [
+        { "type": "playedN", "probes": [{ "t": 2.0, "n": 60 }, { "t": 2.9, "n": 87 }], "tol": 1 }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-15", "name": "freeze_cancel_0",
+      "note": "the RF-1 plan, cancelled at once",
+      "cancelAfterMs": 0,
+      "expectError": { "code": "E_CANCELLED", "nextExportOk": true },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-15", "name": "freeze_cancel_200",
+      "note": "the RF-1 plan, cancelled after 200 ms",
+      "cancelAfterMs": 200,
+      "expectError": { "code": "E_CANCELLED", "nextExportOk": true },
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock", "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.5166 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-18", "name": "freeze_opengop",
+      "note": "B.2: open GOP, at 1.970: frame 59 (727.5 +/- 4). 732.167 and frame 60 (739.5) fail.",
+      "checks": [
+        { "type": "held", "times": [2.1, 2.5, 2.9], "barX": [727.5], "from": 2.0367 }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 3, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_opengop", "uri": "file://{DIR}/clock_opengop.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "fit": "contain", "freeze": { "at": 1.97 } }
+        ] }],
+        "audioLayers": [{ "id": "clip", "kind": "clip", "segments": [
+          { "uri": "file://{DIR}/clock_opengop.mp4", "start": 0, "end": 3, "sourceIn": 0, "sourceOut": 3, "speed": 1, "gain": 1, "preservePitch": true }
+        ] }],
+        "texts": []
+      }
+    }
+  ]
+}

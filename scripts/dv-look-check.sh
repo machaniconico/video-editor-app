@@ -9,8 +9,8 @@
 # Exit status: 0 only when nothing failed, 1 when any gate failed, 2 for usage / missing tools.
 #
 # RC-9  audio: aac / 48000 / 2 ch, 2 +/- 0.1 s, mean volume within +/-1 dB of RC-0, for RC-1..4, 7, 8.
-# RC-15 capabilities: every log_<case>.json carries a top-level "capabilities" array equal to the three-element list of
-#       the vectors file. The log key name is this suite's assumption (SPEC: "every log records NativeExport.capabilities").
+# RC-15 capabilities: every log_<case>.json has a top-level "capabilities" array with all of those in the repository's
+#       test-vectors/look-v2.json (even with a custom [vectors.json]) and no LUT, sharpness, vignette or adjustment one.
 # F-0 (fixture recipe gate) reads quad.mp4, quad_rot.mp4 and quad_short.mp4 from $DV_FIXTURE_DIR (default <dir>).
 # If none of them is there F-0 prints SKIP (not a failure) unless DV_REQUIRE_F0=1, which turns SKIP into FAIL.
 #
@@ -24,6 +24,7 @@ fi
 dir=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 vectors=${2:-$here/../modules/native-export/test-vectors/look-v2-dv.json}
+capability_vectors=$here/../modules/native-export/test-vectors/look-v2.json
 
 [ -d "$dir" ] || { echo "not a directory: $dir" >&2; exit 2; }
 [ -f "$vectors" ] || { echo "vector file not found: $vectors" >&2; exit 2; }
@@ -42,13 +43,13 @@ fi
 
 # Run from a neutral directory so no module in the caller's cwd can be picked up.
 cd -- "${TMPDIR:-/tmp}" || exit 2
-exec node - "$dir" "$vectors" <<'NODE'
+exec node - "$dir" "$vectors" "$capability_vectors" <<'NODE'
 "use strict";
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const [dir, vectorsPath] = process.argv.slice(-2);
+const [dir, vectorsPath, capabilityVectorsPath] = process.argv.slice(-3);
 const V = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
 const HI = V.thresholds.high;
 const LO = V.thresholds.low;
@@ -344,13 +345,23 @@ function runAudio() {
 // ---- RC-15 (capabilities in every log) --------------------------------------------------------------------
 function runCapabilities() {
   gate("RC-15");
+  let required;
+  try {
+    required = JSON.parse(fs.readFileSync(capabilityVectorsPath, "utf8")).capabilities;
+    if (!Array.isArray(required)) throw new Error("capabilities is not an array");
+  } catch (e) {
+    fail("RC-15", `look-v2.json: ${e.message}`);
+    return;
+  }
+  const forbidden = ["look.lut", "look.sharpness", "look.vignette", "adjustment"];
   for (const c of V.cases) {
     const logFile = path.join(dir, `log_${c.name}.json`);
     if (!fs.existsSync(logFile)) { fail("RC-15", `missing ${path.basename(logFile)}`); continue; }
     try {
       const log = JSON.parse(fs.readFileSync(logFile, "utf8"));
-      if (JSON.stringify(log.capabilities) !== JSON.stringify(V.capabilities)) {
-        fail("RC-15", `${path.basename(logFile)}: capabilities ${JSON.stringify(log.capabilities)}, expected ${JSON.stringify(V.capabilities)}`);
+      const actual = log.capabilities;
+      if (!Array.isArray(actual) || !required.every((name) => actual.includes(name)) || forbidden.some((name) => actual.includes(name))) {
+        fail("RC-15", `${path.basename(logFile)}: capabilities ${JSON.stringify(actual)}, expected all of ${JSON.stringify(required)} and none of ${JSON.stringify(forbidden)}`);
       }
     } catch (e) {
       fail("RC-15", `${path.basename(logFile)}: ${e.message}`);

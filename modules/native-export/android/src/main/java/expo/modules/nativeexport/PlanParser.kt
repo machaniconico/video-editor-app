@@ -28,7 +28,9 @@ internal data class Segment(
   // Video segments of a v2 plan only.
   val geom: Geom? = null,
   val look: Look? = null,
-  val opacity: List<OpacityKey>? = null
+  val opacity: List<OpacityKey>? = null,
+  // Plan time from which the picture holds. See FreezeMath.
+  val freezeAt: Double? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -54,7 +56,7 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "look.lut33")
+  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "look.lut33", "time.freeze")
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
@@ -107,6 +109,7 @@ internal object PlanParser {
         }
         if (video.any { it.opacity != null }) add("key.opacity")
         if (video.any { it.look != null }) add("look.lut33")
+        if (video.any { it.freezeAt != null }) add("time.freeze")
       }
       if (requires != used) throw invalid()
       val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
@@ -284,6 +287,11 @@ internal object PlanParser {
         if (audio) throw invalid()
         parseOpacity(segment.get("keyframes"))
       } else null
+      // `freeze` follows the same rules as `look`.
+      val freezeAt = if (v2 && segment.has("freeze")) {
+        if (audio) throw invalid()
+        parseFreeze(segment.get("freeze"))
+      } else null
       if (v2 && reservedSegmentKeys.any(segment::has)) throw invalid()
       val start = segment.time("start")
       val end = segment.time("end")
@@ -295,8 +303,13 @@ internal object PlanParser {
       require(start >= previousEnd && end > start && sourceIn >= 0 && sourceOut > sourceIn)
       require(speed > 0 && speed.toFloat().let { it.isFinite() && it > 0 } && gain in 0f..2f)
       require(uri.isNotBlank())
+      if (freezeAt != null) {
+        // The bound on the source time also keeps its conversion to microseconds in range.
+        val sourceTime = sourceIn + (freezeAt - start) * speed
+        require(freezeAt >= 0 && freezeAt < end && sourceTime >= 0 && sourceTime <= 86_400)
+      }
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt)
     }
   }
 
@@ -313,6 +326,13 @@ internal object PlanParser {
       previous = t
       OpacityKey(t, v, ease)
     }
+  }
+
+  private fun parseFreeze(element: JsonElement): Double {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (data.keySet() != setOf("at")) throw invalid()
+    return number(data.get("at"))
   }
 
   private fun parseLook(element: JsonElement): Look {

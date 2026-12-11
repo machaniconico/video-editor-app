@@ -22,6 +22,10 @@ const keyVectors: Pick<KeyVectors, "cases" | "frameCases"> =
 const lookBlobs: Record<string, { id: string; data?: string }> = __DEV__
   ? require("@/modules/native-export/test-vectors/look-v2.json").blobs
   : {};
+type FreezeEntry = { id: string; name: string; plan: unknown; cancelAfterMs?: number };
+const freezeEntries: FreezeEntry[] = __DEV__
+  ? require("@/modules/native-export/test-vectors/freeze-v2-dv.json").cases
+  : [];
 
 // RenderPlan v2 geometry cases (RG-0..RG-10). The plans live in the shared fixture file, so the device
 // run and scripts/dv-geom-check.sh read the same definitions. Output is out_<name>.mp4 / log_<name>.json.
@@ -48,10 +52,24 @@ const lookButtons: { id: Case; label: string }[] = lookCases.map((id) => {
   return { id, label: entry ? `${entry.id} · ${id}` : id };
 });
 
+// RenderPlan v2 freeze cases (RF-0..RF-15, RF-18; the other RF gates are checks over these outputs and
+// logs). Run them with set=freeze so that scripts/dv-freeze-check.sh finds everything in Documents/dv-freeze.
+const freezeCases = [
+  "freeze_ref", "freeze_mid", "freeze_boundary", "freeze_zero", "freeze_last", "freeze_speed", "freeze_short",
+  "freeze_after_eof_ref", "freeze_after_eof", "freeze_sparse", "freeze_rot", "freeze_stack", "freeze_mixed_text",
+  "freeze_covered", "freeze_at_end", "freeze_unknown_feature", "freeze_bad_missing_input", "freeze_missing_input",
+  "freeze_audio_only_source", "freeze_v1_ignored", "freeze_cancel_0", "freeze_cancel_200", "freeze_opengop",
+] as const;
+type FreezeCase = (typeof freezeCases)[number];
+const freezeButtons: { id: Case; label: string }[] = freezeCases.map((id) => {
+  const entry = freezeEntries.find((candidate) => candidate.name === id);
+  return { id, label: entry ? `${entry.id} · ${id}` : id };
+});
+
 type LegacyCase ="A" | "B" | "C" | "L" | "cancel_0" | "cancel_200" | "cancel_1000" | "cancel_3000" | "cancel_90" | "reload"
   | "alpha" | "drift" | "drift10" | "rotation" | "background" | "collision"
   | "trailing_gap" | "source_past_end" | "short_duration_bad_output" | "outside_timeline_bad_output";
-type Case = LegacyCase | GeomCase | LookCase;
+type Case = LegacyCase | GeomCase | LookCase | FreezeCase;
 type RepeatedCancel = { index: number; delayMs?: number; threshold?: number };
 type ProgressEvent = { jobId: string; progress: number; elapsedMs: number };
 type Log = {
@@ -61,6 +79,7 @@ type Log = {
   error?: { code: string; message: string };
   cancelLatencyMs: number | null;
   filesAfter: string[];
+  tempAfter?: string[];
   nextExportOk: boolean | null;
   cancelAtProgress?: number;
   cancelTrigger?: RepeatedCancel;
@@ -91,6 +110,16 @@ function isLookCase(name: Case): name is LookCase {
   return (lookCases as readonly string[]).includes(name);
 }
 
+function isFreezeCase(name: Case): name is FreezeCase {
+  return (freezeCases as readonly string[]).includes(name);
+}
+
+function freezeEntry(name: FreezeCase): FreezeEntry {
+  const entry = freezeEntries.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`freeze-v2-dv.json has no case ${name}`);
+  return entry;
+}
+
 // The fixtures name their media as file://{DIR}/<file>. Resolve those against the run directory.
 function resolvedJson(dir: Directory, fixture: unknown): string {
   const prefix = "file://{DIR}/";
@@ -104,20 +133,10 @@ function geomPlanJson(dir: Directory, name: GeomCase): string {
   return resolvedJson(dir, entry.plan);
 }
 
-// Look plans are templates over the LUT blobs. The placeholders also stand for object keys, so they are
-// replaced in the serialised text. A case with `build` instead runs the real builder on its project.
-function lookPlanJson(dir: Directory, name: LookCase): string {
-  const entry = lookVectors.cases.find((candidate) => candidate.name === name);
-  if (!entry) throw new Error(`look-v2-dv.json has no case ${name}`);
-  if (entry.build) {
-    const project = JSON.parse(resolvedJson(dir, entry.build.project)) as VideoProject;
-    return JSON.stringify(buildRenderPlan(project, entry.build.settings as ExportSettings));
-  }
-  return expandedLutPlan(dir, entry.plan, name);
-}
-
-function expandedLutPlan(dir: Directory, plan: unknown, name: string): string {
-  const json = resolvedJson(dir, plan).replace(
+// Some plans are templates over the LUT blobs. The placeholders also stand for object keys, so they are
+// replaced in the serialised text.
+function fillBlobs(template: string, name: string): string {
+  const json = template.replace(
     /\{\{(\w+)\.(id|data)(?::set\((\d+),(.)\))?\}\}/g,
     (placeholder, blob: string, field: "id" | "data", index?: string, character?: string) => {
       const value = lookBlobs[blob]?.[field];
@@ -129,9 +148,25 @@ function expandedLutPlan(dir: Directory, plan: unknown, name: string): string {
   return json;
 }
 
+function freezePlanJson(dir: Directory, name: FreezeCase): string {
+  return fillBlobs(resolvedJson(dir, freezeEntry(name).plan), name);
+}
+
+// A look case with `build` runs the real builder on its project instead of using a stored plan.
+function lookPlanJson(dir: Directory, name: LookCase): string {
+  const entry = lookVectors.cases.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`look-v2-dv.json has no case ${name}`);
+  if (entry.build) {
+    const project = JSON.parse(resolvedJson(dir, entry.build.project)) as VideoProject;
+    return JSON.stringify(buildRenderPlan(project, entry.build.settings as ExportSettings));
+  }
+  return fillBlobs(resolvedJson(dir, entry.plan), name);
+}
+
 function exportPlanJson(dir: Directory, name: Case, repeated: boolean): string {
   if (isGeomCase(name)) return geomPlanJson(dir, name);
   if (isLookCase(name)) return lookPlanJson(dir, name);
+  if (isFreezeCase(name)) return freezePlanJson(dir, name);
   return JSON.stringify(fixturePlan(dir, name, repeated));
 }
 
@@ -211,6 +246,13 @@ function outputFiles(dir: Directory, name: string): string[] {
     .filter((file) => file === `out_${name}.mp4` || file.startsWith(`out_${name}.partial.`));
 }
 
+// Everything in the directory where the native exporter writes temporaries: the cache directory on
+// Android, tmp on iOS.
+function temporaryEntries(): string[] {
+  const directory = Platform.OS === "android" ? Paths.cache : new Directory(Paths.document.parentDirectory, "tmp");
+  return directory.list().map(({ name }) => name);
+}
+
 function VerifyScreen() {
   const colors = useColors();
   const { run: requestedCase, set } = useLocalSearchParams<{ run?: string; set?: string }>();
@@ -219,7 +261,7 @@ function VerifyScreen() {
   const lastRequestedCase = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<Case | null>(null);
   const [status, setStatus] = useState(
-    "Documents/dv に a.mp4、b.mp4、bgm.m4a、long.mp4 を配置してください。geom_* と look_* には quad.mp4、quad_rot.mp4、quad_short.mp4 も必要です。",
+    "Documents/dv に a.mp4、b.mp4、bgm.m4a、long.mp4 を配置してください。geom_* と look_* には quad.mp4、quad_rot.mp4、quad_short.mp4 も必要です。freeze_* は set=freeze で開き、Documents/dv-freeze に clock*.mp4 と clock_audio_only.m4a を配置してください。",
   );
 
   useEffect(() => {
@@ -311,9 +353,11 @@ function VerifyScreen() {
         }
       });
       const outputUri = name.endsWith("_bad_output") ? "http://bad" : output.uri;
+      const cancelAfterMs = isFreezeCase(name) ? freezeEntry(name).cancelAfterMs : undefined;
       const pending = native.export(exportPlanJson(dir, name, repeat !== undefined), outputUri, jobId);
       if (repeat?.delayMs !== undefined) timer = setTimeout(cancel, repeat.delayMs);
-      else if (name === "cancel_0") cancel();
+      else if (name === "cancel_0" || cancelAfterMs === 0) cancel();
+      else if (cancelAfterMs !== undefined) timer = setTimeout(cancel, cancelAfterMs);
       else if (!repeat && name.startsWith("cancel_") && name !== "cancel_90") {
         timer = setTimeout(cancel, Number(name.slice("cancel_".length)));
       }
@@ -326,11 +370,15 @@ function VerifyScreen() {
       if (timer !== undefined) clearTimeout(timer);
       if (cancelAt !== undefined) log.cancelLatencyMs = performance.now() - cancelAt;
       log.filesAfter = outputFiles(dir, label);
-      if (name.startsWith("cancel_")) {
+      // Listed before any retry, whose start-up sweep would hide a leftover.
+      log.tempAfter = temporaryEntries();
+      if (name.startsWith("cancel_") || cancelAfterMs !== undefined) {
         const retry = new File(dir, `retry_${label}.mp4`);
         if (retry.exists) retry.delete();
+        // The freeze run directory holds only its own media, so retry with the same plan, uncancelled.
+        const retryPlan = isFreezeCase(name) ? freezePlanJson(dir, name) : JSON.stringify(fixturePlan(dir, "C"));
         try {
-          await native.export(JSON.stringify(fixturePlan(dir, "C")), retry.uri, `${jobId}-retry`);
+          await native.export(retryPlan, retry.uri, `${jobId}-retry`);
           log.nextExportOk = true;
           retry.delete();
         } catch {
@@ -388,7 +436,8 @@ function VerifyScreen() {
     const id = cases.find((entry) => entry.id === requestedCase)?.id
       ?? extraCases.find((entry) => entry === requestedCase)
       ?? geomCases.find((entry) => entry === requestedCase)
-      ?? lookCases.find((entry) => entry === requestedCase);
+      ?? lookCases.find((entry) => entry === requestedCase)
+      ?? freezeCases.find((entry) => entry === requestedCase);
     if (id) {
       lastRequestedCase.current = requestedCase;
       void run(id);
@@ -403,7 +452,7 @@ function VerifyScreen() {
           {NativeExport ? status : "NativeExport を含む開発ビルドが必要です。"}
         </Text>
         <View style={styles.buttons}>
-          {[...cases, ...geomButtons, ...lookButtons].map(({ id, label }) => (
+          {[...cases, ...geomButtons, ...lookButtons, ...freezeButtons].map(({ id, label }) => (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={label}
@@ -462,7 +511,7 @@ function keyPlan(dir: Directory, entry: KeyExportCase, preview?: NonNullable<Key
       preview ? { omit: preview.omit } : undefined);
     return JSON.stringify(preview?.clearTextsAndAudio ? { ...plan, texts: [], audioLayers: [] } : plan);
   }
-  return expandedLutPlan(dir, entry.plan, entry.name);
+  return fillBlobs(resolvedJson(dir, entry.plan), entry.name);
 }
 
 function recordSnapshot(dir: Directory, native: KeyNative, after: string) {

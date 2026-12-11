@@ -254,12 +254,15 @@ class PlanV2LookTest {
   }
 
   @Test fun capabilities_exact() {
-    assertEquals(listOf("geom.crop", "geom.flip", "key.opacity", "look.lut33"), PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 4, PlanParser.capabilities.size)
+    assertEquals(listOf("geom.crop", "geom.flip", "key.opacity", "look.lut33", "time.freeze"), PlanParser.capabilities.sorted())
+    assertEquals("no duplicates and nothing extra", 5, PlanParser.capabilities.size)
     // The geometry lock stays exactly as it was.
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())
     assertEquals(2, PlanParser.supportedFeatures.size)
     assertEquals("vector file and parser agree", root.get("capabilities").strings(), PlanParser.capabilities.sorted())
+    for (name in listOf("look.lut", "look.sharpness", "look.vignette", "adjustment")) {
+      assertTrue("forbidden capability $name", name !in PlanParser.capabilities)
+    }
     assertEquals(root.get("supportedFeatures").strings(), PlanParser.supportedFeatures.sorted())
   }
 

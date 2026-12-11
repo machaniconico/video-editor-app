@@ -20,4 +20,10 @@ internal object KeyMath {
     }
     return a.v + (b.v - a.v) * e
   }
+
+  // The opacity of a video frame that the effects see at `ptsUs`. A frame HoldFrameEffect moved to 0
+  // goes by its own time, as the titles do. `fixedTime`, in seconds, replaces the frame's time.
+  fun frameOpacity(keys: List<OpacityKey>?, ptsUs: Long, opening: OpeningFrameTime, fixedTime: Double? = null): Float =
+    if (keys == null) 1f
+    else opacity(keys, fixedTime ?: opening.originalUs(ptsUs) / 1_000_000.0).coerceIn(0.0, 1.0).toFloat()
 }
