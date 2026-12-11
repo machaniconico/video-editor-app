@@ -24,7 +24,9 @@ const lookBlobs: Record<string, { id: string; data?: string }> = __DEV__
   : {};
 type FreezeEntry = { id: string; name: string; plan: unknown; cancelAfterMs?: number };
 const freezeEntries: FreezeEntry[] = __DEV__
-  ? require("@/modules/native-export/test-vectors/freeze-v2-dv.json").cases
+  ? require("@/modules/native-export/test-vectors/freeze-v2-dv.json").cases.concat(
+      require("@/modules/native-export/test-vectors/freeze-v2-boundary-dv.json").cases,
+    )
   : [];
 
 // RenderPlan v2 geometry cases (RG-0..RG-10). The plans live in the shared fixture file, so the device
@@ -59,6 +61,7 @@ const freezeCases = [
   "freeze_after_eof_ref", "freeze_after_eof", "freeze_sparse", "freeze_rot", "freeze_stack", "freeze_mixed_text",
   "freeze_covered", "freeze_at_end", "freeze_unknown_feature", "freeze_bad_missing_input", "freeze_missing_input",
   "freeze_audio_only_source", "freeze_v1_ignored", "freeze_cancel_0", "freeze_cancel_200", "freeze_opengop",
+  "freeze_trim_slow_ref", "freeze_trim_slow_a", "freeze_trim_slow_b",
 ] as const;
 type FreezeCase = (typeof freezeCases)[number];
 const freezeButtons: { id: Case; label: string }[] = freezeCases.map((id) => {
