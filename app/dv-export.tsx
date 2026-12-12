@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, DevSettings, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
-import type { VideoProject } from "@/lib/editor-context";
+import type { TimelineClip, VideoProject } from "@/lib/editor-context";
 import type { ExportSettings } from "@/lib/export-service";
 import type { FrameImage } from "@/lib/preview/paused-frame";
-import { buildRenderPlan } from "@/lib/render-plan";
+import { buildRenderPlan, PlanError, type ReverseRequest } from "@/lib/render-plan";
+import { reverseRequestKey } from "@/lib/render-plan/reverse";
 import type { AudioSegment, RenderPlan, TextLayer, VideoSegment } from "@/lib/render-plan/types";
 import NativeExport from "@/modules/native-export";
 import geomVectors from "@/modules/native-export/test-vectors/geom-v2-dv.json";
@@ -23,6 +24,29 @@ type TransitionVectors = typeof import("@/modules/native-export/test-vectors/tra
 const transitionVectors: Pick<TransitionVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/transition-v2-dv.json") : { cases: [], frameCases: [] };
 const planVectors = { transform: transformVectors, transition: transitionVectors };
+type ReverseDirectCase = {
+  id: string;
+  name: string;
+  input: string;
+  inUs: number;
+  outUs: number;
+  existingContent?: string;
+  cancelAfterMs?: number;
+  retry?: string;
+  busyWith?: string;
+};
+type ReverseExportCase = {
+  id: string;
+  name: string;
+  clips: Partial<TimelineClip>[];
+  text?: VideoProject["textOverlays"][number];
+  freezeReference?: string;
+};
+const reverseVectors: {
+  directCases: (ReverseDirectCase | { id: string; name: string; repeat: string })[];
+  exportCases: ReverseExportCase[];
+  settings: ExportSettings;
+} | null = __DEV__ ? require("@/modules/native-export/test-vectors/reverse-v2-dv.json") : null;
 
 // The LUT tables are large and only this development screen needs them. A conditional require, unlike
 // an import, leaves them out of release bundles.
@@ -728,14 +752,192 @@ async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof 
   logFile.write(JSON.stringify({ ...keyMetadata(native), ...details, tempAfter: temporaryEntries() }, null, 2));
 }
 
-function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors }) {
+function reverseProject(dir: Directory, entry: Pick<ReverseExportCase, "name" | "clips" | "text">): VideoProject {
+  const videoUri = new File(dir, "clock.mp4").uri;
+  const clips = entry.clips.map((clip, index) => ({
+    id: `clock-${index}`, name: "clock", duration: 3,
+    trimStart: 0, trimEnd: 3, timelineOffset: 0, speed: 1, volume: 1,
+    ...clip,
+    sourceUri: clip.sourceUri?.startsWith("file://{DIR}/")
+      ? new File(dir, clip.sourceUri.slice("file://{DIR}/".length)).uri
+      : (clip.sourceUri ?? videoUri),
+  }));
+  return {
+    id: entry.name, title: entry.name, videoUri, thumbnailUri: null, duration: 3, createdAt: "", updatedAt: "",
+    trimStart: 0, trimEnd: 3, speed: 1, filter: null, bgmTrack: null, textOverlay: null,
+    textOverlays: entry.text ? [entry.text] : [], aspectRatio: "16:9", frameLayout: "single", frameSlots: [],
+    tracks: [{ id: "video", label: "Video", type: "video", clips, isMuted: false, isSolo: false, volume: 1, color: "" }],
+  };
+}
+
+async function runReverseCase(dir: Directory, native: KeyNative, name: string) {
+  if (!reverseVectors) throw new Error("Reverse DV vectors are unavailable");
+  const { directCases, exportCases, settings } = reverseVectors;
+  const direct = directCases.find((entry) => entry.name === name);
+  const exported = exportCases.find((entry) => entry.name === name);
+  const logFile = keyLog(dir, name);
+  if (logFile.exists) logFile.delete();
+  const runId = `dv-reverse-${name}-${Date.now()}`;
+  const output = new File(dir, `out_${name}.mp4`);
+  const derived = (suffix = name) => new File(dir, `derived_${suffix}.mp4`);
+  const renderReverse = native.renderReverse;
+  const trackedFiles = new Set<string>();
+  const observedTemps = new Set<string>();
+  const cancel = async (jobId: string) => {
+    try { await native.cancel(jobId); } catch (error) { return errorRecord(error); }
+  };
+  const directInput = (caseName: string) => {
+    const entry = directCases.find((candidate) => candidate.name === caseName);
+    if (!entry || "repeat" in entry) throw new Error(`No direct input for ${caseName}`);
+    return entry;
+  };
+  const requestOf = ({ input, inUs, outUs }: ReverseDirectCase): ReverseRequest => ({
+    uri: new File(dir, input).uri, inUs, outUs,
+  });
+  const snapshotTemps = (files = dir.list().map(({ name: file }) => file)) => {
+    for (const file of [...temporaryEntries(), ...files.filter((file) => file.includes(".partial"))]) {
+      observedTemps.add(file);
+    }
+  };
+  const writeLog = (details: object) => {
+    const filesAfter = dir.list().map(({ name: file }) => file);
+    snapshotTemps(filesAfter);
+    logFile.write(JSON.stringify({
+      ...keyMetadata(native), reverseVersion: native.reverseVersion ?? null, ...details,
+      filesAfter: filesAfter.filter((file) => trackedFiles.has(file)),
+      tempAfter: [...observedTemps],
+    }, null, 2));
+  };
+  async function attempt(request: ReverseRequest, file: File, jobId: string) {
+    trackedFiles.add(file.name);
+    const started = performance.now();
+    let outcome: {
+      result?: Awaited<ReturnType<NonNullable<KeyNative["renderReverse"]>>>;
+      error?: NonNullable<Log["error"]>;
+    };
+    try {
+      if (native.reverseVersion !== 1 || !renderReverse) throw new Error("reverseVersion 1 is unavailable");
+      outcome = { result: await renderReverse.call(native, request.uri, request.inUs, request.outUs, file.uri, jobId) };
+    } catch (error) {
+      outcome = { error: errorRecord(error) };
+    }
+    return { ...outcome, output: file.name, fileExists: file.exists, elapsedMs: performance.now() - started };
+  }
+  function prepare(file: File) {
+    if (file.exists) file.delete();
+    return file;
+  }
+
+  try {
+    if (direct && "repeat" in direct) {
+      const request = requestOf(directInput(direct.repeat));
+      const attempts = [await attempt(request, prepare(derived()), runId)];
+      snapshotTemps();
+      attempts.push(await attempt(request, prepare(derived(`${name}_2`)), `${runId}-2`));
+      writeLog({ attempts });
+    } else if (direct) {
+      const file = prepare(derived());
+      if (direct.existingContent !== undefined) file.write(direct.existingContent);
+      let settled = false;
+      const pending = attempt(requestOf(direct), file, runId).finally(() => { settled = true; });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let cancellation: ReturnType<typeof cancel> | undefined;
+      let cancelledWhilePending: boolean | undefined;
+      let busy;
+      const cancelPrimary = () => {
+        cancelledWhilePending = !settled;
+        cancellation = cancel(runId);
+      };
+      try {
+        if (direct.busyWith) {
+          const plan = buildRenderPlan(reverseProject(dir, { name, clips: [{}] }), settings);
+          const busyExportFile = new File(dir, `out_${name}_probe.mp4`);
+          trackedFiles.add(busyExportFile.name);
+          const [exportProbe, reverseProbe] = await Promise.all([
+            settleKeyExport(native, JSON.stringify(plan), busyExportFile, `${runId}-export`),
+            attempt(requestOf(directInput(direct.busyWith)), prepare(derived(`${name}_probe`)), `${runId}-probe`),
+          ]);
+          busy = { export: exportProbe, reverse: reverseProbe };
+        } else if (direct.cancelAfterMs === 0) {
+          cancelPrimary();
+        } else if (direct.cancelAfterMs !== undefined) {
+          timer = setTimeout(cancelPrimary, direct.cancelAfterMs);
+        }
+      } finally {
+        if (direct.busyWith) cancelPrimary();
+      }
+      const primary = await pending;
+      if (timer !== undefined) clearTimeout(timer);
+      const cancelError = await cancellation;
+      // The next native job may sweep leaked files, so capture the cancelled job's cleanup now.
+      if (direct.retry) snapshotTemps();
+      const retry = direct.retry
+        ? await attempt(requestOf(directInput(direct.retry)), prepare(derived(`${name}_retry`)), `${runId}-retry`)
+        : undefined;
+      const existingUnchanged = direct.existingContent !== undefined && file.exists
+        ? file.textSync() === direct.existingContent : undefined;
+      writeLog({ primary, cancelledWhilePending, cancelError, retry, busy, existingUnchanged });
+    } else if (exported) {
+      trackedFiles.add(output.name);
+      prepare(output);
+      const project = reverseProject(dir, exported);
+      const requests: ReverseRequest[] = [];
+      try {
+        buildRenderPlan(project, settings);
+      } catch (error) {
+        if (!(error instanceof PlanError) || error.code !== "DERIVED_MISSING" || !error.missing?.length) throw error;
+        requests.push(...error.missing);
+      }
+      const files = requests.map((_request, index) => prepare(derived(index === 0 ? name : `${name}_${index + 1}`)));
+      const uris = new Map(requests.map((request, index) => [reverseRequestKey(request), files[index].uri]));
+      const plan = buildRenderPlan(project, settings, { derived: (request) => uris.get(reverseRequestKey(request)) });
+      // RF-10 uses the synthetic DIR LUT, which is not an editor preset. Keep its effect identical.
+      if (exported.freezeReference === "RF-10") {
+        const reference = JSON.parse(freezePlanJson(dir, "freeze_stack")) as RenderPlan;
+        plan.luts = reference.luts;
+        plan.requires = reference.requires;
+        plan.videoLayers[0].segments[0].look = reference.videoLayers[0].segments[0].look;
+      }
+      const stages = [];
+      let outcome: ExportOutcome;
+      try {
+        for (const [index, request] of requests.entries()) {
+          const stage = await attempt(request, files[index], `${runId}-derived-${index}`);
+          stages.push(stage);
+          snapshotTemps();
+          if (stage.error) throw Object.assign(new Error(stage.error.message), stage.error);
+          if (!stage.fileExists || stage.result?.uri !== files[index].uri ||
+              !Number.isFinite(stage.result.durationSec) ||
+              Math.abs(stage.result.durationSec - (request.outUs - request.inUs) / 1e6) > 1e-6) {
+            throw new Error("Invalid derived result");
+          }
+        }
+        outcome = await settleKeyExport(native, JSON.stringify(plan), output, runId);
+      } catch (error) {
+        outcome = { error: errorRecord(error) };
+      } finally {
+        for (const file of files) if (file.exists) file.delete();
+      }
+      writeLog({ ...outcome, planVersion: plan.version, requests, stages });
+    } else {
+      throw new Error(`Unknown reverse DV case ${name}`);
+    }
+  } catch (error) {
+    writeLog({ error: errorRecord(error) });
+    throw error;
+  }
+}
+
+function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "reverse" }) {
   const native = NativeExport;
   const colors = useColors();
   const { run: requestedCase } = useLocalSearchParams<{ run?: string }>();
   const lastRequested = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<string | null>(null);
   const [status, setStatus] = useState(planSet
-    ? `Documents/dv-${planSet} に quad.mp4 を配置してください。`
+    ? planSet === "reverse"
+      ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
+      : `Documents/dv-${planSet} に quad.mp4 を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -765,7 +967,9 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors }) {
     try {
       const dir = planSet ? new Directory(Paths.document, `dv-${planSet}`) : keyDirectory();
       dir.create({ idempotent: true, intermediates: true });
-      if (planSet) {
+      if (planSet === "reverse") {
+        await runReverseCase(dir, native, name);
+      } else if (planSet) {
         await runPlanCase(dir, native, planSet, name);
       } else {
         const frame = keyVectors.frameCases.find((entry) => entry.name === name);
@@ -790,13 +994,16 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors }) {
     }
   }
 
-  const vectors = planSet ? planVectors[planSet] : keyVectors;
+  const vectors = planSet && planSet !== "reverse" ? planVectors[planSet] : keyVectors;
   const title = {
     key: "透明度キーフレーム検証",
     transform: "変形キーフレーム検証",
     transition: "フェード切替検証",
+    reverse: "逆再生書き出し検証",
   }[planSet ?? "key"];
-  const buttons = [...vectors.cases, ...vectors.frameCases];
+  const buttons = planSet === "reverse"
+    ? [...(reverseVectors?.directCases ?? []), ...(reverseVectors?.exportCases ?? [])]
+    : [...vectors.cases, ...vectors.frameCases];
   useEffect(() => {
     if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed || (planSet && runningMeasurement)) return;
     if (buttons.some((entry) => entry.name === requestedCase)) {
@@ -840,7 +1047,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors }) {
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
-  if (set === "transform" || set === "transition") return <KeyVerifyScreen key={set} planSet={set} />;
+  if (set === "transform" || set === "transition" || set === "reverse") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
 
