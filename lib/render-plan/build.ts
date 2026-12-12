@@ -1,3 +1,4 @@
+import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
 import { parseColor } from "./color";
@@ -236,7 +237,7 @@ function byOffset(a: TimelineClip, b: TimelineClip): number {
 
 export function buildRenderPlan(project: ProjectInput, settings: ExportSettings, options?: BuildOptions): RenderPlan {
   const skip = omitted(options);
-  const tracks = project.tracks ?? [];
+  const tracks = flattenCompoundClips(project.tracks ?? []);
   const availableTracks = tracks.filter((track) => !track.isMuted && !track.isHidden);
   const hasSolo = availableTracks.some((track) => track.isSolo);
   const activeTracks = hasSolo ? availableTracks.filter((track) => track.isSolo) : availableTracks;

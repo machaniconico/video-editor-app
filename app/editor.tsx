@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { useVideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useFocusEffect } from "@react-navigation/native";
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { launchImageLibraryAsync } from "expo-image-picker";
 
 import { ScreenContainer } from "@/components/screen-container";
@@ -20,6 +20,12 @@ import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
+import {
+  computeAdjustmentBoundaries, createAdjustmentLayer, EMPTY_ADJUSTMENT_LAYERS,
+  removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
+  updateAdjustmentLayer, type AdjustmentLayer, type AdjustmentLayerPatch,
+} from "@/lib/adjustment-layers";
+import { compoundSpeedRange, flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStylePresetId } from "@/lib/auto-captions";
@@ -77,6 +83,8 @@ export default function EditorScreen() {
 
   // Multi-track timeline state
   const [tracks, setTracks] = useState<TimelineTrack[]>(initial?.tracks ?? []);
+  const [adjustmentLayers, setAdjustmentLayers] = useState(initial?.adjustmentLayers);
+  const playbackTracks = useMemo(() => flattenCompoundClips(tracks), [tracks]);
   // Speed/trim panels show the values stored on the clip they edit (first clip of the first
   // video track, same definition as syncToVideoTrack and the saved project.speed/trim).
   const panelClip = legacyFromTracks(tracks);
@@ -114,7 +122,12 @@ export default function EditorScreen() {
 
   // Helper: speed/trim panels edit the first clip of the first video track (clamped; see lib/editor-sync.ts)
   const syncToVideoTrack = useCallback((updates: { speed?: number; trimStart?: number; trimEnd?: number }) => {
-    setTracks((prev) => editFirstVideoClip(prev, updates));
+    setTracks((prev) => {
+      const first = prev.find((track) => track.type === "video")?.clips[0];
+      if (updates.speed === undefined || !isCompoundClip(first)) return editFirstVideoClip(prev, updates);
+      const { min, max } = compoundSpeedRange(first);
+      return editFirstVideoClip(prev, { ...updates, speed: Math.max(min, Math.min(max, updates.speed)) });
+    });
   }, []);
 
   // Directly-manipulated model state (timeline clips, keyframes, clip tools, "apply to all",
@@ -123,12 +136,12 @@ export default function EditorScreen() {
   const syncBaseline = useRef<SyncFields | null>(null);
   useEffect(() => {
     if (!project) return;
-    const local = { tracks, textOverlays, stickers, beatMarkers, markers };
+    const local = pickSyncFields({ tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers });
     const payload = buildSyncPayload(local, syncBaseline.current);
     if (!payload) return;
     syncBaseline.current = local;
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload, at: Date.now() });
-  }, [tracks, textOverlays, stickers, beatMarkers, markers, dispatch]);
+  }, [tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers, dispatch]);
 
   const panelHeight = useSharedValue(0);
   const panelOpacity = useSharedValue(0);
@@ -245,6 +258,7 @@ export default function EditorScreen() {
     setFrameSlots(d.frameSlots);
     setTextOverlays(d.textOverlays);
     setTracks(d.tracks);
+    setAdjustmentLayers(d.adjustmentLayers);
     setEffects(d.effects);
     setColorAdj(d.colorAdj);
     setStickers(d.stickers);
@@ -262,7 +276,7 @@ export default function EditorScreen() {
   const {
     effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
     transportMap, timing, timeUnreadable, seekToTimelineTime, stepFrame, togglePlay,
-  } = useEditorPlayback({ player, isPlaying, transport, project, tracks, setCurrentPlaybackTime });
+  } = useEditorPlayback({ player, isPlaying, transport, project, tracks: playbackTracks, setCurrentPlaybackTime });
 
   // Web keyboard shortcuts, active only while this screen is in front.
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
@@ -282,10 +296,10 @@ export default function EditorScreen() {
       if (activePanel === panel) {
         setActivePanel("none");
         panelOpacity.value = withTiming(0, { duration: 150 });
-        panelHeight.value = withTiming(0, { duration: 250 });
+        panelHeight.value = withTiming(0, { duration: panel === "adjustment" ? 180 : 250, reduceMotion: ReduceMotion.System });
       } else {
         setActivePanel(panel);
-        panelHeight.value = withTiming(isLandscape ? 240 : 300, { duration: 280 });
+        panelHeight.value = withTiming(isLandscape ? 240 : 300, { duration: panel === "adjustment" ? 180 : 280, reduceMotion: ReduceMotion.System });
         panelOpacity.value = withTiming(1, { duration: 200 });
       }
     },
@@ -296,17 +310,25 @@ export default function EditorScreen() {
   const latestLocal = useRef<EditorLocalState | null>(null);
   latestLocal.current = {
     tracks, textOverlays, stickers, beatMarkers, markers,
+    ...(adjustmentLayers !== undefined ? { adjustmentLayers } : {}),
     trimStart, trimEnd, speed,
     selectedFilter, filterIntensity, textInput, textColor, textPosition, textSize,
     selectedBgm, bgmVolume, frameLayout, frameSlots, effects, colorAdj, loudnessTarget,
   };
 
-  const firstVideoClip = tracks.find((track) => track.type === "video" && track.clips.length)?.clips[0];
-  const silenceSource = (selectedClipId && tracks.flatMap((track) => track.clips)
-    .find((clip) => clip.id === selectedClipId)) || firstVideoClip;
-  const beatSource = tracks.find((track) => track.type === "audio" && track.clips[0]?.sourceUri.trim())?.clips[0]
-    ?? tracks.find((track) => track.type === "bgm" && track.clips[0]?.sourceUri.trim())?.clips[0]
-    ?? firstVideoClip;
+  const { silenceSource, beatSource } = useMemo(() => {
+    const mediaClipFor = (type: TimelineTrack["type"]) => tracks
+      .filter((track) => track.type === type).flatMap((track) => track.clips)
+      .find((clip) => !isCompoundClip(clip) && clip.sourceUri?.trim());
+    const selected = selectedClipId
+      ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId)
+      : undefined;
+    const firstVideoClip = mediaClipFor("video");
+    return {
+      silenceSource: isCompoundClip(selected) ? undefined : selected ?? firstVideoClip,
+      beatSource: mediaClipFor("audio") ?? mediaClipFor("bgm") ?? firstVideoClip,
+    };
+  }, [tracks, selectedClipId]);
   const latestAnalysisSources = useRef({ silenceSource, beatSource });
   latestAnalysisSources.current = { silenceSource, beatSource };
 
@@ -320,11 +342,74 @@ export default function EditorScreen() {
     // A discrete edit gets its own history entry, separate from nearby drag edits.
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
     if (edit.tracks) setTracks(edit.tracks);
+    if (edit.adjustmentLayers) setAdjustmentLayers(edit.adjustmentLayers);
     if (edit.textOverlays) setTextOverlays(edit.textOverlays);
     if (edit.stickers) setStickers(edit.stickers);
     if (edit.markers) setMarkers(edit.markers);
     if (edit.beatMarkers) setBeatMarkers(edit.beatMarkers);
   }, [dispatch]);
+
+  const selectClip = useCallback((clipId: string | null, nextTracks: TimelineTrack[]) => {
+    setSelectedClipId(clipId);
+    const transition = transitionPanelState(nextTracks, clipId);
+    setSelectedTransition(transition.type);
+    setTransitionDuration(transition.duration);
+  }, []);
+
+  const commitNest = useCallback((trackId: string, clipIds: string[], id: string) => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const result = nestClips(current.tracks, trackId, clipIds, { id });
+    if (!result.ok) return;
+    commitLiveEdit(current, { tracks: result.tracks });
+    selectClip(result.clipId, result.tracks);
+  }, [commitLiveEdit, selectClip]);
+
+  const commitUnnest = useCallback((trackId: string, clipId: string) => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const result = unnestClip(current.tracks, clipId, trackId);
+    if (!result.ok) return;
+    commitLiveEdit(current, { tracks: result.tracks });
+    selectClip(result.clipIds[0] ?? null, result.tracks);
+  }, [commitLiveEdit, selectClip]);
+
+  const commitAdjustment = useCallback((change: (layers: readonly AdjustmentLayer[]) => AdjustmentLayer[]) => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const layers = current.adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS;
+    const next = change(layers);
+    if (next !== layers) commitLiveEdit(current, { adjustmentLayers: next });
+  }, [commitLiveEdit]);
+
+  const addAdjustment = (range: { startTime: number; endTime: number }) => {
+    commitAdjustment((layers) => createAdjustmentLayer(layers, {
+      ...range,
+      id: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: `調整 ${layers.length + 1}`,
+    }));
+  };
+
+  const editAdjustment = (id: string, patch: AdjustmentLayerPatch) => {
+    setAdjustmentLayers((previous) => {
+      const layers = previous ?? EMPTY_ADJUSTMENT_LAYERS;
+      const next = updateAdjustmentLayer(layers, id, patch);
+      return next === layers ? previous : next;
+    });
+  };
+
+  const adjustmentBoundaries = useMemo(() => computeAdjustmentBoundaries(adjustmentLayers), [adjustmentLayers]);
+  // Every point in the same half-open interval has the same filter.
+  let adjustmentTime = Number.isFinite(currentPlaybackTime) && currentPlaybackTime >= 0 ? 0 : -1;
+  if (adjustmentTime === 0) {
+    for (const boundary of adjustmentBoundaries) {
+      if (boundary > currentPlaybackTime) break;
+      adjustmentTime = boundary;
+    }
+  }
+  const previewFilter = useMemo(() => resolveAdjustmentAtTime(adjustmentLayers, adjustmentTime, {
+    filter: { id: selectedFilter, name: "", intensity: filterIntensity },
+  }).filter, [adjustmentLayers, adjustmentTime, selectedFilter, filterIntensity]);
 
   const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => {
     const current = latestLocal.current;
@@ -744,8 +829,8 @@ export default function EditorScreen() {
       isPlaying={isPlaying}
       togglePlay={togglePlay}
       pausedImage={pausedImage}
-      selectedFilter={selectedFilter}
-      filterIntensity={filterIntensity}
+      selectedFilter={previewFilter?.id ?? "original"}
+      filterIntensity={previewFilter?.intensity ?? 100}
       textOverlays={textOverlays}
       currentPlaybackTime={currentPlaybackTime}
       selectedTextId={selectedTextId}
@@ -795,17 +880,12 @@ export default function EditorScreen() {
       projectVideoUri={project.videoUri}
       onSlipCommit={commitSlip}
       onSlideCommit={commitSlide}
+      onNestCommit={commitNest}
+      onUnnestCommit={commitUnnest}
       onTracksChange={(newTracks) => {
         setTracks(newTracks);
       }}
-      onClipSelect={(_trackId, clipId) => {
-        setSelectedClipId(clipId || null);
-        if (clipId) {
-          const tp = transitionPanelState(tracks, clipId);
-          setSelectedTransition(tp.type);
-          setTransitionDuration(tp.duration);
-        }
-      }}
+      onClipSelect={(_trackId, clipId) => selectClip(clipId || null, tracks)}
       selectedClipId={selectedClipId}
       isLandscape={isLandscape}
       textOverlays={textOverlays}
@@ -832,6 +912,14 @@ export default function EditorScreen() {
     keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
     color: { colorAdj, setColorAdj, updateColorAdj },
+    adjustment: {
+      layers: adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS,
+      totalDuration: timelineTotalDuration,
+      onAdd: addAdjustment,
+      onToggle: (id) => commitAdjustment((layers) => toggleAdjustmentLayerVisibility(layers, id)),
+      onRemove: (id) => commitAdjustment((layers) => removeAdjustmentLayer(layers, id)),
+      onUpdate: editAdjustment,
+    },
     sticker: { stickers, setStickers, selectedStickerId, addSticker },
     audio: {
       revision: `${state.openRevision}:${state.historyRevision}`,
@@ -874,7 +962,7 @@ export default function EditorScreen() {
                   ]}
                   showsVerticalScrollIndicator={false}
                 >
-                  <View style={styles.panelContent}>{panel}</View>
+                  <View style={[styles.panelContent, activePanel === "adjustment" && { height: 248 }]}>{panel}</View>
                   {toolbar}
                 </ScrollView>
               ) : (

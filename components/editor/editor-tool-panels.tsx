@@ -1,7 +1,9 @@
+import { Text } from "react-native";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
 
 import { AudioMixerPanel, LoudnessPanel } from "@/components/editor/audio-panels";
 import { EffectsPanel, ColorPanel } from "@/components/editor/look-panels";
+import { AdjustmentLayersPanel } from "@/components/editor/adjustment-layers-panel";
 import { FilterPanel } from "@/components/editor/filter-panel";
 import { StickerPanel } from "@/components/editor/sticker-panel";
 import { TrimPanel, SpeedPanel } from "@/components/editor/timing-panels";
@@ -16,6 +18,7 @@ import { AudioToolsPanel } from "@/components/editor/audio-tools-panel";
 import { MarkersPanel } from "@/components/editor/markers-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
+import { isCompoundClip } from "@/lib/compound-clips";
 import type { TimelineTrack } from "@/lib/editor-context";
 import { BGM_TRACKS, FILTERS, type PanelType } from "./editor-options";
 import { editorStyles as styles } from "./editor-styles";
@@ -48,6 +51,7 @@ type EditorToolPanelProps = {
   keyframe: Omit<PanelOptions<typeof KeyframePanel>, "clip">;
   effects: PanelOptions<typeof EffectsPanel>;
   color: PanelOptions<typeof ColorPanel>;
+  adjustment: PanelOptions<typeof AdjustmentLayersPanel>;
   sticker: PanelOptions<typeof StickerPanel>;
   audio: PanelOptions<typeof AudioToolsPanel> & { revision: string };
   markers: PanelOptions<typeof MarkersPanel>;
@@ -59,8 +63,10 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId,
   currentPlaybackTime, trimStart, trimEnd, speed, formatTime, syncToVideoTrack, updateSelectedClip,
-  filter, text, bgm, frame, transition, keyframe, effects, color, sticker, audio, markers, loudness,
+  filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness,
 }: EditorToolPanelProps) {
+  const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
+  const compound = isCompoundClip(clip);
   const shared = { colors, styles };
   const apply = { ...shared, onApply: applyChanges };
   switch (activePanel) {
@@ -68,6 +74,8 @@ export function renderEditorToolPanel({
       return null;
     case "trim":
       return <TrimPanel {...apply} tracks={tracks} setTracks={setTracks} trimStart={trimStart} trimEnd={trimEnd} formatTime={formatTime} />;
+    case "adjustment":
+      return <AdjustmentLayersPanel {...shared} {...adjustment} currentPlaybackTime={currentPlaybackTime} />;
     case "filter":
       return <FilterPanel {...apply} filters={FILTERS} {...filter} />;
     case "text":
@@ -80,7 +88,7 @@ export function renderEditorToolPanel({
           {...apply}
           tracks={tracks}
           setTracks={setTracks}
-          selectedClipId={selectedClipId}
+          selectedClipId={compound ? null : selectedClipId}
           syncToVideoTrack={syncToVideoTrack}
           speed={speed}
           trimStart={trimStart}
@@ -94,10 +102,17 @@ export function renderEditorToolPanel({
       return <MarkersPanel {...apply} {...markers} currentPlaybackTime={currentPlaybackTime} />;
   }
 
+  if (compound && (activePanel === "clip-tools" || activePanel === "keyframe" || activePanel === "mask")) {
+    return (
+      <Text style={[styles.panelInner, { color: colors.foreground }]}>
+        複合クリップには設定できません。展開してから設定してください
+      </Text>
+    );
+  }
+
   // Landscape only shows the shared panels above. Other selections still show its toolbar.
   if (isLandscape) return null;
 
-  const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
   switch (activePanel) {
     case "transition":
       return <TransitionPanel {...shared} {...transition} selectedClipId={selectedClipId} selectedClip={clip} setTracks={setTracks} />;

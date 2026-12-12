@@ -34,6 +34,7 @@ export type PanelType =
   | "keyframe"
   | "effects"
   | "color"
+  | "adjustment"
   | "clip-tools"
   | "sticker"
   | "audio-tools"

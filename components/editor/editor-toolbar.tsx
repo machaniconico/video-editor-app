@@ -23,6 +23,7 @@ const TOOLBAR_GROUPS = [
     items: [
       { key: "filter" as PanelType, icon: "wand.and.stars" as const, label: "フィルター" },
       { key: "color" as PanelType, icon: "slider.horizontal.3" as const, label: "カラー" },
+      { key: "adjustment" as PanelType, icon: "square.on.square.dashed" as const, label: "調整レイヤー" },
       { key: "effects" as PanelType, icon: "sparkles" as const, label: "エフェクト" },
     ],
   },
@@ -84,16 +85,27 @@ export function EditorToolbar({
     <View style={{ backgroundColor: colors.surface, borderTopWidth: 0.5, borderTopColor: colors.border, borderLeftWidth: isLandscape ? 0.5 : 0, borderLeftColor: colors.border }}>
       {/* Sub-items row (shown when a group is expanded) */}
       {expandedGroup && (
-        <View style={[styles.subToolbar, { borderBottomColor: colors.border }]}>
+        <View style={[
+          styles.subToolbar,
+          { borderBottomColor: colors.border },
+          expandedGroup === "look" && { flexWrap: "wrap", maxWidth: isLandscape ? 280 : undefined },
+        ]}>
           {TOOLBAR_GROUPS.find((g) => g.id === expandedGroup)?.items.map((tool) => (
             <Pressable
               key={tool.key}
+              {...(tool.key === "adjustment" ? {
+                testID: "editor-tool-adjustment",
+                accessibilityRole: "button" as const,
+                accessibilityLabel: tool.label,
+                accessibilityState: { selected: activePanel === tool.key },
+              } : {})}
               onPress={() => {
                 openPanel(tool.key);
                 setExpandedGroup(null);
               }}
               style={({ pressed }) => [
                 styles.subToolBtn,
+                tool.key === "adjustment" && { minWidth: 44, minHeight: 44 },
                 activePanel === tool.key && { backgroundColor: `${colors.primary}15` },
                 pressed && { opacity: 0.6 },
               ]}

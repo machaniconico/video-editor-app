@@ -1,3 +1,4 @@
+import { flattenCompoundClips } from "./compound-clips";
 import type { TimelineClip, TrackType, VideoProject } from "./editor-context";
 import { normalizeTransitionIn, TRANSITION_MIN_SEC } from "./render-plan/transition";
 import { safeTimelineDuration, sanitizeClipTiming } from "./timeline-seek";
@@ -159,7 +160,7 @@ function truncateAt(clips: InterchangeClip[], limit: number): InterchangeClip[] 
 // Track, solo, mute and volume selection follows lib/render-plan/build.ts so the exported
 // timeline sounds like the rendered video.
 export function interchangeTracks(project: VideoProject, fps: number): InterchangeTrack[] {
-  const tracks = project.tracks ?? [];
+  const tracks = flattenCompoundClips(project.tracks ?? []);
   const available = tracks.filter((track) => !track.isMuted && !track.isHidden);
   const hasSolo = available.some((track) => track.isSolo);
   const active = hasSolo ? available.filter((track) => track.isSolo) : available;

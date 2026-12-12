@@ -2,6 +2,7 @@ import {
   createDefaultTracks,
   DEFAULT_COLOR_ADJUSTMENTS,
   LOUDNESS_PRESETS,
+  type AdjustmentLayer,
   type BGMTrack,
   type BeatMarker,
   type ColorAdjustments,
@@ -16,6 +17,8 @@ import {
   type VideoEffect,
   type VideoProject,
 } from "./editor-context";
+import { sanitizeAdjustmentLayers } from "./adjustment-layers";
+import { sanitizeCompoundClips } from "./compound-clips";
 
 /**
  * Editor local state <-> project rules (pure, so they are testable without rendering).
@@ -38,6 +41,7 @@ export type SyncFields = {
   stickers: StickerOverlay[];
   beatMarkers: BeatMarker[];
   markers: TimelineMarker[];
+  adjustmentLayers?: AdjustmentLayer[];
 };
 
 export type EditorLocalState = SyncFields & {
@@ -157,7 +161,7 @@ export function deriveForKey(
 
 /** Local editor state for a project. Legacy projects without tracks get default tracks honoring speed/trim. */
 export function deriveEditorState(p: VideoProject): EditorLocalState {
-  let tracks = p.tracks;
+  let tracks = p.tracks && sanitizeCompoundClips(p.tracks);
   if (!tracks) {
     tracks = createDefaultTracks(p.videoUri, p.duration);
     const vi = tracks.findIndex((t) => t.type === "video");
@@ -190,11 +194,13 @@ export function deriveEditorState(p: VideoProject): EditorLocalState {
     effects: p.effects ?? [],
     colorAdj: p.colorAdjustments ?? { ...DEFAULT_COLOR_ADJUSTMENTS },
     loudnessTarget: p.loudnessSettings?.target ?? "streaming",
+    ...(Array.isArray(p.adjustmentLayers) ? { adjustmentLayers: sanitizeAdjustmentLayers(p.adjustmentLayers) } : {}),
   };
 }
 
 export function pickSyncFields(s: SyncFields): SyncFields {
-  return { tracks: s.tracks, textOverlays: s.textOverlays, stickers: s.stickers, beatMarkers: s.beatMarkers, markers: s.markers };
+  return { tracks: s.tracks, textOverlays: s.textOverlays, stickers: s.stickers, beatMarkers: s.beatMarkers, markers: s.markers,
+    ...(s.adjustmentLayers !== undefined ? { adjustmentLayers: s.adjustmentLayers } : {}) };
 }
 
 /**
@@ -246,6 +252,7 @@ export function buildApplyUpdates(
     beatMarkers: s.beatMarkers,
     markers: s.markers,
   };
+  if (s.adjustmentLayers !== undefined) updates.adjustmentLayers = s.adjustmentLayers;
   if (!s.selectedBgm) {
     updates.bgmTrack = null; // deselection is applied
   } else if (savedBgm && savedBgm.id === s.selectedBgm) {

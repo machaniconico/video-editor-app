@@ -781,6 +781,13 @@ export function getSpeedAtPosition(curve: SpeedCurve, position: number): number 
 
 export type TrackType = "video" | "audio" | "bgm";
 
+export interface CompoundClipData {
+  /** Display label, up to 80 code points. */
+  label: string;
+  /** Leaf clips in compound-local time. */
+  clips: TimelineClip[];
+}
+
 export interface TimelineClip {
   id: string;
   /** Source URI (video file or audio file) */
@@ -823,6 +830,7 @@ export interface TimelineClip {
   crop?: { top: number; right: number; bottom: number; left: number };
   /** Masks applied to this clip */
   masks?: ClipMask[];
+  compound?: CompoundClipData;
 }
 
 export interface TimelineTrack {
@@ -841,6 +849,19 @@ export interface TimelineTrack {
   color: string;
   /** Is the video track hidden? (video tracks only) */
   isHidden?: boolean;
+}
+
+export interface AdjustmentLayer {
+  id: string;
+  label: string;
+  /** Inclusive timeline time in seconds. */
+  startTime: number;
+  /** Exclusive timeline time in seconds. */
+  endTime: number;
+  isVisible: boolean;
+  /** null leaves the filter from the layers below intact. */
+  filter: VideoFilter | null;
+  colorAdjustments: ColorAdjustments;
 }
 
 export interface VideoProject {
@@ -880,6 +901,8 @@ export interface VideoProject {
   loudnessSettings?: LoudnessSettings;
   /** Audio mixer state per track */
   audioMixerState?: AudioMixerTrackState[];
+  /** Ordered from the bottom layer to the top. */
+  adjustmentLayers?: AdjustmentLayer[];
 }
 
 const MAX_HISTORY = 50;

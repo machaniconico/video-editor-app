@@ -20,6 +20,7 @@ import * as Haptics from "expo-haptics";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { compoundSpeedRange, isCompoundClip, nestClips, nestRangeIds, nestRejectionMessage, unnestClip } from "@/lib/compound-clips";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import {
   TimelineTrack,
@@ -119,6 +120,8 @@ interface MultiTrackTimelineProps {
   onSlipCommit?: (command: SlipCommand) => void;
   /** Commits a slide against the latest tracks; falls back to onTracksChange */
   onSlideCommit?: (command: SlideCommand) => void;
+  onNestCommit?: (trackId: string, clipIds: string[], id: string) => void;
+  onUnnestCommit?: (trackId: string, clipId: string) => void;
 }
 
 // Zoom: continuous seconds-per-screen (not discrete levels)
@@ -452,8 +455,18 @@ export function MultiTrackTimeline({
   projectVideoUri = "",
   onSlipCommit,
   onSlideCommit,
+  onNestCommit,
+  onUnnestCommit,
 }: MultiTrackTimelineProps) {
   const colors = useColors();
+  const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
+  const nestId = useRef("");
+  useEffect(() => {
+    setNestDraft(null);
+  }, [tracks, selectedClipId]);
+  const nestCandidate = useMemo(() => nestDraft
+    ? nestClips(tracks, nestDraft.trackId, nestDraft.ids, { id: nestId.current })
+    : null, [tracks, nestDraft]);
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
   const pixelsPerSecond = 300 / secondsPerScreen;
   const [slidePreview, setSlidePreview] = useState<{
@@ -818,7 +831,11 @@ export function MultiTrackTimeline({
     haptic();
     onTracksChange(tracks.map((t) => {
       if (t.id !== trackId) return t;
-      return { ...t, clips: t.clips.map((c) => c.id === clipId ? { ...c, speed: Math.max(0.25, Math.min(10, newSpeed)) } : c) };
+      return { ...t, clips: t.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const { min, max } = compoundSpeedRange(c);
+        return { ...c, speed: Math.max(min, Math.min(max, newSpeed)) };
+      }) };
     }));
   };
 
@@ -1725,6 +1742,11 @@ export function MultiTrackTimeline({
     const isSelected = bodyTrimMode
       ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
       : selectedClipId === clip.id;
+    const compound = isCompoundClip(clip) ? clip.compound : undefined;
+    const inNestTrack = nestDraft?.trackId === track.id;
+    const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
+    const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
+    const ClipBody = nestDraft ? Pressable : View;
     const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
     const rippleMode = ripple?.session.trackId === track.id && ripple.session.clipId === clip.id
@@ -1798,7 +1820,7 @@ export function MultiTrackTimeline({
           st.clipOuter,
           {
             left: clipLeft,
-            width: Math.max(clipWidth, 30 + HANDLE_HIT_SLOP * 2),
+            width: Math.max(clipWidth, (compound ? 44 : 30) + HANDLE_HIT_SLOP * 2),
           },
           isSlideTarget && { zIndex: 100 },
           isDragMove && {
@@ -1809,7 +1831,7 @@ export function MultiTrackTimeline({
         ]}
       >
         {/* Left trim handle - large hit area */}
-        <TrimHandle
+        {!nestDraft && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { left: 0 },
@@ -1869,10 +1891,10 @@ export function MultiTrackTimeline({
           >
             <View style={st.trimHandleBar} />
           </View>
-        </TrimHandle>
+        </TrimHandle>}
 
         {/* Clip body (long press to move horizontally) */}
-        <View
+        <ClipBody
           style={[
             st.clipBody,
             {
@@ -1882,10 +1904,24 @@ export function MultiTrackTimeline({
               borderColor: isSelected ? track.color : `${track.color}60`,
             },
             (isDragMove || isSlideTarget) && { borderColor: track.color, borderWidth: 2 },
+            nestDraft && { marginLeft: 0, marginRight: 0 },
+            inNestRange && { borderColor: colors.foreground, borderWidth: 2 },
             bodyTrimMode && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
             slipBlocked && st.slipBlockedClip,
           ]}
-          {...(bodyTrimMode ? bodyTrimProps(track.id, clip) : {
+          {...(nestDraft ? {
+            onPress: () => setNestDraft({ ...nestDraft, ids: nestRangeIds(track, nestDraft.anchorId, clip.id) }),
+            disabled: !inNestTrack,
+            focusable: inNestTrack,
+          } : bodyTrimMode ? bodyTrimProps(track.id, clip) : {
+            ...(compound ? {
+              accessible: true,
+              accessibilityRole: "button" as const,
+              accessibilityActions: [{ name: "activate" }],
+              onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+                if (event.nativeEvent.actionName === "activate") selectClip(track.id, clip.id);
+              },
+            } : {}),
             onStartShouldSetResponder: () => true,
             onMoveShouldSetResponder: () => true,
             onResponderGrant: (evt: GestureResponderEvent) => startMoveDrag(track.id, clip, evt),
@@ -1904,6 +1940,20 @@ export function MultiTrackTimeline({
             },
             onResponderTerminate: onMoveEnd,
           })}
+          {...(nestDraft || compound ? {
+            testID: `clip-select-${track.id}-${clip.id}`,
+            accessibilityLabel: selectionLabel,
+            accessibilityRole: "button" as const,
+            accessibilityState: nestDraft ? { disabled: !inNestTrack, selected: inNestRange } : { selected: isSelected },
+          } : {})}
+          {...(Platform.OS === "web" && compound && !nestDraft ? {
+            tabIndex: 0 as const,
+            onKeyDown: (event: { nativeEvent: { key: string }; preventDefault: () => void }) => {
+              if (event.nativeEvent.key !== "Enter" && event.nativeEvent.key !== " ") return;
+              event.preventDefault();
+              selectClip(track.id, clip.id);
+            },
+          } : {})}
         >
           {/* Transition indicator */}
           {clip.transition && clip.transition.type !== "none" && (
@@ -1913,13 +1963,31 @@ export function MultiTrackTimeline({
               </Text>
             </View>
           )}
-          <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>
-            {clip.name}
-          </Text>
+          {compound || inNestRange ? (
+            <View style={st.clipInfo}>
+              {compound && (
+                <Text
+                  testID={`clip-compound-badge-${clip.id}`}
+                  numberOfLines={1}
+                  style={[st.clipDuration, { color: colors.foreground, backgroundColor: colors.surface }]}
+                >
+                  複合
+                </Text>
+              )}
+              {inNestRange && <IconSymbol name="checkmark" size={12} color={colors.foreground} />}
+              <Text style={[st.clipName, { color: colors.foreground, flexShrink: 1 }]} numberOfLines={1}>
+                {clip.name}
+              </Text>
+            </View>
+          ) : (
+            <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>{clip.name}</Text>
+          )}
           <View style={st.clipInfo}>
-            <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
-              {formatTime(visualDuration)}
-            </Text>
+            {(!compound || clipWidth >= 90) && (
+              <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
+                {formatTime(visualDuration)}
+              </Text>
+            )}
             {speed !== 1 && (
               <Text style={[st.clipSpeed, { color: `${track.color}AA` }]}>
                 {speed}x
@@ -1931,7 +1999,7 @@ export function MultiTrackTimeline({
               </Text>
             )}
           </View>
-          {(track.type === "audio" || track.type === "bgm") && (
+          {!compound && (track.type === "audio" || track.type === "bgm") && (
             <ClipWaveform
               uri={clip.sourceUri}
               trimStart={visualTrimStart}
@@ -1967,10 +2035,10 @@ export function MultiTrackTimeline({
                 })}
             </View>
           )}
-        </View>
+        </ClipBody>
 
         {/* Right trim handle - large hit area */}
-        {showRightHandle && <TrimHandle
+        {!nestDraft && showRightHandle && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { right: 0 },
@@ -2534,8 +2602,49 @@ export function MultiTrackTimeline({
         </View>
       </ScrollView>
 
+      {nestDraft && (
+        <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
+          <Text style={{ color: colors.foreground }}>複合化する範囲の終端クリップをタップ</Text>
+          {nestCandidate && !nestCandidate.ok && (
+            <Text testID="clip-nest-error" accessibilityLiveRegion="polite" style={{ color: colors.foreground }}>
+              {nestRejectionMessage(nestCandidate.reason)}
+            </Text>
+          )}
+          <View style={st.compoundActions}>
+            <Pressable
+              testID="clip-action-nest-confirm"
+              accessibilityRole="button"
+              accessibilityLabel={`${nestDraft.ids.length}個を複合化`}
+              accessibilityState={{ disabled: !nestCandidate?.ok }}
+              disabled={!nestCandidate?.ok}
+              onPress={() => {
+                if (!nestCandidate?.ok) return;
+                if (onNestCommit) onNestCommit(nestDraft.trackId, nestDraft.ids, nestCandidate.clipId);
+                else {
+                  onTracksChange(nestCandidate.tracks);
+                  selectClip(nestDraft.trackId, nestCandidate.clipId);
+                }
+                setNestDraft(null);
+              }}
+              style={[st.compoundAction, { borderColor: nestCandidate?.ok ? colors.primary : colors.border }]}
+            >
+              <Text style={{ color: nestCandidate?.ok ? colors.foreground : colors.muted }}>{nestDraft.ids.length}個を複合化</Text>
+            </Pressable>
+            <Pressable
+              testID="clip-action-nest-cancel"
+              accessibilityRole="button"
+              accessibilityLabel="キャンセル"
+              onPress={() => setNestDraft(null)}
+              style={[st.compoundAction, { borderColor: colors.border }]}
+            >
+              <Text style={{ color: colors.foreground }}>キャンセル</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {/* Selected clip controls */}
-      {selectedClipId && (() => {
+      {!nestDraft && selectedClipId && (() => {
         let selectedTrack: TimelineTrack | undefined;
         let selectedClip: TimelineClip | undefined;
         if (bodyTrimMode) {
@@ -2551,14 +2660,17 @@ export function MultiTrackTimeline({
         }
         if (!selectedTrack || !selectedClip) return null;
 
+        const compound = isCompoundClip(selectedClip);
+        const trackId = selectedTrack.id;
+        const clipId = selectedClip.id;
         const canSplit = splitSourceTime(selectedClip, currentTime) !== undefined;
 
         return (
           <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
             <View style={st.clipControlsHeader}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ flexDirection: "row", flexShrink: 1, minWidth: 0, alignItems: "center", gap: 6 }}>
                 <View style={[st.clipColorDot, { backgroundColor: selectedTrack.color }]} />
-                <Text style={[st.clipControlsTitle, { color: colors.foreground }]} numberOfLines={1}>
+                <Text style={[st.clipControlsTitle, { color: colors.foreground, flexShrink: 1 }]} numberOfLines={1}>
                   {selectedClip.name}
                 </Text>
               </View>
@@ -2612,6 +2724,32 @@ export function MultiTrackTimeline({
                 </Pressable>
               </View>
             </View>
+            {(compound || selectedTrack.clips.length >= 2) && (
+              <View style={st.compoundActions}>
+                <Pressable
+                  testID={compound ? "clip-action-unnest" : "clip-action-nest"}
+                  accessibilityRole="button"
+                  accessibilityLabel={compound ? "展開" : "複合化"}
+                  onPress={() => {
+                    if (compound) {
+                      if (onUnnestCommit) onUnnestCommit(trackId, clipId);
+                      else {
+                        const result = unnestClip(tracks, clipId, trackId);
+                        if (!result.ok) return;
+                        onTracksChange(result.tracks);
+                        selectClip(trackId, result.clipIds[0] ?? "");
+                      }
+                    } else {
+                      nestId.current = `clip_${Date.now()}_${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`;
+                      setNestDraft({ trackId, anchorId: clipId, ids: [clipId] });
+                    }
+                  }}
+                  style={({ pressed }) => [st.compoundAction, { borderColor: colors.border }, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={{ color: colors.foreground }}>{compound ? "展開" : "複合化"}</Text>
+                </Pressable>
+              </View>
+            )}
             <View style={st.clipControlsRow}>
               <View style={st.clipControlItem}>
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>速度</Text>
@@ -3032,6 +3170,20 @@ const st = StyleSheet.create({
     height: 14,
     borderRadius: 1,
     backgroundColor: "rgba(255,255,255,0.7)",
+  },
+  compoundActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  compoundAction: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 6,
   },
   clipBody: {
     flex: 1,

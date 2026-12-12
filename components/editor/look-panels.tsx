@@ -131,70 +131,92 @@ type ColorPanelProps = LookPanelProps & {
   updateColorAdj: (key: ColorAdjustmentKey, value: number) => void;
 };
 
+const adjustmentTarget = { minWidth: 44, minHeight: 44, justifyContent: "center" as const };
+
+export function ColorAdjustmentRows({
+  colors, styles, colorAdj, updateColorAdj, testPrefix,
+}: Pick<ColorPanelProps, "colors" | "styles" | "colorAdj" | "updateColorAdj"> & { testPrefix?: string }) {
+  const actionProps = (key: ColorAdjustmentKey, action: string, label: string, disabled = false) => testPrefix ? {
+    testID: `${testPrefix}-${key}-${action}`,
+    accessibilityRole: "button" as const,
+    accessibilityLabel: label,
+    accessibilityState: { disabled },
+    disabled,
+  } : {};
+  return (<>
+    {(Object.keys(COLOR_ADJUSTMENT_LABELS) as ColorAdjustmentKey[]).map((key) => {
+      const config = COLOR_ADJUSTMENT_LABELS[key];
+      const value = colorAdj[key];
+      const isDefault = value === DEFAULT_COLOR_ADJUSTMENTS[key];
+      const range = config.max - config.min;
+      const pct = ((value - config.min) / range) * 100;
+
+      return (
+        <View key={key} style={{ marginBottom: 12 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <IconSymbol name={config.icon as any} size={14} color={isDefault ? colors.muted : colors.primary} />
+              <Text style={{ color: isDefault ? colors.muted : colors.foreground, fontSize: 13, fontWeight: "600" }}>
+                {config.label}
+              </Text>
+            </View>
+            <Pressable
+              {...actionProps(key, "reset", `${config.label}をリセット`)}
+              style={testPrefix ? adjustmentTarget : undefined}
+              onPress={() => updateColorAdj(key, DEFAULT_COLOR_ADJUSTMENTS[key])}
+            >
+              <Text style={{ color: isDefault ? colors.muted : colors.primary, fontSize: 12, fontWeight: "600" }}>
+                {value}{isDefault ? "" : " ↺"}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={styles.sliderRow}>
+            <Pressable {...actionProps(key, "minus", `${config.label}を下げる`, value <= config.min)} onPress={() => updateColorAdj(key, Math.max(config.min, value - 1))} style={({ pressed }) => [styles.fineBtn, testPrefix && adjustmentTarget, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
+              <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
+            </Pressable>
+            <View style={styles.sliderTrack}>
+              {/* Center line for bipolar sliders */}
+              {config.min < 0 && (
+                <View style={{ position: "absolute", left: "50%", top: 4, bottom: 4, width: 1, backgroundColor: `${colors.muted}40` }} />
+              )}
+              <View
+                style={[
+                  styles.sliderFill,
+                  config.min < 0
+                    ? value >= 0
+                      ? { left: "50%", width: `${(value / config.max) * 50}%`, backgroundColor: colors.primary }
+                      : { right: "50%", width: `${(Math.abs(value) / Math.abs(config.min)) * 50}%`, backgroundColor: colors.warning, left: undefined }
+                    : { width: `${pct}%`, backgroundColor: colors.primary },
+                ]}
+              />
+            </View>
+            <Pressable {...actionProps(key, "plus", `${config.label}を上げる`, value >= config.max)} onPress={() => updateColorAdj(key, Math.min(config.max, value + 1))} style={({ pressed }) => [styles.fineBtn, testPrefix && adjustmentTarget, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
+              <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
+            </Pressable>
+            <TextInput
+              {...(testPrefix ? { testID: `${testPrefix}-${key}-value`, accessibilityRole: "spinbutton" as const, accessibilityLabel: config.label } : {})}
+              value={String(value)}
+              onChangeText={(val) => {
+                const n = parseInt(val);
+                if (!isNaN(n)) updateColorAdj(key, Math.max(config.min, Math.min(config.max, n)));
+              }}
+              keyboardType="numbers-and-punctuation"
+              style={[styles.numberInput, testPrefix && adjustmentTarget, { color: colors.foreground, borderColor: colors.border }]}
+            />
+          </View>
+        </View>
+      );
+    })}
+  </>);
+}
+
 export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj }: ColorPanelProps) {
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
 
-        {(Object.keys(COLOR_ADJUSTMENT_LABELS) as ColorAdjustmentKey[]).map((key) => {
-          const config = COLOR_ADJUSTMENT_LABELS[key];
-          const value = colorAdj[key];
-          const isDefault = value === DEFAULT_COLOR_ADJUSTMENTS[key];
-          const range = config.max - config.min;
-          const pct = ((value - config.min) / range) * 100;
-
-          return (
-            <View key={key} style={{ marginBottom: 12 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <IconSymbol name={config.icon as any} size={14} color={isDefault ? colors.muted : colors.primary} />
-                  <Text style={{ color: isDefault ? colors.muted : colors.foreground, fontSize: 13, fontWeight: "600" }}>
-                    {config.label}
-                  </Text>
-                </View>
-                <Pressable onPress={() => updateColorAdj(key, DEFAULT_COLOR_ADJUSTMENTS[key])}>
-                  <Text style={{ color: isDefault ? colors.muted : colors.primary, fontSize: 12, fontWeight: "600" }}>
-                    {value}{isDefault ? "" : " ↺"}
-                  </Text>
-                </Pressable>
-              </View>
-              <View style={styles.sliderRow}>
-                <Pressable onPress={() => updateColorAdj(key, Math.max(config.min, value - 1))} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
-                </Pressable>
-                <View style={styles.sliderTrack}>
-                  {/* Center line for bipolar sliders */}
-                  {config.min < 0 && (
-                    <View style={{ position: "absolute", left: "50%", top: 4, bottom: 4, width: 1, backgroundColor: `${colors.muted}40` }} />
-                  )}
-                  <View
-                    style={[
-                      styles.sliderFill,
-                      config.min < 0
-                        ? value >= 0
-                          ? { left: "50%", width: `${(value / config.max) * 50}%`, backgroundColor: colors.primary }
-                          : { right: "50%", width: `${(Math.abs(value) / Math.abs(config.min)) * 50}%`, backgroundColor: colors.warning, left: undefined }
-                        : { width: `${pct}%`, backgroundColor: colors.primary },
-                    ]}
-                  />
-                </View>
-                <Pressable onPress={() => updateColorAdj(key, Math.min(config.max, value + 1))} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-                </Pressable>
-                <TextInput
-                  value={String(value)}
-                  onChangeText={(val) => {
-                    const n = parseInt(val);
-                    if (!isNaN(n)) updateColorAdj(key, Math.max(config.min, Math.min(config.max, n)));
-                  }}
-                  keyboardType="numbers-and-punctuation"
-                  style={[styles.numberInput, { color: colors.foreground, borderColor: colors.border }]}
-                />
-              </View>
-            </View>
-          );
-        })}
+        <ColorAdjustmentRows colors={colors} styles={styles} colorAdj={colorAdj} updateColorAdj={updateColorAdj} />
 
         {/* Reset all */}
         <Pressable
