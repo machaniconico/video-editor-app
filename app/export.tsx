@@ -25,6 +25,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useEditor } from "@/lib/editor-context";
 import { formatExportError } from "@/lib/export-error-messages";
+import { exportInterchangeFile, InterchangeExportError, type InterchangeFormat } from "@/lib/export-interchange";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
 
@@ -72,6 +73,11 @@ const FPS_OPTIONS: { key: FPS; label: string }[] = [
 const CODEC_OPTIONS: { key: Codec; label: string; desc: string }[] = [
   { key: "h264", label: "H.264", desc: "互換性が高い" },
   { key: "h265", label: "H.265 (HEVC)", desc: "高圧縮・高画質" },
+];
+
+const INTERCHANGE_OPTIONS: { format: InterchangeFormat; label: string; editors: string }[] = [
+  { format: "fcpxml", label: "FCPXML (.fcpxml)", editors: "Final Cut Pro / DaVinci Resolve" },
+  { format: "edl", label: "EDL (.edl)", editors: "Premiere Pro / DaVinci Resolve" },
 ];
 
 function customSizeError(issue: CustomSizeIssue, aspectRatio: string | undefined): string {
@@ -133,6 +139,10 @@ export default function ExportScreen() {
   const mounted = useRef(false);
   const [saving, setSaving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const interchangePending = useRef(false);
+  const [interchangeBusy, setInterchangeBusy] = useState<InterchangeFormat | null>(null);
+  const [interchangeStatus, setInterchangeStatus] = useState<{ text: string; error?: boolean }>();
+  const interchangeDisabled = interchangeBusy !== null || customError !== null;
 
   const requestCancel = useCallback(() => {
     if (activeExport.current?.cancel()) {
@@ -153,6 +163,12 @@ export default function ExportScreen() {
   useEffect(() => {
     if (Platform.OS === "ios" && customError) AccessibilityInfo.announceForAccessibility(customError);
   }, [customError]);
+
+  useEffect(() => {
+    if (Platform.OS === "ios" && interchangeStatus) {
+      AccessibilityInfo.announceForAccessibility(interchangeStatus.text);
+    }
+  }, [interchangeStatus]);
 
   useEffect(() => {
     if (Platform.OS === "ios" && exportState === "error" && exportError) {
@@ -176,6 +192,29 @@ export default function ExportScreen() {
   const progressStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
   }));
+
+  const startInterchange = async (format: InterchangeFormat) => {
+    if (!project || interchangePending.current) return;
+    if (customSize && customSize.issue !== null) return;
+    interchangePending.current = true;
+    setInterchangeBusy(format);
+    setInterchangeStatus({ text: `${format.toUpperCase()} を書き出し中…` });
+    try {
+      const size = customSize ?? resolveOutputSize(project.aspectRatio, quality);
+      const { filename } = await exportInterchangeFile(project, format, { fps, width: size.width, height: size.height });
+      if (mounted.current) setInterchangeStatus({ text: `${filename} を作成しました。` });
+    } catch (error) {
+      if (mounted.current) {
+        const text = error instanceof RangeError || error instanceof InterchangeExportError
+          ? error.message
+          : "書き出せませんでした。もう一度お試しください。";
+        setInterchangeStatus({ text, error: true });
+      }
+    } finally {
+      interchangePending.current = false;
+      if (mounted.current) setInterchangeBusy(null);
+    }
+  };
 
   const startExport = useCallback(async (opts?: { omit: readonly string[] }) => {
     if (!project || activeExport.current || Platform.OS === "web") return;
@@ -566,6 +605,48 @@ export default function ExportScreen() {
               <Text style={styles.exportButtonText}>エクスポート開始</Text>
             </Pressable>
 
+            <View style={styles.interchangeSection}>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
+                編集ソフト連携
+              </Text>
+              {INTERCHANGE_OPTIONS.map(({ format, label, editors }) => (
+                <Pressable
+                  key={format}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityHint={editors}
+                  accessibilityState={{ disabled: interchangeDisabled, busy: interchangeBusy === format }}
+                  disabled={interchangeDisabled}
+                  onPress={() => void startInterchange(format)}
+                  style={({ pressed, focused, hovered }: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
+                    styles.optionRow,
+                    styles.interchangeButton,
+                    {
+                      backgroundColor: interchangeBusy !== null ? colors.background : colors.surface,
+                      borderColor: pressed || focused || hovered ? colors.foreground : `${colors.foreground}66`,
+                      opacity: customError !== null ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.optionInfo}>
+                    <Text style={[styles.interchangeLabel, { color: colors.foreground }]}>{label}</Text>
+                    <Text style={[styles.interchangeEditors, { color: colors.foreground }]}>{editors}</Text>
+                  </View>
+                  {interchangeBusy === format
+                    ? <ActivityIndicator color={colors.foreground} />
+                    : <IconSymbol name="square.and.arrow.up" size={20} color={colors.foreground} />}
+                </Pressable>
+              ))}
+              <Text
+                role={Platform.OS === "web" ? "status" : undefined}
+                accessibilityLiveRegion="polite"
+                aria-live={Platform.OS === "web" ? "polite" : undefined}
+                style={[styles.interchangeStatus, { color: interchangeStatus?.error ? colors.error : colors.foreground }]}
+              >
+                {interchangeStatus?.text}
+              </Text>
+            </View>
+
             <View style={{ height: 40 }} />
           </ScrollView>
         )}
@@ -822,6 +903,24 @@ const styles = StyleSheet.create({
   },
   optionInfo: {
     flex: 1,
+  },
+  interchangeSection: {
+    marginTop: 28,
+  },
+  interchangeButton: {
+    minHeight: 48,
+    gap: 12,
+  },
+  interchangeLabel: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  interchangeEditors: {
+    fontSize: 13,
+    marginTop: 4,
+  },
+  interchangeStatus: {
+    fontSize: 14,
   },
   customSize: {
     gap: 8,
