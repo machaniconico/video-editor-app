@@ -13,13 +13,30 @@ export class InterchangeExportError extends Error {
   }
 }
 
-function exportFilename(title: string, format: InterchangeFormat): string {
+export function exportFilename(title: string, format: InterchangeFormat | "wav"): string {
   const safe = cleanInterchangeText(title).normalize("NFC").replace(/[<>:"/\\|?*\u2028\u2029]/g, "_")
     .trim().replace(/^[. ]+|[. ]+$/g, "");
   // Keep the filename under common file-system byte limits, including Unicode titles.
   const stem = [...safe].slice(0, 60).join("").replace(/[. ]+$/g, "");
   const reserved = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i;
   return `${reserved.test(stem) ? "_" : ""}${stem || "project"}.${format}`;
+}
+
+export function downloadExportBlob(filename: string, part: BlobPart, type: string): void {
+  if (typeof document === "undefined" || !document.body || typeof Blob !== "function"
+    || typeof globalThis.URL?.createObjectURL !== "function") return;
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([part], { type }));
+  link.href = url;
+  link.download = filename;
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    // Some browsers consume the URL after the click handler returns.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 export async function exportInterchangeFile(
@@ -45,19 +62,6 @@ export async function exportInterchangeFile(
     await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: filename });
     return { ...result, uri: file.uri };
   }
-  if (typeof document !== "undefined" && document.body && typeof URL.createObjectURL === "function") {
-    const url = URL.createObjectURL(new Blob([content], { type: `${mimeType};charset=utf-8` }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    try {
-      document.body.appendChild(link);
-      link.click();
-    } finally {
-      link.remove();
-      // Some browsers consume the URL after the click handler returns.
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  }
+  downloadExportBlob(filename, content, `${mimeType};charset=utf-8`);
   return result;
 }

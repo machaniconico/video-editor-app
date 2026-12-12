@@ -23,7 +23,9 @@ import Animated, {
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { AudioServiceError } from "@/lib/audio-service";
 import { useEditor } from "@/lib/editor-context";
+import { exportAudioOnly } from "@/lib/export-audio";
 import { formatExportError } from "@/lib/export-error-messages";
 import { exportInterchangeFile, InterchangeExportError, type InterchangeFormat } from "@/lib/export-interchange";
 import { startAwakeExport } from "@/lib/export-keep-awake";
@@ -75,9 +77,12 @@ const CODEC_OPTIONS: { key: Codec; label: string; desc: string }[] = [
   { key: "h265", label: "H.265 (HEVC)", desc: "高圧縮・高画質" },
 ];
 
-const INTERCHANGE_OPTIONS: { format: InterchangeFormat; label: string; editors: string }[] = [
-  { format: "fcpxml", label: "FCPXML (.fcpxml)", editors: "Final Cut Pro / DaVinci Resolve" },
-  { format: "edl", label: "EDL (.edl)", editors: "Premiere Pro / DaVinci Resolve" },
+type ProExportFormat = InterchangeFormat | "wav";
+
+const INTERCHANGE_OPTIONS: { format: ProExportFormat; label: string; description: string }[] = [
+  { format: "fcpxml", label: "FCPXML (.fcpxml)", description: "Final Cut Pro / DaVinci Resolve" },
+  { format: "edl", label: "EDL (.edl)", description: "Premiere Pro / DaVinci Resolve" },
+  { format: "wav", label: "音声のみ (.wav)", description: "タイムラインの音声をミックスして書き出す" },
 ];
 
 function customSizeError(issue: CustomSizeIssue, aspectRatio: string | undefined): string {
@@ -140,9 +145,8 @@ export default function ExportScreen() {
   const [saving, setSaving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const interchangePending = useRef(false);
-  const [interchangeBusy, setInterchangeBusy] = useState<InterchangeFormat | null>(null);
+  const [interchangeBusy, setInterchangeBusy] = useState<ProExportFormat | null>(null);
   const [interchangeStatus, setInterchangeStatus] = useState<{ text: string; error?: boolean }>();
-  const interchangeDisabled = interchangeBusy !== null || customError !== null;
 
   const requestCancel = useCallback(() => {
     if (activeExport.current?.cancel()) {
@@ -193,19 +197,25 @@ export default function ExportScreen() {
     width: `${progress.value * 100}%`,
   }));
 
-  const startInterchange = async (format: InterchangeFormat) => {
-    if (!project || interchangePending.current) return;
-    if (customSize && customSize.issue !== null) return;
+  const startInterchange = async (format: ProExportFormat) => {
+    if (!project || !mounted.current || interchangePending.current) return;
+    if (format !== "wav" && customSize && customSize.issue !== null) return;
     interchangePending.current = true;
     setInterchangeBusy(format);
     setInterchangeStatus({ text: `${format.toUpperCase()} を書き出し中…` });
     try {
-      const size = customSize ?? resolveOutputSize(project.aspectRatio, quality);
-      const { filename } = await exportInterchangeFile(project, format, { fps, width: size.width, height: size.height });
+      let filename: string;
+      if (format === "wav") {
+        ({ filename } = await exportAudioOnly(project));
+      } else {
+        const size = customSize?.issue === null ? customSize : resolveOutputSize(project.aspectRatio, quality);
+        ({ filename } = await exportInterchangeFile(project, format, { fps, width: size.width, height: size.height }));
+      }
       if (mounted.current) setInterchangeStatus({ text: `${filename} を作成しました。` });
     } catch (error) {
       if (mounted.current) {
-        const text = error instanceof RangeError || error instanceof InterchangeExportError
+        const text = error instanceof InterchangeExportError || error instanceof AudioServiceError
+          || (format !== "wav" && error instanceof RangeError)
           ? error.message
           : "書き出せませんでした。もう一度お試しください。";
         setInterchangeStatus({ text, error: true });
@@ -607,36 +617,42 @@ export default function ExportScreen() {
 
             <View style={styles.interchangeSection}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
-                編集ソフト連携
+                編集ソフト連携・音声書き出し
               </Text>
-              {INTERCHANGE_OPTIONS.map(({ format, label, editors }) => (
-                <Pressable
-                  key={format}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  accessibilityHint={editors}
-                  accessibilityState={{ disabled: interchangeDisabled, busy: interchangeBusy === format }}
-                  disabled={interchangeDisabled}
-                  onPress={() => void startInterchange(format)}
-                  style={({ pressed, focused, hovered }: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
-                    styles.optionRow,
-                    styles.interchangeButton,
-                    {
-                      backgroundColor: interchangeBusy !== null ? colors.background : colors.surface,
-                      borderColor: pressed || focused || hovered ? colors.foreground : `${colors.foreground}66`,
-                      opacity: customError !== null ? 0.5 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.optionInfo}>
-                    <Text style={[styles.interchangeLabel, { color: colors.foreground }]}>{label}</Text>
-                    <Text style={[styles.interchangeEditors, { color: colors.foreground }]}>{editors}</Text>
-                  </View>
-                  {interchangeBusy === format
-                    ? <ActivityIndicator color={colors.foreground} />
-                    : <IconSymbol name="square.and.arrow.up" size={20} color={colors.foreground} />}
-                </Pressable>
-              ))}
+              {INTERCHANGE_OPTIONS.map(({ format, label, description }) => {
+                const busy = interchangeBusy === format;
+                const wavUnavailable = format === "wav" && Platform.OS !== "web";
+                const subtitle = wavUnavailable ? "Web 版でご利用いただけます" : description;
+                const disabled = wavUnavailable || interchangeBusy !== null || (format !== "wav" && customError !== null);
+                return (
+                  <Pressable
+                    key={format}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityHint={subtitle}
+                    accessibilityState={{ disabled, busy }}
+                    disabled={disabled}
+                    onPress={() => void startInterchange(format)}
+                    style={({ pressed, focused, hovered }: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
+                      styles.optionRow,
+                      styles.interchangeButton,
+                      {
+                        backgroundColor: interchangeBusy !== null ? colors.background : colors.surface,
+                        borderColor: pressed || focused || hovered ? colors.foreground : `${colors.foreground}66`,
+                        opacity: disabled && !busy ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.optionInfo}>
+                      <Text style={[styles.interchangeLabel, { color: colors.foreground }]}>{label}</Text>
+                      <Text style={[styles.interchangeDescription, { color: colors.foreground }]}>{subtitle}</Text>
+                    </View>
+                    {busy
+                      ? <ActivityIndicator color={colors.foreground} />
+                      : <IconSymbol name="square.and.arrow.up" size={20} color={colors.foreground} />}
+                  </Pressable>
+                );
+              })}
               <Text
                 role={Platform.OS === "web" ? "status" : undefined}
                 accessibilityLiveRegion="polite"
@@ -894,6 +910,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   optionRow: {
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     padding: 14,
@@ -908,14 +925,13 @@ const styles = StyleSheet.create({
     marginTop: 28,
   },
   interchangeButton: {
-    minHeight: 48,
     gap: 12,
   },
   interchangeLabel: {
     fontSize: 16,
     fontWeight: "600",
   },
-  interchangeEditors: {
+  interchangeDescription: {
     fontSize: 13,
     marginTop: 4,
   },
