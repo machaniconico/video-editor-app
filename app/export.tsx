@@ -24,10 +24,11 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useEditor } from "@/lib/editor-context";
+import { formatExportError } from "@/lib/export-error-messages";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
 
-import { ExportError, ExportUnavailableError, ExportUnsupportedError, type ReverseUnsupportedReason } from "@/lib/export-runner";
+import { ExportError, ExportUnsupportedError, type ReverseUnsupportedReason } from "@/lib/export-runner";
 import { resolveCustomSizeInput, resolveOutputSize, type CustomSizeIssue } from "@/lib/render-plan/size";
 
 type ExportState = "settings" | "exporting" | "complete" | "error" | "unsupported";
@@ -122,7 +123,7 @@ export default function ExportScreen() {
     : null;
   const customStatusId = `custom-size-status-${useId()}`;
   const [progressMessage, setProgressMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [exportError, setExportError] = useState<ReturnType<typeof formatExportError> | null>(null);
   const [exportedUri, setExportedUri] = useState<string | null>(null);
   const [unsupported, setUnsupported] = useState<string[]>([]);
   const [reverseReason, setReverseReason] = useState<ReverseUnsupportedReason>();
@@ -152,6 +153,14 @@ export default function ExportScreen() {
   useEffect(() => {
     if (Platform.OS === "ios" && customError) AccessibilityInfo.announceForAccessibility(customError);
   }, [customError]);
+
+  useEffect(() => {
+    if (Platform.OS === "ios" && exportState === "error" && exportError) {
+      AccessibilityInfo.announceForAccessibility(
+        [exportError.title, exportError.message, exportError.recoveryHint].filter(Boolean).join(" "),
+      );
+    }
+  }, [exportState, exportError]);
 
   useEffect(() => {
     if (exportState !== "exporting" && exportState !== "unsupported") return;
@@ -223,9 +232,7 @@ export default function ExportScreen() {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         return;
       }
-      setErrorMessage(error instanceof ExportUnavailableError
-        ? "書き出しには iOS または Android の開発ビルドが必要です。"
-        : error instanceof Error ? error.message : "エクスポートに失敗しました");
+      setExportError(formatExportError(error));
       setExportState("error");
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
@@ -258,7 +265,7 @@ export default function ExportScreen() {
 
   const handleRetry = useCallback(() => {
     setExportState("settings");
-    setErrorMessage("");
+    setExportError(null);
     progress.value = 0;
   }, [progress]);
 
@@ -684,30 +691,53 @@ export default function ExportScreen() {
           </View>
         )}
 
-        {exportState === "error" && (
-          <View style={styles.center}>
-            <View style={[styles.successIcon, { backgroundColor: `${colors.error}20` }]}>
+        {exportState === "error" && exportError && (
+          <ScrollView contentContainerStyle={[styles.center, styles.errorContent]}>
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.successIcon, { backgroundColor: `${colors.error}20` }]}
+            >
               <IconSymbol name="xmark" size={48} color={colors.error} />
             </View>
-            <Text style={[styles.completeTitle, { color: colors.foreground }]}>
-              エクスポート失敗
-            </Text>
-            <Text style={[styles.completeHint, { color: colors.muted }]}>
-              {errorMessage}
-            </Text>
-            <View style={styles.completeActions}>
+            <View
+              accessible
+              accessibilityRole="alert"
+              accessibilityLiveRegion={Platform.OS === "android" ? "assertive" : undefined}
+              style={styles.errorBlock}
+            >
+              <Text style={[styles.completeTitle, styles.errorTitle, { color: colors.foreground }]}>
+                {exportError.title}
+              </Text>
+              <Text style={[styles.errorMessage, { color: colors.foreground }]}>
+                {exportError.message}
+              </Text>
+              {exportError.recoveryHint && (
+                <View style={[styles.recoveryCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <Text style={[styles.recoveryText, { color: colors.foreground }]}>
+                    {exportError.recoveryHint}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <View style={[styles.completeActions, styles.errorBlock]}>
+              {exportError.canRetry && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="書き出し設定に戻ります"
+                  onPress={handleRetry}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    { backgroundColor: colors.foreground },
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <IconSymbol name="arrow.clockwise" size={20} color={colors.background} />
+                  <Text style={[styles.actionBtnText, { color: colors.background }]}>再試行</Text>
+                </Pressable>
+              )}
               <Pressable
-                onPress={handleRetry}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  { backgroundColor: colors.primary },
-                  pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
-                ]}
-              >
-                <IconSymbol name="arrow.clockwise" size={20} color="#FFFFFF" />
-                <Text style={styles.actionBtnText}>再試行</Text>
-              </Pressable>
-              <Pressable
+                accessibilityRole="button"
                 onPress={() => router.back()}
                 style={({ pressed }) => [
                   styles.actionBtn,
@@ -715,10 +745,10 @@ export default function ExportScreen() {
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={[styles.actionBtnText, { color: colors.foreground }]}>戻る</Text>
+                <Text style={[styles.actionBtnText, { color: colors.foreground }]}>編集に戻る</Text>
               </Pressable>
             </View>
-          </View>
+          </ScrollView>
         )}
       </View>
     </ScreenContainer>
@@ -880,6 +910,35 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 32,
     textAlign: "center",
+  },
+  errorContent: {
+    flex: 0,
+    flexGrow: 1,
+    padding: 24,
+  },
+  errorBlock: {
+    width: "100%",
+    maxWidth: 440,
+  },
+  errorTitle: {
+    textAlign: "center",
+  },
+  errorMessage: {
+    fontSize: 15,
+    lineHeight: 23,
+    marginTop: 8,
+    marginBottom: 20,
+    textAlign: "center",
+  },
+  recoveryCard: {
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  recoveryText: {
+    fontSize: 14,
+    lineHeight: 21,
   },
   completeActions: {
     flexDirection: "row",

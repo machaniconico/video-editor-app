@@ -20,6 +20,7 @@ import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
+import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
@@ -355,6 +356,13 @@ export default function EditorScreen() {
   const previewWidthRef = useRef(0);
 
   const goToExport = useCallback(() => {
+    try {
+      player.pause();
+    } catch {
+      // The player may already have been released during a source change.
+    }
+    if (Platform.OS === "web") getWebVideoElement()?.pause();
+    setPlayingState({ player, isPlaying: false });
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
@@ -363,7 +371,7 @@ export default function EditorScreen() {
       pathname: "/export",
       params: previewWidthRef.current > 0 ? { previewWidth: String(Math.round(previewWidthRef.current)) } : {},
     } as any);
-  }, [applyChanges, router]);
+  }, [applyChanges, getWebVideoElement, player, router]);
 
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
@@ -523,12 +531,28 @@ export default function EditorScreen() {
   }, [project]);
 
   // ---- Audio Tools Panel (Beat Markers, Noise Reduction, Voice Over) ----
+  const voiceRecorder = useRef<ReturnType<typeof createVoiceRecorder> | null>(null);
+  const recordingPending = useRef(false);
+  const [voiceStatus, setVoiceStatus] = useState<"idle" | "starting" | "recording" | "stopping">("idle");
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  useEffect(() => () => {
+    const recorder = voiceRecorder.current;
+    voiceRecorder.current = null;
+    if (recorder?.isRecording()) void recorder.stop().catch(() => {});
+  }, []);
+
   const toggleVoiceOver = async () => {
+    if (recordingPending.current) return;
+    const recorder = (voiceRecorder.current ??= createVoiceRecorder());
+    const stopping = recorder.isRecording();
+    recordingPending.current = true;
+    setVoiceStatus(stopping ? "stopping" : "starting");
+    setAudioError(null);
     try {
-      const { createVoiceRecorder } = require("@/lib/audio-service");
-      const recorder = createVoiceRecorder();
-      if (recorder.isRecording()) {
+      if (stopping) {
         const uri = await recorder.stop();
+        if (voiceRecorder.current !== recorder) return;
         // Add as a new audio track
         const newTrack = {
           id: `track_vo_${Date.now()}`,
@@ -551,26 +575,35 @@ export default function EditorScreen() {
           color: "#F59E0B",
         };
         setTracks((prev) => [...prev, newTrack]);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
         await recorder.start();
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+        // The permission request or preparation can finish after unmount.
+        if (voiceRecorder.current !== recorder) {
+          if (recorder.isRecording()) await recorder.stop();
+          return;
+        }
+        if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
       }
-    } catch (e: any) {
-      console.warn("Voice recording error:", e);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } catch (error) {
+      if (voiceRecorder.current !== recorder) return;
+      setAudioError(error instanceof AudioServiceError ? error.message : "録音できませんでした。");
+      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      recordingPending.current = false;
+      if (voiceRecorder.current === recorder) setVoiceStatus(recorder.isRecording() ? "recording" : "idle");
     }
   };
 
   const extractProjectAudio = async () => {
     if (!project) return;
+    setAudioError(null);
     try {
-      const { extractAudio } = require("@/lib/audio-service");
       await extractAudio(project.videoUri);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e: any) {
-      console.warn("Audio extraction error:", e);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      setAudioError(error instanceof AudioServiceError ? error.message : "音声を抽出できませんでした。");
+      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     }
   };
 
@@ -721,7 +754,7 @@ export default function EditorScreen() {
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
     color: { colorAdj, setColorAdj, updateColorAdj },
     sticker: { stickers, setStickers, selectedStickerId, addSticker },
-    audio: { beatMarkers, setBeatMarkers, onToggleVoiceOver: toggleVoiceOver, onExtractAudio: extractProjectAudio },
+    audio: { beatMarkers, setBeatMarkers, voiceStatus, audioError, onToggleVoiceOver: toggleVoiceOver, onExtractAudio: extractProjectAudio },
     markers: { markers, setMarkers, markerColor, setMarkerColor, markerLabel, setMarkerLabel },
     loudness: { loudnessTarget, setLoudnessTarget },
   });

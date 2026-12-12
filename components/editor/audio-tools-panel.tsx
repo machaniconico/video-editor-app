@@ -1,5 +1,5 @@
-import type { Dispatch, SetStateAction } from "react";
-import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -27,6 +27,8 @@ type AudioToolsPanelProps = {
   currentPlaybackTime: number;
   tracks: TimelineTrack[];
   setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
+  voiceStatus: "idle" | "starting" | "recording" | "stopping";
+  audioError: string | null;
   onToggleVoiceOver: () => void;
   onExtractAudio: () => void;
 };
@@ -41,9 +43,23 @@ export function AudioToolsPanel({
   currentPlaybackTime,
   tracks,
   setTracks,
+  voiceStatus,
+  audioError,
   onToggleVoiceOver,
   onExtractAudio,
 }: AudioToolsPanelProps) {
+  const recordingPending = voiceStatus === "starting" || voiceStatus === "stopping";
+  const voiceLabel = {
+    idle: "録音を開始",
+    starting: "録音の準備中…",
+    recording: "録音を停止",
+    stopping: "録音を保存中…",
+  }[voiceStatus];
+
+  useEffect(() => {
+    if (Platform.OS === "ios" && audioError) AccessibilityInfo.announceForAccessibility(audioError);
+  }, [audioError]);
+
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
@@ -129,27 +145,32 @@ export function AudioToolsPanel({
         {/* Voice Over */}
         <Text style={[styles.subLabel, { color: colors.muted, marginTop: 8 }]}>ボイスオーバー</Text>
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: recordingPending, busy: recordingPending }}
+          disabled={recordingPending}
           onPress={onToggleVoiceOver}
           style={({ pressed }) => [
             styles.effectRow,
-            { borderColor: colors.border, marginBottom: 6 },
+            { borderColor: colors.border, marginBottom: 6, minHeight: 44 },
             pressed && { opacity: 0.7 },
           ]}
         >
-          <IconSymbol name="mic" size={20} color={colors.error} />
+          <IconSymbol name="mic" size={20} color={voiceStatus === "recording" ? colors.error : colors.foreground} />
           <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>録音開始 / 停止</Text>
-            <Text style={{ color: colors.muted, fontSize: 11 }}>再生位置から音声を録音してトラックに追加</Text>
+            <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>{voiceLabel}</Text>
+            <Text style={{ color: colors.foreground, fontSize: 12 }}>
+              {voiceStatus === "recording" ? "録音中" : "録音した音声をトラックに追加"}
+            </Text>
           </View>
-          <IconSymbol name="circle.fill" size={12} color={colors.error} />
         </Pressable>
 
         {/* Audio extraction */}
         <Pressable
+          accessibilityRole="button"
           onPress={onExtractAudio}
           style={({ pressed }) => [
             styles.effectRow,
-            { borderColor: colors.border, marginBottom: 12 },
+            { borderColor: colors.border, marginBottom: 12, minHeight: 44 },
             pressed && { opacity: 0.7 },
           ]}
         >
@@ -159,6 +180,15 @@ export function AudioToolsPanel({
             <Text style={{ color: colors.muted, fontSize: 11 }}>動画から音声だけを分離</Text>
           </View>
         </Pressable>
+        {audioError && (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion={Platform.OS === "android" ? "assertive" : undefined}
+            style={{ color: colors.foreground, fontSize: 14, lineHeight: 21, marginBottom: 12 }}
+          >
+            {audioError}
+          </Text>
+        )}
 
         <Pressable
           onPress={onApply}
