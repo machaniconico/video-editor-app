@@ -93,7 +93,7 @@ final class FrameRenderer: @unchecked Sendable {
     try Task.checkCancellation()
     let image: CGImage
     if let instruction = media.video.instructions.compactMap({ $0 as? PlanInstruction })
-      .first(where: { $0.timeRange.containsTime(time) }), instruction.source == nil {
+      .first(where: { $0.timeRange.containsTime(time) }), instruction.source == nil, instruction.fade?.held == nil {
       let bounds = CGRect(origin: .zero, size: media.video.renderSize)
       guard let frame = PlanCompositor.image(for: instruction, bounds: bounds, time: time),
             let rendered = PlanCompositor.makeContext().createCGImage(

@@ -1,10 +1,10 @@
-import type { BlendMode, TransitionType } from "../editor-context";
+import type { BlendMode } from "../editor-context";
 
 export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "time.freeze";
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "time.freeze" | "trans.fade";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -57,6 +57,11 @@ export interface VideoLayer {
   segments: VideoSegment[];
 }
 
+export interface TransitionIn {
+  type: "fade";
+  durationSec: Sec;
+}
+
 export interface VideoSegment {
   clipId: string;
   uri: string;
@@ -66,7 +71,7 @@ export interface VideoSegment {
   sourceOut: Sec;
   speed: number;
   fit: "contain";
-  transitionIn?: { type: TransitionType; durationSec: Sec };
+  transitionIn?: TransitionIn;
   /** The segment's picture pixels pass through `luts[lutId]`. Padding, background and text do not. */
   look?: { lutId: string };
   geom?: {

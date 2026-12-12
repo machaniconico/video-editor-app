@@ -990,7 +990,7 @@ describe("compileBaselinePlan 幾何と調整トラック", () => {
       expect(plan.videoLayers[0].segments[0].geom, label).toStrictEqual({ flipV: true });
       expectGeometryOnlyWire(plan, label);
     };
-    check(B(raw, ["key.opacity", "look.lut33", "time.freeze"]), "前提");
+    check(B(raw, ["key.opacity", "look.lut33", "time.freeze", "trans.fade"]), "前提");
 
     check(P(mig(raw), "include"), "include");
   });

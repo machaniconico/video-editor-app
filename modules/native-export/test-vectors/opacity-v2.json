@@ -11,7 +11,8 @@
     "key.opacity",
     "key.transform",
     "look.lut33",
-    "time.freeze"
+    "time.freeze",
+    "trans.fade"
   ],
   "plans": {
     "valid": [

@@ -39,6 +39,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "key.transform": "位置・スケール・回転キーフレーム",
   "look.lut33": "フィルター・カラー調整",
   "time.freeze": "フリーズフレーム",
+  "trans.fade": "トランジション（フェード）",
 };
 
 function featureList(missing: readonly string[]): string {

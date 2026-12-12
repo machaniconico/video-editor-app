@@ -2,6 +2,7 @@ package expo.modules.nativeexport
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.opengl.GLES20
@@ -28,6 +29,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
+import kotlin.math.roundToInt
 
 @UnstableApi
 internal class FrameRenderer(private val lock: Any) {
@@ -35,17 +37,24 @@ internal class FrameRenderer(private val lock: Any) {
     @Volatile var cancellation: ExportFailure? = null
     var extractor: ExperimentalFrameExtractor? = null
     var processor: VideoFrameProcessor? = null
-    var unqueuedBitmap: Bitmap? = null
+    val bitmaps = mutableSetOf<Bitmap>()
+    var renderVersion = 0
+      private set
 
     fun checkCancelled() { cancellation?.let { throw it } }
 
-    fun release() {
+    fun releaseRenderer() {
+      renderVersion++
       runCatching { extractor?.release() }
       runCatching { processor?.release() }
-      unqueuedBitmap?.recycle()
       extractor = null
       processor = null
-      unqueuedBitmap = null
+    }
+
+    fun release() {
+      releaseRenderer()
+      bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+      bitmaps.clear()
     }
   }
 
@@ -80,7 +89,14 @@ internal class FrameRenderer(private val lock: Any) {
         val output = destination(uri)
         val media = MediaComposition(context, plan, request::checkCancelled)
         val source = media.frameAt(time)
-        if (source is MediaComposition.FrameSource.Image) request.unqueuedBitmap = source.bitmap
+        when (source) {
+          is MediaComposition.FrameSource.Blend -> {
+            request.bitmaps.add(source.prior.bitmap)
+            (source.current as? MediaComposition.FrameSource.Image)?.let { request.bitmaps.add(it.bitmap) }
+          }
+          is MediaComposition.FrameSource.Image -> request.bitmaps.add(source.bitmap)
+          is MediaComposition.FrameSource.Video -> Unit
+        }
         request.checkCancelled()
         val receive: (Result<Bitmap>) -> Unit = { result ->
           try {
@@ -104,10 +120,9 @@ internal class FrameRenderer(private val lock: Any) {
             fail(request, error)
           }
         }
-        when (source) {
-          is MediaComposition.FrameSource.Video -> extract(context, request, source, receive)
-          is MediaComposition.FrameSource.Image -> renderBitmap(context, request, source, receive)
-        }
+        if (source is MediaComposition.FrameSource.Blend) {
+          renderBlend(context, request, source, receive)
+        } else render(context, request, source, receive)
       } catch (error: Exception) {
         fail(request, error)
       }
@@ -126,6 +141,89 @@ internal class FrameRenderer(private val lock: Any) {
     thread.quitSafely()
   }
 
+  // Each pass releases its Media3 resources before the next one starts. Late callbacks cannot
+  // act on a subsequent pass or publish a frame after cancellation.
+  private fun render(context: Context, request: Request, source: MediaComposition.FrameSource,
+                     receive: (Result<Bitmap>) -> Unit, codeValues: Boolean = false) {
+    request.checkCancelled()
+    val version = request.renderVersion
+    val complete: (Result<Bitmap>) -> Unit = { result ->
+      if (request.renderVersion != version || request.cancellation != null) {
+        result.getOrNull()?.recycle()
+      } else {
+        request.releaseRenderer()
+        if (source is MediaComposition.FrameSource.Image && request.bitmaps.remove(source.bitmap)) {
+          if (!source.bitmap.isRecycled) source.bitmap.recycle()
+        }
+        receive(result)
+      }
+    }
+    when (source) {
+      is MediaComposition.FrameSource.Video -> extract(context, request, source, complete)
+      is MediaComposition.FrameSource.Image -> renderBitmap(context, request, source, complete, codeValues)
+      is MediaComposition.FrameSource.Blend -> error("A fade can only mix two complete pictures")
+    }
+  }
+
+  private fun renderBlend(context: Context, request: Request, source: MediaComposition.FrameSource.Blend,
+                          receive: (Result<Bitmap>) -> Unit) {
+    fun finish(picture: Bitmap) {
+      if (source.effects.isEmpty()) {
+        receive(Result.success(picture))
+      } else {
+        request.bitmaps.add(picture)
+        render(context, request, MediaComposition.FrameSource.Image(picture, source.effects),
+          receive, codeValues = true)
+      }
+    }
+
+    render(context, request, source.prior, { first ->
+      try {
+        val prior = first.getOrThrow()
+        request.bitmaps.add(prior)
+        if (source.progress == 0.0) {
+          finish(prior)
+        } else {
+          render(context, request, source.current, { second ->
+            try {
+              val current = second.getOrThrow()
+              try {
+                mixPictures(prior, current, source.progress, request::checkCancelled)
+              } finally {
+                current.recycle()
+              }
+              finish(prior)
+            } catch (error: Exception) {
+              receive(Result.failure(error))
+            }
+          })
+        }
+      } catch (error: Exception) {
+        receive(Result.failure(error))
+      }
+    })
+  }
+
+  // Both inputs are opaque, output-sized pictures in encoded RGB. Reuse the mutable held bitmap.
+  private fun mixPictures(prior: Bitmap, current: Bitmap, progress: Double, checkCancelled: () -> Unit) {
+    check(prior.width == current.width && prior.height == current.height)
+    val from = IntArray(prior.width)
+    val to = IntArray(prior.width)
+    fun channel(a: Int, b: Int): Int = TransitionMath.mix(a.toDouble(), b.toDouble(), progress).roundToInt()
+    for (y in 0 until prior.height) {
+      checkCancelled()
+      prior.getPixels(from, 0, from.size, 0, y, from.size, 1)
+      current.getPixels(to, 0, to.size, 0, y, to.size, 1)
+      for (x in from.indices) {
+        val a = from[x]
+        val b = to[x]
+        from[x] = Color.rgb(channel(Color.red(a), Color.red(b)), channel(Color.green(a), Color.green(b)),
+          channel(Color.blue(a), Color.blue(b)))
+      }
+      prior.setPixels(from, 0, from.size, 0, y, from.size, 1)
+    }
+  }
+
   private fun extract(context: Context, request: Request, source: MediaComposition.FrameSource.Video,
                       receive: (Result<Bitmap>) -> Unit) {
     val extractor = ExperimentalFrameExtractor(context, ExperimentalFrameExtractor.Configuration.Builder().build())
@@ -139,7 +237,8 @@ internal class FrameRenderer(private val lock: Any) {
 
   // Synthetic gaps and EOF holds enter the same Media3 effects pipeline as export bitmap items.
   private fun renderBitmap(context: Context, request: Request, source: MediaComposition.FrameSource.Image,
-                           receive: (Result<Bitmap>) -> Unit) {
+                           receive: (Result<Bitmap>) -> Unit, codeValues: Boolean) {
+    val version = request.renderVersion
     val flipForReadback = MatrixTransformation { Matrix().apply { setScale(1f, -1f) } }
     val processor = DefaultVideoFrameProcessor.Factory.Builder()
       .setTextureOutput({ producer, texture, timestamp, _ ->
@@ -161,14 +260,14 @@ internal class FrameRenderer(private val lock: Any) {
         }
       }, 1)
       .build()
-      .create(context, DebugViewProvider.NONE, ColorInfo.SDR_BT709_LIMITED, true, execute,
+      .create(context, DebugViewProvider.NONE,
+        if (codeValues) ColorInfo.SRGB_BT709_FULL else ColorInfo.SDR_BT709_LIMITED, true, execute,
         object : VideoFrameProcessor.Listener {
           override fun onInputStreamRegistered(inputType: Int, format: Format, effects: List<Effect>) {
             val processor = request.processor ?: return
-            if (request.cancellation != null) return
+            if (request.cancellation != null || request.renderVersion != version) return
             try {
               check(processor.queueInputBitmap(source.bitmap, ConstantRateTimestampIterator(1_000_000L, 1f)))
-              request.unqueuedBitmap = null
               processor.signalEndOfInput()
             } catch (error: Exception) {
               receive(Result.failure(error))

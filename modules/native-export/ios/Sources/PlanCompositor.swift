@@ -17,6 +17,13 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     case still(CIImage, CGAffineTransform)
   }
 
+  struct Fade {
+    let start: Double
+    let duration: Double
+    let held: (picture: PlanInstruction, at: Double)?
+  }
+
+  let fade: Fade?
   let timeRange: CMTimeRange
   let source: Source?
   // Crop and flip of the segment, shared by played frames and the EOF hold.
@@ -34,13 +41,16 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let passthroughTrackID = kCMPersistentTrackID_Invalid
 
   var requiredSourceTrackIDs: [NSValue]? {
-    if case let .track(id, _) = source { return [NSNumber(value: id)] }
-    return []
+    var ids: [NSValue] = []
+    if case let .track(id, _) = source { ids.append(NSNumber(value: id)) }
+    if case let .track(id, _) = fade?.held?.picture.source { ids.append(NSNumber(value: id)) }
+    return ids
   }
 
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
-       background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false) {
+       background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false, fade: Fade? = nil) {
+    self.fade = fade
     self.requiresFrame = requiresFrame
     self.timeRange = range
     self.source = source
@@ -50,6 +60,12 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     self.transform = transform
     self.background = background
     self.texts = texts
+  }
+
+  func slice(from start: CMTime, to end: CMTime, fade: Fade? = nil) -> PlanInstruction {
+    PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
+                    opacity: opacity, transform: transform, background: background, texts: texts,
+                    requiresFrame: requiresFrame, fade: fade)
   }
 }
 
@@ -100,8 +116,21 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       request.finish(with: ExportFailure("E_INPUT_UNREADABLE", "Cannot decode the frozen source frame"))
       return
     }
+    var prior: CIImage?
+    if let held = instruction.fade?.held, case let .track(id, orientation) = held.picture.source {
+      guard let buffer = request.sourceFrame(byTrackID: id) else {
+        request.finish(with: ExportFailure("E_INPUT_UNREADABLE", "Cannot decode the transition's held frame"))
+        return
+      }
+      guard let rendered = Self.picture(for: held.picture, input: CIImage(cvPixelBuffer: buffer),
+                                        transform: orientation, bounds: bounds, time: held.at) else {
+        request.finish(with: ExportFailure("E_ENCODER", "Could not apply the held frame's color table"))
+        return
+      }
+      prior = rendered
+    }
     guard let frame = Self.image(for: instruction, input: input, transform: transform,
-                                 bounds: bounds, time: request.compositionTime) else {
+                                 bounds: bounds, time: request.compositionTime, prior: prior) else {
       request.finish(with: ExportFailure("E_ENCODER", "Could not apply the color table"))
       return
     }
@@ -110,7 +139,34 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
   }
 
   static func image(for instruction: PlanInstruction, input: CIImage? = nil,
-                    transform: CGAffineTransform = .identity, bounds: CGRect, time: CMTime) -> CIImage? {
+                    transform: CGAffineTransform = .identity, bounds: CGRect, time: CMTime,
+                    prior: CIImage? = nil) -> CIImage? {
+    guard var frame = picture(for: instruction, input: input, transform: transform,
+                              bounds: bounds, time: time.seconds) else { return nil }
+    if let fade = instruction.fade {
+      let p = TransitionMath.progress(start: fade.start, durationSec: fade.duration, at: time.seconds)
+      let from = prior ?? instruction.background
+      if p == 0 {
+        frame = from
+      } else if p < 1 {
+        guard let mixed = CIFilter(name: "CIDissolveTransition", parameters: [
+          kCIInputImageKey: from.cropped(to: bounds),
+          kCIInputTargetImageKey: frame.cropped(to: bounds),
+          kCIInputTimeKey: p
+        ])?.outputImage else { return nil }
+        frame = mixed
+      }
+    }
+    let timestamp = CMTimeConvertScale(time, timescale: 1_000_000,
+                                       method: .roundHalfAwayFromZero).value
+    for text in instruction.texts where text.window.contains(timestamp) {
+      frame = text.image.composited(over: frame)
+    }
+    return frame
+  }
+
+  private static func picture(for instruction: PlanInstruction, input: CIImage?,
+                              transform: CGAffineTransform, bounds: CGRect, time: Double) -> CIImage? {
     var frame = instruction.background
     if let input {
       // Track matrices are specified in top-left coordinates. Core Image's y-axis points up.
@@ -155,13 +211,13 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       var picture: CIImage? = fitted
       if let keys = instruction.transform {
-        let state = KeyMath.transform(keys, at: time.seconds)
+        let state = KeyMath.transform(keys, at: time)
         picture = TransformMath.coreImage(state, outWidth: bounds.width, outHeight: bounds.height).map {
           $0.isIdentity ? fitted : fitted.transformed(by: $0)
         }
       }
       if let picture {
-        let alpha = instruction.opacity.map { min(1, max(0, KeyMath.opacity($0, at: time.seconds))) } ?? 1
+        let alpha = instruction.opacity.map { min(1, max(0, KeyMath.opacity($0, at: time))) } ?? 1
         if alpha == 1 {
           frame = picture.composited(over: frame)
         } else if alpha > 0 {
@@ -171,11 +227,6 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
           frame = faded.composited(over: frame)
         }
       }
-    }
-    let timestamp = CMTimeConvertScale(time, timescale: 1_000_000,
-                                       method: .roundHalfAwayFromZero).value
-    for text in instruction.texts where text.window.contains(timestamp) {
-      frame = text.image.composited(over: frame)
     }
     return frame
   }

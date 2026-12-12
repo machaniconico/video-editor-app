@@ -22,7 +22,8 @@ enum TimeMap {
     let sourceOut = min(segment.sourceOut, segment.sourceIn + (end - segment.start) * segment.speed)
     return Segment(uri: segment.uri, start: segment.start, end: end, sourceIn: segment.sourceIn,
                    sourceOut: sourceOut, speed: segment.speed, gain: segment.gain, geom: segment.geom,
-                   look: segment.look, opacity: segment.opacity, freezeAt: segment.freezeAt, transform: segment.transform)
+                   look: segment.look, opacity: segment.opacity, freezeAt: segment.freezeAt,
+                   transform: segment.transform, transitionIn: segment.transitionIn)
   }
 
   struct InsertRange: Equatable {

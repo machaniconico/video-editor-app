@@ -3,6 +3,17 @@ export type { BuildOptions } from "./build";
 export { normalizeOpacityKeys, opacityAt } from "./opacity";
 export { normalizeTransformKeys, transformAt, transformMatrix, transformDestPoint } from "./transform";
 export type { Affine, TransformState } from "./transform";
+export {
+  TRANSITION_MIN_SEC,
+  TRANSITION_MAX_SEC,
+  normalizeTransitionIn,
+  transitionProgress,
+  fadeMix,
+  transitionPrior,
+  transitionWindowUs,
+  heldSourceUs,
+} from "./transition";
+export type { TransitionPrior } from "./transition";
 export { checkPlanSupport } from "./support";
 export { PlanError } from "./types";
 export type {
@@ -14,6 +25,7 @@ export type {
   SegmentKey,
   TransformKey,
   TransformProp,
+  TransitionIn,
   LutEntry,
   RenderPlan,
   RGBA,

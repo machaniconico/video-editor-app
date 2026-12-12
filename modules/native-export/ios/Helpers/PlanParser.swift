@@ -25,6 +25,11 @@ struct Output {
   let background: RGBA
 }
 
+struct TransitionIn: Equatable {
+  let type: String
+  let durationSec: Double
+}
+
 struct Segment: Equatable {
   let uri: String
   let start: Double
@@ -40,6 +45,7 @@ struct Segment: Equatable {
   // Plan time from which the picture holds. See FreezeMath.
   var freezeAt: Double? = nil
   var transform: [TransformKey]? = nil
+  var transitionIn: TransitionIn? = nil
 }
 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
@@ -105,11 +111,11 @@ enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "time.freeze"]
+  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade"]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
-  private static let reservedSegmentKeys = ["kind", "blend", "chroma", "transitionIn"]
+  private static let reservedSegmentKeys = ["kind", "blend", "chroma"]
 
   // Check order: JSON/root, version, requires shape, unknown feature, everything else, output.
   static func parse(_ json: String) throws -> RenderPlan {
@@ -158,6 +164,7 @@ enum PlanParser {
     if video.contains(where: { $0.transform != nil }) { used.insert("key.transform") }
     if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
     if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
+    if video.contains(where: { $0.transitionIn != nil }) { used.insert("trans.fade") }
     guard Set(requires) == used else { throw invalid }
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     let texts = try objects(root["texts"]).map(text)
@@ -553,10 +560,18 @@ enum PlanParser {
         let sourceTime = sourceIn + (at - start) * speed
         guard at >= 0, at < end, (0...86_400).contains(sourceTime) else { throw invalid }
       }
+      var transition: TransitionIn?
+      if v2, let raw = segment["transitionIn"] {
+        guard !audio, let value = raw as? JSONObject, Set(value.keys) == ["type", "durationSec"],
+              value["type"] as? String == "fade" else { throw invalid }
+        let duration = try number(value["durationSec"])
+        guard duration > 0, duration <= end - start else { throw invalid }
+        transition = TransitionIn(type: "fade", durationSec: duration)
+      }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
-                     transform: transform)
+                     transform: transform, transitionIn: transition)
     }
   }
 

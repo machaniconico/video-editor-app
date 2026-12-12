@@ -22,6 +22,8 @@ internal data class Geom(val crop: CropInsets?, val flipH: Boolean = false, val 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
 internal data class Look(val lutId: String)
 
+internal data class TransitionIn(val type: String, val durationSec: Double)
+
 internal data class Segment(
   val uri: String, val start: Double, val end: Double,
   val sourceIn: Double, val sourceOut: Double, val speed: Double, val gain: Float = 1f,
@@ -31,7 +33,8 @@ internal data class Segment(
   val opacity: List<OpacityKey>? = null,
   // Plan time from which the picture holds. See FreezeMath.
   val freezeAt: Double? = null,
-  val transform: List<TransformKey>? = null
+  val transform: List<TransformKey>? = null,
+  val transitionIn: TransitionIn? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -57,11 +60,11 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "time.freeze")
+  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade")
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
-  private val reservedSegmentKeys = listOf("kind", "blend", "chroma", "transitionIn")
+  private val reservedSegmentKeys = listOf("kind", "blend", "chroma")
   private val featureName = Regex("[\\x21-\\x7E]{1,64}")
   private const val MAX_LUTS = 8
   private val lutKeys = setOf("size", "format", "data")
@@ -112,6 +115,7 @@ internal object PlanParser {
         if (video.any { it.transform != null }) add("key.transform")
         if (video.any { it.look != null }) add("look.lut33")
         if (video.any { it.freezeAt != null }) add("time.freeze")
+        if (video.any { it.transitionIn != null }) add("trans.fade")
       }
       if (requires != used) throw invalid()
       val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
@@ -310,8 +314,16 @@ internal object PlanParser {
         val sourceTime = sourceIn + (freezeAt - start) * speed
         require(freezeAt >= 0 && freezeAt < end && sourceTime >= 0 && sourceTime <= 86_400)
       }
+      val transition = if (v2 && segment.has("transitionIn")) {
+        require(!audio)
+        val value = segment.get("transitionIn").asJsonObject
+        require(value.keySet() == setOf("type", "durationSec") && value.string("type") == "fade")
+        val duration = value.number("durationSec")
+        require(duration > 0 && duration <= end - start)
+        TransitionIn("fade", duration)
+      } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition)
     }
   }
 

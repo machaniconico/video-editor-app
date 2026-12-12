@@ -4,6 +4,7 @@ import { parseColor } from "./color";
 import { bakeProjectLook } from "./look";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
+import { normalizeTransitionIn } from "./transition";
 import { resolveOutputSize } from "./size";
 import { PlanError } from "./types";
 import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
@@ -59,7 +60,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"];
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -208,6 +209,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const segment = buildVideoSegment(clip, offset, duration);
       if (!segment) continue;
+      if (!skip.has("trans.fade")) {
+        const transition = normalizeTransitionIn(clip.transition, segment.start, segment.end);
+        if (transition) segment.transitionIn = transition;
+      }
       const geom = clipGeom(clip, skip);
       if (geom) segment.geom = geom;
       const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
@@ -323,6 +328,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   }
   if (look) requires.push("look.lut33");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
+  if (videoSegments.some((segment) => segment.transitionIn)) requires.push("trans.fade");
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
     project.aspectRatio,

@@ -135,6 +135,38 @@ struct MediaComposition: @unchecked Sendable {
       videoTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: duration))
       instructions.append(instruction(cursor, duration, nil))
     }
+    if plan.video.contains(where: { $0.transitionIn != nil }) {
+      var priorTrack: AVMutableCompositionTrack?
+      var fades: [(range: CMTimeRange, fade: PlanInstruction.Fade)] = []
+      for (index, item) in plan.video.enumerated() {
+        try Task.checkCancellation()
+        guard let transition = item.transitionIn,
+              let window = TransitionMath.windowUs(item, duration: output.durationSec) else { continue }
+        let range = CMTimeRange(start: CMTime(value: window.lowerBound, timescale: 1_000_000),
+                                end: CMTime(value: window.upperBound, timescale: 1_000_000))
+        var held: (picture: PlanInstruction, at: Double)?
+        if case let .held(previous, at) = TransitionMath.prior(plan.video, index: index) {
+          let prior = plan.video[previous]
+          guard let source = tracks[prior.uri]?.video else { throw missingInput(prior.uri) }
+          if let frame = try await heldRange(of: source, uri: prior.uri, at: TransitionMath.heldSourceUs(prior)) {
+            let target = try priorTrack ?? track(in: asset, type: .video)
+            priorTrack = target
+            let transform = try await orientation(of: source, uri: prior.uri)
+            do {
+              try target.insertTimeRange(frame, of: source, at: range.start)
+              target.scaleTimeRange(CMTimeRange(start: range.start, duration: frame.duration),
+                                    toDuration: range.duration)
+            } catch {
+              throw missingInput(prior.uri)
+            }
+            held = (instruction(range.start, range.end, .track(target.trackID, transform), segment: prior), at)
+          }
+        }
+        fades.append((range, PlanInstruction.Fade(start: item.start, duration: transition.durationSec,
+                                                 held: held)))
+      }
+      instructions = split(instructions, across: fades)
+    }
     video.instructions = instructions
 
     let audio = AVMutableAudioMix()
@@ -165,6 +197,36 @@ struct MediaComposition: @unchecked Sendable {
                                                       of: silentSource, at: .zero)
     audio.inputParameters = mix
     return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
+  }
+
+  // A window can span played video, a hold, or a source gap. Apply it to each existing instruction
+  // it intersects, leaving the main track and its timing intact.
+  private static func split(_ instructions: [PlanInstruction],
+                            across fades: [(range: CMTimeRange, fade: PlanInstruction.Fade)]) -> [PlanInstruction] {
+    var result: [PlanInstruction] = []
+    var index = 0
+    for instruction in instructions {
+      var cursor = instruction.timeRange.start
+      let end = instruction.timeRange.end
+      while index < fades.count, fades[index].range.end <= cursor { index += 1 }
+      guard index < fades.count, fades[index].range.start < end else {
+        result.append(instruction)
+        continue
+      }
+      while cursor < end, index < fades.count, fades[index].range.start < end {
+        let (range, fade) = fades[index]
+        if cursor < range.start {
+          result.append(instruction.slice(from: cursor, to: range.start))
+          cursor = range.start
+        }
+        let boundary = min(end, range.end)
+        result.append(instruction.slice(from: cursor, to: boundary, fade: fade))
+        cursor = boundary
+        if cursor == range.end { index += 1 }
+      }
+      if cursor < end { result.append(instruction.slice(from: cursor, to: end)) }
+    }
+    return result
   }
 
   private static func probe(_ uri: String, cache: inout [String: Tracks]) async throws -> Tracks {

@@ -11,6 +11,9 @@ import android.util.Log
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.common.util.Size
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
@@ -22,6 +25,7 @@ import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.SingleColorLut
 import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -44,7 +48,7 @@ internal class MediaComposition(
   private data class Tracks(
     val video: Boolean, val audio: Boolean, val frameRate: Double?,
     val videoDuration: Double?, val audioDuration: Double?, val videoStartUs: Long,
-    val videoEndUs: Long
+    val videoEndUs: Long, val videoHdr: Boolean
   )
   // What one video segment plays. `range` is null when it plays nothing, which includes a freeze that
   // covers all of it.
@@ -52,6 +56,16 @@ internal class MediaComposition(
   // The frozen frame as two PNGs: `frame` has the video's own values, for HoldFrameEffect, and `still`
   // is encoded for an image item.
   private class HeldFrame(val frame: File, val still: File, val times: FreezeFrameDecoder.Times)
+
+  private data class HeldWindow(val window: LongRange, val current: Segment, val previous: Segment, val at: Double)
+
+  private val heldWindows = plan.video.mapIndexedNotNull { index, segment ->
+    val window = TransitionMath.windowUs(segment, plan.output.duration) ?: return@mapIndexedNotNull null
+    val prior = TransitionMath.prior(plan.video, index) as? TransitionMath.Prior.Held
+      ?: return@mapIndexedNotNull null
+    HeldWindow(window, segment, plan.video[prior.index], prior.at)
+  }
+  private var compositedStarts: Set<Double> = emptySet()
 
   private val tracks = mutableMapOf<String, Tracks>()
   private val images = mutableListOf<File>()
@@ -105,7 +119,10 @@ internal class MediaComposition(
         readMp4VideoEndUs(context, Uri.parse(uri), checkCancelled)
       } else null
       val videoEndUs = mp4VideoEndUs ?: videoDuration?.let(TimeMap::us) ?: Long.MAX_VALUE
-      Tracks(video != null, audio != null, frameRate, videoDuration, duration(audio), videoStartUs, videoEndUs)
+      val transfer = video?.let { runCatching { it.getInteger(MediaFormat.KEY_COLOR_TRANSFER) }.getOrNull() }
+      val hdr = transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG ||
+        video?.getString(MediaFormat.KEY_MIME) == "video/dolby-vision"
+      Tracks(video != null, audio != null, frameRate, videoDuration, duration(audio), videoStartUs, videoEndUs, hdr)
     } catch (failure: Exception) {
       checkCancelled()
       throw ExportFailure("E_INPUT_UNREADABLE", "Cannot read input $uri", failure)
@@ -136,6 +153,7 @@ internal class MediaComposition(
     if (parts.all { it.range == null && it.freeze == null }) {
       throw ExportFailure("E_INPUT_UNREADABLE", "No readable video range inside the output timeline")
     }
+    val held = heldSequence()
     val video = EditedMediaItemSequence.Builder()
       .experimentalSetForceVideoTrack(true)
       .experimentalSetForceAudioTrack(true)
@@ -155,6 +173,7 @@ internal class MediaComposition(
     }
     appendBackground(video, TimeMap.us(plan.output.duration) - videoEnd)
     sequences.add(video.build())
+    if (held != null) sequences.add(held.first)
 
     for (layer in plan.audio) {
       val segments = TimeMap.layer(
@@ -172,7 +191,65 @@ internal class MediaComposition(
     return Composition.Builder(sequences)
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+      .apply { if (held != null) setVideoCompositorSettings(held.second) }
       .build()
+  }
+
+  private fun heldSequence(): Pair<EditedMediaItemSequence, VideoCompositorSettings>? {
+    if (heldWindows.isEmpty()) return null
+    val sequence = EditedMediaItemSequence.Builder().experimentalSetForceVideoTrack(true)
+    val visible = mutableListOf<HeldWindow>()
+    var endUs = 0L
+    for (held in heldWindows) {
+      checkCancelled()
+      val picture = transitionBitmap(held.previous) ?: continue
+      val file = saveImage(picture) ?: throw FreezeFrameDecoder.unreadable(held.previous.uri)
+      val startUs = held.window.first
+      if (startUs > endUs) sequence.addGap(startUs - endUs)
+      endUs = held.window.last + 1
+      val duration = endUs - startUs
+      val fps = maxOf(plan.output.fps, ((duration + 999_999) / duration).toInt())
+      sequence.addItem(imageItem(file, duration, fps, pictureEffects(held.previous, held.at, applyFade = false)))
+      visible.add(held)
+    }
+    if (visible.isEmpty()) return null
+    val remaining = TimeMap.us(plan.output.duration) - endUs
+    if (remaining > 0) sequence.addGap(remaining)
+    compositedStarts = visible.mapTo(mutableSetOf()) { it.current.start }
+    val settings = object : VideoCompositorSettings {
+      private val opaque = StaticOverlaySettings.Builder().build()
+
+      override fun getOutputSize(inputSizes: List<Size>): Size = Size(plan.output.width, plan.output.height)
+
+      override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        if (inputId != 0) return opaque
+        val timeUs = openingFrameTime.originalUs(presentationTimeUs)
+        val match = visible.binarySearchBy(timeUs) { it.window.first }
+        val index = if (match >= 0) match else -match - 2
+        val held = visible.getOrNull(index) ?: return opaque
+        if (timeUs !in held.window) return opaque
+        val p = TransitionMath.frameProgress(held.current, presentationTimeUs, openingFrameTime)
+        return StaticOverlaySettings.Builder().setAlphaScale(p.toFloat()).build()
+      }
+    }
+    return sequence.build() to settings
+  }
+
+  private fun transitionBitmap(segment: Segment): Bitmap? {
+    val input = probe(segment.uri)
+    requireTrack(segment.uri, input.video)
+    val sourceUs = TransitionMath.heldSourceUs(segment)
+    if (sourceUs < input.videoStartUs) return null
+    val range = FreezeMath.sourceRange(sourceUs, input.videoStartUs, input.videoEndUs)
+      ?: throw FreezeFrameDecoder.unreadable(segment.uri)
+    // The SDR decoder supplies an exact held sample. HDR uses the existing EOF retriever path.
+    val bitmap = if (input.videoHdr) {
+      lastFrameBitmap(segment.uri, TimeMap.VideoRange(input.videoStartUs, range.endUs, 0, 1))
+    } else {
+      val decoded = FreezeFrameDecoder.decode(context, segment.uri, range.startUs, LongRange.EMPTY, checkCancelled)
+      encodeSdrHold(decoded.bitmap)
+    }
+    return bitmap ?: throw FreezeFrameDecoder.unreadable(segment.uri)
   }
 
   private fun videoPart(segment: Segment): VideoPart {
@@ -460,18 +537,24 @@ internal class MediaComposition(
   // it actually receives. Items with no geom of their own use the same pass with an identity crop.
   // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
-  private val usesPictureLayout = plan.video.any { it.geom != null || it.opacity != null || it.transform != null }
+  private val usesPictureLayout = plan.video.any {
+    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null
+  }
 
-  private fun pictureEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
+  private fun pictureEffects(segment: Segment, fixedTime: Double? = null, applyFade: Boolean = true): List<Effect> {
     // Media3 adds the sequence offset before item effects. SpeedChangeEffect preserves the first
     // timestamp and scales its delta, so both key types use the same clock as the titles.
     val transform = segment.transform?.let { keys ->
       { timestamp: Long -> KeyMath.frameTransform(keys, timestamp, openingFrameTime, fixedTime) }
     }
+    val backgroundFade = applyFade && segment.transitionIn != null && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform
     ) { timestamp ->
-      KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
+      val alpha = KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
+      if (backgroundFade) {
+        (alpha * TransitionMath.frameProgress(segment, timestamp, openingFrameTime, fixedTime)).toFloat()
+      } else alpha
     }) else emptyList()
     return look(segment.look) + geometry
   }
@@ -490,6 +573,8 @@ internal class MediaComposition(
 
     data class Video(val item: MediaItem, val positionMs: Long, override val effects: List<Effect>) : FrameSource
     data class Image(val bitmap: Bitmap, override val effects: List<Effect>) : FrameSource
+    data class Blend(val prior: Image, val current: FrameSource, val progress: Double,
+                     override val effects: List<Effect>) : FrameSource
   }
 
   fun frameAt(time: Double): FrameSource {
@@ -497,6 +582,27 @@ internal class MediaComposition(
     val titles = titleEffects(plan.texts.filter { it.window.contains(timestamp) }.map {
       it.copy(window = TextWindow(0.0, Double.POSITIVE_INFINITY))
     })
+    val held = heldWindows.firstOrNull { it.current.start <= time && time < it.current.end &&
+      TransitionMath.frameProgress(it.current, timestamp, openingFrameTime, time) < 1.0 }
+    if (held != null) {
+      val prior = transitionBitmap(held.previous)
+      if (prior != null) {
+        try {
+          val priorSource = FrameSource.Image(prior, pictureEffects(held.previous, held.at, applyFade = false))
+          val current = framePicture(time, timestamp, emptyList(), applyFade = false)
+          return FrameSource.Blend(priorSource, current,
+            TransitionMath.frameProgress(held.current, timestamp, openingFrameTime, time), titles)
+        } catch (failure: Throwable) {
+          prior.recycle()
+          throw failure
+        }
+      }
+    }
+    return framePicture(time, timestamp, titles)
+  }
+
+  private fun framePicture(time: Double, timestamp: Long, titles: List<Effect>,
+                           applyFade: Boolean = true): FrameSource {
     val outputEffects = presentation() + titles
     val source = plan.video.firstOrNull { it.start <= time && time < it.end }
     val segment = source?.let { TimeMap.clipAudio(it, plan.output.duration) }
@@ -515,10 +621,10 @@ internal class MediaComposition(
         val clip = range?.let { it.sourceInUs until it.sourceOutUs } ?: LongRange.EMPTY
         val decoded = FreezeFrameDecoder.decode(context, segment.uri, held.startUs, clip, checkCancelled)
         val frame = encodeSdrHold(decoded.bitmap) ?: throw FreezeFrameDecoder.unreadable(segment.uri)
-        return FrameSource.Image(frame, pictureEffects(segment, time) + outputEffects)
+        return FrameSource.Image(frame, pictureEffects(segment, time, applyFade) + outputEffects)
       }
       if (range != null && timestamp >= range.startUs && (freeze == null || freeze.sourceUs >= input.videoStartUs)) {
-        val effects = pictureEffects(segment, time) + outputEffects
+        val effects = pictureEffects(segment, time, applyFade) + outputEffects
         if (timestamp < range.endUs) {
           val delta = ((timestamp - range.startUs) * segment.speed).toLong()
           val positionMs = delta.coerceAtMost(range.sourceOutUs - range.sourceInUs - 1) / 1_000
