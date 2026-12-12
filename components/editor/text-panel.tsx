@@ -1,9 +1,11 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useMemo, type Dispatch, type SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { CaptionPanel } from "@/components/editor/caption-panel";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { exportableCaptionOverlays, type CaptionCue, type CaptionImportResult, type CaptionStylePresetId } from "@/lib/auto-captions";
 import { TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES } from "@/lib/editor-context";
 import type { TextAlignment, TextOverlay as TextOverlayType } from "@/lib/editor-context";
 
@@ -74,6 +76,7 @@ type TextPanelProps = {
   addTextOverlay: () => void;
   updateSelectedText: (updates: Partial<TextOverlayType>) => void;
   deleteSelectedText: () => void;
+  onImportCaptions: (cues: readonly CaptionCue[], presetId: CaptionStylePresetId) => CaptionImportResult;
 };
 
 export function TextPanel({
@@ -96,9 +99,16 @@ export function TextPanel({
   addTextOverlay,
   updateSelectedText,
   deleteSelectedText,
+  onImportCaptions,
 }: TextPanelProps) {
+  // Legacy projects keep their one visible caption in `textInput` with no overlays; export it like the importer does.
+  const exportableOverlays = useMemo(
+    () => exportableCaptionOverlays(textOverlays, { text: textInput, color: textColor, fontSize: textSize }, projectDuration),
+    [textOverlays, textInput, textColor, textSize, projectDuration],
+  );
+
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
         {/* Header: Title + Add button */}
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -164,6 +174,8 @@ export function TextPanel({
             ))}
           </View>
         </ScrollView>
+
+        <CaptionPanel colors={colors} overlays={exportableOverlays} onImport={onImportCaptions} />
 
         {/* Text list */}
         {textOverlays.length > 0 && (

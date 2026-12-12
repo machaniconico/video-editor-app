@@ -22,6 +22,7 @@ import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
+import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStylePresetId } from "@/lib/auto-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
@@ -414,6 +415,44 @@ export default function EditorScreen() {
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
 
+  const importCaptions = (cues: readonly CaptionCue[], presetId: CaptionStylePresetId): CaptionImportResult => {
+    const current = latestLocal.current;
+    if (!current) return { addedCount: 0, skippedCues: cues };
+    const timelineDuration = rulerTimelineDuration(current.tracks, project?.duration ?? 0);
+    const { inRange, skipped } = partitionCuesByDuration(cues, timelineDuration);
+    const existing = [...current.textOverlays];
+    const legacy = project?.textOverlay;
+    if (!existing.length && current.textInput.trim()) {
+      existing.push({
+        ...legacy,
+        id: "legacy-text",
+        text: current.textInput,
+        color: current.textColor,
+        fontSize: current.textSize,
+        position: current.textPosition,
+        bold: legacy?.bold ?? false,
+        italic: legacy?.italic ?? false,
+        x: 10,
+        y: { top: 10, center: 45, bottom: 80 }[current.textPosition],
+        startTime: 0,
+        endTime: timelineDuration,
+        rotation: legacy?.rotation ?? 0,
+        alignment: legacy?.alignment ?? "center",
+      });
+    }
+    const usedIds = new Set(existing.map(({ id }) => id));
+    let sequence = 0;
+    const captions = buildCaptionOverlays(inRange, presetId, { timelineDuration }).map((caption) => {
+      let id: string;
+      do {
+        id = `${CAPTION_ID_PREFIX}-${++sequence}`;
+      } while (usedIds.has(id));
+      return { ...caption, id };
+    });
+    if (captions.length) commitLiveEdit(current, { textOverlays: [...existing, ...captions] });
+    return { addedCount: captions.length, skippedCues: skipped };
+  };
+
   const [previewScale, setPreviewScale] = useState(1);
   const pausedImage = useEditorPausedFrame(project, currentPlaybackTime, isPlaying, effectivePlayerState.videoHidden);
 
@@ -708,6 +747,7 @@ export default function EditorScreen() {
       selectedFilter={selectedFilter}
       filterIntensity={filterIntensity}
       textOverlays={textOverlays}
+      currentPlaybackTime={currentPlaybackTime}
       selectedTextId={selectedTextId}
       selectTextOverlay={selectTextOverlay}
       updateSelectedText={updateSelectedText}
@@ -783,7 +823,8 @@ export default function EditorScreen() {
     text: {
       textOverlays, setTextOverlays, selectedTextId, setSelectedTextId, selectedOverlay,
       textInput, setTextInput, textColor, setTextColor, textSize, setTextSize, setTextPosition,
-      projectDuration: project.duration, addTextOverlay, updateSelectedText, deleteSelectedText,
+      projectDuration: timelineTotalDuration, addTextOverlay, updateSelectedText, deleteSelectedText,
+      onImportCaptions: importCaptions,
     },
     bgm: { selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm },
     frame: { frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot },

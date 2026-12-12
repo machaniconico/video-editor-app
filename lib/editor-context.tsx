@@ -347,6 +347,8 @@ export interface TextOverlay {
   animationIn?: TextAnimation;
   /** Exit animation */
   animationOut?: TextAnimation;
+  /** Timed caption: shown only within [startTime, endTime) in the preview */
+  isCaption?: boolean;
 }
 
 export interface FrameSlot {

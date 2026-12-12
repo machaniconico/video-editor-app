@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { FILTERS } from "./editor-options";
@@ -28,6 +29,7 @@ type EditorPreviewProps = {
   selectedFilter: string;
   filterIntensity: number;
   textOverlays: TextOverlay[];
+  currentPlaybackTime: number;
   selectedTextId: string | null;
   selectTextOverlay: (overlay: TextOverlay) => void;
   updateSelectedText: (updates: Partial<TextOverlay>) => void;
@@ -45,7 +47,7 @@ export function EditorPreview({
   colors, aspectRatio, previewSize, onLayout, previewScale, setPreviewScale,
   isLandscape, isFullscreenPreview, setIsFullscreenPreview, effectivePlayerState,
   player, isPlaying, togglePlay, pausedImage, selectedFilter, filterIntensity,
-  textOverlays, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
+  textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
   textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers,
 }: EditorPreviewProps) {
   const filterOverlay = FILTERS.find((f) => f.id === selectedFilter);
@@ -129,73 +131,101 @@ export function EditorPreview({
           pointerEvents="none"
         />
       )}
-      {/* Text overlays - free positioned, draggable */}
-      {textOverlays.map((overlay) => (
-        <View
-          key={overlay.id}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderGrant={() => selectTextOverlay(overlay)}
-          onResponderMove={(evt) => {
-            const { locationX, locationY } = evt.nativeEvent;
-            // Move relative to touch delta
-            const dx = (locationX - 20) * 0.3;
-            const dy = (locationY - 20) * 0.3;
-            const newX = Math.max(0, Math.min(100, overlay.x + dx));
-            const newY = Math.max(0, Math.min(100, overlay.y + dy));
-            updateSelectedText({ x: Math.round(newX * 10) / 10, y: Math.round(newY * 10) / 10 });
-          }}
-          onResponderRelease={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          }}
-          style={[
-            styles.freeTextOverlay,
-            {
-              left: `${overlay.x}%`,
-              top: `${overlay.y}%`,
-              transform: [{ rotate: `${overlay.rotation}deg` }],
-            },
-            overlay.background && {
-              backgroundColor: overlay.background.color + Math.round(overlay.background.opacity * 255).toString(16).padStart(2, "0"),
-              paddingHorizontal: overlay.background.paddingH,
-              paddingVertical: overlay.background.paddingV,
-              borderRadius: overlay.background.borderRadius,
-            },
-            selectedTextId === overlay.id && {
-              borderWidth: 1,
-              borderColor: colors.primary,
-              borderStyle: "dashed" as any,
-            },
-          ]}
-        >
-          <Text
+      {/* Text overlays - free positioned, draggable. Percentages are relative to the video frame
+          (not the letterboxed container) to match native export. */}
+      <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
+        {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => (
+          <View
+            key={overlay.id}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderGrant={() => selectTextOverlay(overlay)}
+            onResponderMove={(evt) => {
+              const { locationX, locationY } = evt.nativeEvent;
+              // Move relative to touch delta
+              const dx = (locationX - 20) * 0.3;
+              const dy = (locationY - 20) * 0.3;
+              const newX = Math.max(0, Math.min(100, overlay.x + dx));
+              const newY = Math.max(0, Math.min(100, overlay.y + dy));
+              updateSelectedText({ x: Math.round(newX * 10) / 10, y: Math.round(newY * 10) / 10 });
+            }}
+            onResponderRelease={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }}
             style={[
-              styles.textOverlay,
+              styles.freeTextOverlay,
               {
-                color: overlay.color,
-                fontSize: overlay.fontSize,
-                fontWeight: overlay.bold ? "bold" : "normal",
-                fontStyle: overlay.italic ? "italic" : "normal",
-                textAlign: overlay.alignment ?? "center",
-                letterSpacing: overlay.letterSpacing ?? 0,
-                lineHeight: overlay.lineHeight ? overlay.fontSize * overlay.lineHeight : undefined,
-                fontFamily: FONT_FAMILIES.find((f) => f.id === overlay.fontFamily)?.family,
+                left: `${overlay.x}%`,
+                top: `${overlay.y}%`,
+                transform: [{ rotate: `${overlay.rotation}deg` }],
               },
-              overlay.outline && {
-                textShadowColor: overlay.outline.color,
-                textShadowRadius: overlay.outline.width,
+              isCaptionOverlay(overlay) && { maxWidth: `${100 - overlay.x}%` },
+              overlay.background && {
+                backgroundColor: overlay.background.color + Math.round(overlay.background.opacity * 255).toString(16).padStart(2, "0"),
+                paddingHorizontal: overlay.background.paddingH,
+                paddingVertical: overlay.background.paddingV,
+                borderRadius: overlay.background.borderRadius,
               },
-              overlay.shadow && {
-                textShadowColor: overlay.shadow.color,
-                textShadowOffset: { width: overlay.shadow.offsetX, height: overlay.shadow.offsetY },
-                textShadowRadius: overlay.shadow.blur,
+              selectedTextId === overlay.id && {
+                borderWidth: 1,
+                borderColor: colors.primary,
+                borderStyle: "dashed" as any,
               },
             ]}
           >
-            {overlay.text}
-          </Text>
-        </View>
-      ))}
+            <Text
+              style={[
+                styles.textOverlay,
+                {
+                  color: overlay.color,
+                  fontSize: overlay.fontSize,
+                  fontWeight: overlay.bold ? "bold" : "normal",
+                  fontStyle: overlay.italic ? "italic" : "normal",
+                  textAlign: overlay.alignment ?? "center",
+                  letterSpacing: overlay.letterSpacing ?? 0,
+                  lineHeight: overlay.lineHeight ? overlay.fontSize * overlay.lineHeight : undefined,
+                  fontFamily: FONT_FAMILIES.find((f) => f.id === overlay.fontFamily)?.family,
+                },
+                overlay.outline && {
+                  textShadowColor: overlay.outline.color,
+                  textShadowRadius: overlay.outline.width,
+                },
+                overlay.shadow && {
+                  textShadowColor: overlay.shadow.color,
+                  textShadowOffset: { width: overlay.shadow.offsetX, height: overlay.shadow.offsetY },
+                  textShadowRadius: overlay.shadow.blur,
+                },
+              ]}
+            >
+              {overlay.text}
+            </Text>
+          </View>
+        ))}
+        {/* Legacy single text overlay for backward compat */}
+        {textOverlays.length === 0 && textInput.trim() !== "" && (
+          <View
+            style={[
+              styles.textOverlayContainer,
+              textPosition === "top" && { top: 20 },
+              textPosition === "center" && { top: "40%" },
+              textPosition === "bottom" && { bottom: 20 },
+            ]}
+            pointerEvents="none"
+          >
+            <Text
+              style={[
+                styles.textOverlay,
+                {
+                  color: textColor,
+                  fontSize: textSize,
+                },
+              ]}
+            >
+              {textInput}
+            </Text>
+          </View>
+        )}
+      </View>
       {/* Sticker overlays */}
       {stickers.map((stk) => (
         <View
@@ -224,30 +254,6 @@ export function EditorPreview({
           <Text style={{ fontSize: 36 }}>{stk.emoji}</Text>
         </View>
       ))}
-      {/* Legacy single text overlay for backward compat */}
-      {textOverlays.length === 0 && textInput.trim() !== "" && (
-        <View
-          style={[
-            styles.textOverlayContainer,
-            textPosition === "top" && { top: 20 },
-            textPosition === "center" && { top: "40%" },
-            textPosition === "bottom" && { bottom: 20 },
-          ]}
-          pointerEvents="none"
-        >
-          <Text
-            style={[
-              styles.textOverlay,
-              {
-                color: textColor,
-                fontSize: textSize,
-              },
-            ]}
-          >
-            {textInput}
-          </Text>
-        </View>
-      )}
       {/* Status badges (speed / volume / muted) */}
       <View style={styles.previewBadges} pointerEvents="none">
         {effectivePlayerState.speed !== 1.0 && (
