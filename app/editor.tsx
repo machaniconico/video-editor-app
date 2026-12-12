@@ -26,6 +26,7 @@ import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjust
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
+import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 export default function EditorScreen() {
@@ -334,6 +335,22 @@ export default function EditorScreen() {
     };
     setTracks((prev) => applySlip(prev, command, videoUri));
   }, [player, project?.videoUri, getWebVideoElement]);
+
+  const commitSlide = useCallback((command: SlideCommand) => {
+    const current = latestLocal.current;
+    if (!project || !current) return;
+    const next = applySlide(current.tracks, command);
+    if (next === current.tracks) return;
+    const local = { ...current, tracks: next };
+    const fields = pickSyncFields(local);
+    const payload = buildSyncPayload(fields, syncBaseline.current);
+    if (!payload) return;
+    latestLocal.current = local;
+    syncBaseline.current = fields;
+    // A release is one history entry even if another edit just finished.
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
+    setTracks(next);
+  }, [dispatch, project]);
 
   const previewWidthRef = useRef(0);
 
@@ -666,6 +683,7 @@ export default function EditorScreen() {
       markers={markers}
       projectVideoUri={project.videoUri}
       onSlipCommit={commitSlip}
+      onSlideCommit={commitSlide}
       onTracksChange={(newTracks) => {
         setTracks(newTracks);
       }}

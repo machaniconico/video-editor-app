@@ -105,7 +105,9 @@ function isNextTo(a: number, b: number, direction: number): boolean {
   return middle === a || middle === b;
 }
 
-const timelineEnd = (clip: TimelineClip) => clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed;
+type RollTiming = Pick<TimelineClip, "timelineOffset" | "trimStart" | "trimEnd" | "speed" | "sourceUri" | "duration">;
+
+const timelineEnd = (clip: RollTiming) => clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed;
 
 /**
  * The exact end of the stored values as `high + low`, with `high` the nearest
@@ -113,7 +115,7 @@ const timelineEnd = (clip: TimelineClip) => clip.timelineOffset + (clip.trimEnd 
  * on. `low` is 0 only when the exact end is representable. Null when the
  * residuals can't be computed (values close to overflow).
  */
-function exactEnd(clip: TimelineClip): { high: number; low: number } | null {
+function exactEnd(clip: RollTiming): { high: number; low: number } | null {
   const [span, spanError] = twoSum(clip.trimEnd, -clip.trimStart);
   const length = span / clip.speed;
   const lengthError = divisionError(span, clip.speed, length) + spanError / clip.speed;
@@ -129,7 +131,7 @@ function exactEnd(clip: TimelineClip): { high: number; low: number } | null {
  * 0.1 + 0.2 against 0.3). When the arithmetic is exact, only the exact end counts,
  * however far from zero it is.
  */
-function endsAt(clip: TimelineClip, time: number): boolean {
+function endsAt(clip: RollTiming, time: number): boolean {
   if (time === timelineEnd(clip)) return true;
   const exact = exactEnd(clip);
   if (!exact) return false;
@@ -142,7 +144,7 @@ function hasUsableSpan(clip: TimelineClip): boolean {
 }
 
 /** Both pieces play one source continuously, as the two halves of a split do. */
-const isSourceContinuation = (prev: TimelineClip, next: TimelineClip) =>
+const isSourceContinuation = (prev: RollTiming, next: RollTiming) =>
   prev.sourceUri === next.sourceUri &&
   prev.duration === next.duration &&
   prev.speed === next.speed &&
@@ -155,7 +157,7 @@ const isSourceContinuation = (prev: TimelineClip, next: TimelineClip) =>
  * only between continuous halves of one source, and only if `next`'s start
  * reproduces the stored cut exactly.
  */
-function meets(prev: TimelineClip, next: TimelineClip): boolean {
+function meets(prev: RollTiming, next: RollTiming): boolean {
   if (!(next.timelineOffset > prev.timelineOffset)) return false;
   if (endsAt(prev, next.timelineOffset)) return true;
   if (!isSourceContinuation(prev, next)) return false;
@@ -165,6 +167,9 @@ function meets(prev: TimelineClip, next: TimelineClip): boolean {
   const gap = Math.abs(next.timelineOffset - timelineEnd(prev));
   return gap + ulp(next.timelineOffset) < SPLIT_GAP_LIMIT_SECONDS;
 }
+
+// Slide uses the same boundary and float64 rules as roll, including split clips.
+export { meets as rollClipsMeet, stepToward as stepTimelineTime, ulp as timelineUlp };
 
 /**
  * Whether changing `right` into `moved` breaks its relation to `other`. The right
