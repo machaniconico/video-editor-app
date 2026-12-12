@@ -49,7 +49,7 @@ type EditorToolPanelProps = {
   effects: PanelOptions<typeof EffectsPanel>;
   color: PanelOptions<typeof ColorPanel>;
   sticker: PanelOptions<typeof StickerPanel>;
-  audio: PanelOptions<typeof AudioToolsPanel>;
+  audio: PanelOptions<typeof AudioToolsPanel> & { revision: string };
   markers: PanelOptions<typeof MarkersPanel>;
   loudness: PanelOptions<typeof LoudnessPanel>;
 };
@@ -119,19 +119,19 @@ export function renderEditorToolPanel({
       );
     case "sticker":
       return <StickerPanel {...apply} {...sticker} />;
-    case "audio-tools":
-      if (audio.beatMarkers.length > 0) {
-        audio.beatMarkers.sort((a, b) => a.time - b.time);
-      }
+    case "audio-tools": {
+      const { revision, ...audioProps } = audio;
       return (
         <AudioToolsPanel
+          key={revision}
           {...apply}
-          {...audio}
+          {...audioProps}
           currentPlaybackTime={currentPlaybackTime}
           tracks={tracks}
           setTracks={setTracks}
         />
       );
+    }
     case "mixer":
       return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
     case "mask":

@@ -1,10 +1,21 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import type { TimelineTrack, BeatMarker } from "@/lib/editor-context";
+import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
+import { loadAudioWaveform } from "@/lib/audio-waveform";
+import type { TimelineTrack, TimelineClip, BeatMarker } from "@/lib/editor-context";
+import { sanitizeClipTiming } from "@/lib/timeline-seek";
+
+const SILENCE_PRESETS = [
+  { label: "弱", threshold: 0.03 },
+  { label: "標準", threshold: 0.06 },
+  { label: "強", threshold: 0.1 },
+] as const;
+const MIN_TOUCH_HEIGHT = Platform.OS === "android" ? 48 : 44;
+type AnalysisKind = "beat" | "silence";
 
 /** Subset of the editor screen's stylesheet used by the audio tools panel. */
 type AudioToolsPanelStyles = {
@@ -21,7 +32,6 @@ type AudioToolsPanelProps = {
   colors: ThemeColorPalette;
   styles: AudioToolsPanelStyles;
   onApply: () => void;
-  /** Beat markers, already sorted in place by time by the editor render. */
   beatMarkers: BeatMarker[];
   setBeatMarkers: Dispatch<SetStateAction<BeatMarker[]>>;
   currentPlaybackTime: number;
@@ -31,9 +41,13 @@ type AudioToolsPanelProps = {
   audioError: string | null;
   onToggleVoiceOver: () => void;
   onExtractAudio: () => void;
+  beatSource?: TimelineClip;
+  silenceSource?: TimelineClip;
+  onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
+  onCutSilence: (source: TimelineClip, ranges: TimeRange[]) => number | null;
 };
 
-/** Beat markers, noise reduction, voice over and audio extraction. */
+/** Waveform analysis, manual beat markers, noise reduction, voice over and audio extraction. */
 export function AudioToolsPanel({
   colors,
   styles,
@@ -47,7 +61,109 @@ export function AudioToolsPanel({
   audioError,
   onToggleVoiceOver,
   onExtractAudio,
+  beatSource,
+  silenceSource,
+  onAddDetectedBeats,
+  onCutSilence,
 }: AudioToolsPanelProps) {
+  const [preset, setPreset] = useState<(typeof SILENCE_PRESETS)[number]>(SILENCE_PRESETS[1]);
+  const [analyzing, setAnalyzing] = useState<AnalysisKind | null>(null);
+  const [analysisStatus, setAnalysisStatus] = useState({ beat: "", silence: "" });
+  const analysisInProgress = useRef(false);
+  const mountedRef = useRef(false);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  async function analyze(kind: AnalysisKind) {
+    if (analysisInProgress.current || !mountedRef.current) return;
+    const report = (message: string) => {
+      if (!mountedRef.current) return;
+      setAnalysisStatus((previous) => ({ ...previous, [kind]: message }));
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+    };
+    const source = kind === "beat" ? beatSource : silenceSource;
+    if (!source) {
+      report(kind === "beat" ? "解析できる音声や動画がありません。" : "カットするクリップがありません。");
+      return;
+    }
+    if (source.isReversed || source.speedCurve || source.freezeFrameAt != null) {
+      report("逆再生・可変速・静止フレームのクリップは解析できません。");
+      return;
+    }
+
+    analysisInProgress.current = true;
+    setAnalyzing(kind);
+    report("波形を解析中…");
+    try {
+      const waveform = await loadAudioWaveform(source.sourceUri);
+      if (!mountedRef.current) return;
+      if (!waveform) {
+        report("波形を読み込めませんでした。音声を含むクリップを使用してください。");
+        return;
+      }
+      const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(source);
+      const range = { start: trimStart, end: trimEnd };
+      const changedMessage = "解析中に対象クリップが変わりました。もう一度お試しください。";
+      if (kind === "beat") {
+        const detected = detectBeatMarkers(waveform, { range, timelineOffset, speed });
+        const added = onAddDetectedBeats(source, detected);
+        if (added === null) report(changedMessage);
+        else if (added > 0) report(`ビートマーカーを${added}個追加しました。`);
+        else if (detected.length > 0) report("検出した位置にはすでにマーカーがあります。");
+        else report("ビートは検出されませんでした。");
+      } else {
+        const silence = detectSilenceIntervals(waveform, { threshold: preset.threshold, range });
+        const removed = onCutSilence(source, silence);
+        if (removed === null) report(changedMessage);
+        else if (removed > 0) report(`${removed}か所の無音区間をカットしました。`);
+        else report("カットできる無音区間はありませんでした。");
+      }
+    } catch {
+      report("波形の解析に失敗しました。もう一度お試しください。");
+    } finally {
+      analysisInProgress.current = false;
+      if (mountedRef.current) setAnalyzing(null);
+    }
+  }
+
+  const renderAnalysisAction = (kind: AnalysisKind, label: string) => (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: analyzing !== null, busy: analyzing === kind }}
+        aria-busy={analyzing === kind}
+        disabled={analyzing !== null}
+        onPress={() => void analyze(kind)}
+        style={({ pressed }) => [
+          styles.effectRow,
+          {
+            minHeight: MIN_TOUCH_HEIGHT,
+            justifyContent: "center",
+            borderColor: analyzing ? colors.border : colors.primary,
+            backgroundColor: pressed ? colors.border : colors.surface,
+          },
+        ]}
+      >
+        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700", textAlign: "center" }}>
+          {label}
+        </Text>
+      </Pressable>
+      <View
+        collapsable={false}
+        accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+        aria-live={Platform.OS === "web" ? "polite" : undefined}
+      >
+        {!!analysisStatus[kind] && (
+          <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20, marginTop: 8 }}>
+            {analysisStatus[kind]}
+          </Text>
+        )}
+      </View>
+    </>
+  );
+
   const recordingPending = voiceStatus === "starting" || voiceStatus === "stopping";
   const voiceLabel = {
     idle: "録音を開始",
@@ -66,22 +182,20 @@ export function AudioToolsPanel({
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>音声ツール</Text>
 
         {/* Beat Markers */}
-        <Text style={[styles.subLabel, { color: colors.muted }]}>ビートマーカー</Text>
-        <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 8 }}>
-          音楽のビートに合わせてタップしてマーカーを打つ
-        </Text>
+        <Text accessibilityRole="header" style={[styles.subLabel, { color: colors.foreground }]}>ビートマーカー</Text>
+        {renderAnalysisAction("beat", "波形でビート自動検出")}
         <Pressable
+          accessibilityRole="button"
           onPress={() => {
             setBeatMarkers((prev) => [...prev, { time: currentPlaybackTime }]);
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           }}
           style={({ pressed }) => [
             styles.applyBtn,
-            { backgroundColor: colors.warning },
-            pressed && { opacity: 0.8, transform: [{ scale: 0.97 }] },
+            { minHeight: MIN_TOUCH_HEIGHT, backgroundColor: pressed ? colors.border : colors.surface },
           ]}
         >
-          <Text style={styles.applyBtnText}>🥁 ビートをタップ ({beatMarkers.length})</Text>
+          <Text style={[styles.applyBtnText, { color: colors.foreground }]}>ビートをタップ ({beatMarkers.length})</Text>
         </Pressable>
 
         {beatMarkers.length > 0 && (
@@ -90,21 +204,73 @@ export function AudioToolsPanel({
               <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
                 マーカー: {beatMarkers.length}個
               </Text>
-              <Pressable onPress={() => setBeatMarkers([])}>
-                <Text style={{ color: colors.error, fontSize: 12, fontWeight: "600" }}>全削除</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="ビートマーカーをすべて削除"
+                onPress={() => setBeatMarkers([])}
+                style={({ pressed }) => ({
+                  minHeight: MIN_TOUCH_HEIGHT,
+                  minWidth: MIN_TOUCH_HEIGHT,
+                  justifyContent: "center",
+                  backgroundColor: pressed ? colors.border : undefined,
+                })}
+              >
+                <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600" }}>全削除</Text>
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={{ flexDirection: "row", gap: 4 }}>
-                {beatMarkers.map((bm, i) => (
+                {[...beatMarkers].sort((a, b) => a.time - b.time).map((bm, i) => (
                   <View key={i} style={[styles.miniChip, { backgroundColor: colors.warning }]}>
-                    <Text style={{ color: "#FFF", fontSize: 10, fontWeight: "600" }}>{bm.time.toFixed(1)}s</Text>
+                    <Text style={{ color: colors.background, fontSize: 12, fontWeight: "600" }}>{bm.time.toFixed(1)}s</Text>
                   </View>
                 ))}
               </View>
             </ScrollView>
           </View>
         )}
+
+        <View style={{ marginTop: 16, marginBottom: 16, gap: 8 }}>
+          <Text accessibilityRole="header" style={[styles.subLabel, { color: colors.foreground, marginBottom: 0 }]}>無音カット</Text>
+          <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20 }}>
+            {silenceSource ? `対象：${silenceSource.name}` : "対象クリップがありません"}
+          </Text>
+          <Text style={{ color: colors.foreground, fontSize: 13 }}>無音の検出感度</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {SILENCE_PRESETS.map((option) => (
+              <Pressable
+                key={option.label}
+                accessibilityRole="button"
+                accessibilityLabel={`無音の検出感度 ${option.label}`}
+                accessibilityState={{ selected: preset === option, disabled: analyzing !== null }}
+                aria-pressed={Platform.OS === "web" ? preset === option : undefined}
+                disabled={analyzing !== null}
+                onPress={() => setPreset(option)}
+                style={({ pressed }) => [
+                  styles.effectRow,
+                  {
+                    flex: 1,
+                    minHeight: MIN_TOUCH_HEIGHT,
+                    padding: 6,
+                    justifyContent: "center",
+                    borderColor: preset === option ? colors.primary : colors.border,
+                    backgroundColor: pressed || preset === option ? colors.border : colors.surface,
+                  },
+                ]}
+              >
+                <Text style={{
+                  color: colors.foreground,
+                  fontSize: 14,
+                  fontWeight: preset === option ? "700" : "500",
+                  textDecorationLine: preset === option ? "underline" : "none",
+                }}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {renderAnalysisAction("silence", "無音区間を自動カット")}
+        </View>
 
         {/* Noise Reduction */}
         <Text style={[styles.subLabel, { color: colors.muted, marginTop: 8 }]}>ノイズリダクション</Text>

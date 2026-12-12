@@ -10,6 +10,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 
 import { createAutosaver, newProjectId, shouldAutosave, STORAGE_KEY } from "../lib/autosave";
+import { applySilenceCutToTracks } from "../lib/audio-analysis";
 import { editorReducer } from "../lib/editor-context";
 import { buildApplyUpdates, buildSyncPayload, deriveEditorState, deriveForKey, editFirstVideoClip, legacyFromTracks, nudgeFirstClipTrim, pickSyncFields, presetFirstClipTrim, transitionPanelState, trimSteps } from "../lib/editor-sync";
 
@@ -561,6 +562,32 @@ describe("autosave", () => {
     const same = editorReducer(st, { type: "SYNC_CURRENT_PROJECT", payload: { tracks: fresh.tracks, markers: [] }, at: 1 } as any);
     expect(same).toBe(st);
     expect(same.past).toEqual([]);
+  });
+
+  it("keeps a silence cut in its own history entry after a live trim and restores it on redo", () => {
+    const base = proj();
+    const local = deriveEditorState(base);
+    const baseline = pickSyncFields(local);
+    const start: Parameters<typeof editorReducer>[0] = {
+      projects: [base], currentProject: base, past: [], future: [], isLoading: false, activePanel: "none",
+      historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    };
+    const trimmed = { ...baseline, tracks: editFirstVideoClip(baseline.tracks, { trimStart: 1 }) };
+    const beforeCut = editorReducer(start, { type: "SYNC_CURRENT_PROJECT", payload: buildSyncPayload(trimmed, baseline)!, at: 1000 });
+    const cut = applySilenceCutToTracks(trimmed.tracks, "c1", [{ start: 5, end: 10 }]);
+    const afterCut = { ...trimmed, tracks: cut.tracks };
+    const edited = editorReducer(beforeCut, { type: "SYNC_CURRENT_PROJECT", payload: buildSyncPayload(afterCut, trimmed)! });
+    expect(edited.past).toHaveLength(2);
+    expect(edited.currentProject?.tracks[0].clips).toMatchObject([
+      { trimStart: 1, trimEnd: 5, timelineOffset: 0 },
+      { trimStart: 10, trimEnd: 30, timelineOffset: 4 },
+    ]);
+    const undone = editorReducer(edited, { type: "UNDO" });
+    expect(undone.currentProject).toBe(beforeCut.currentProject);
+    const redone = editorReducer(undone, { type: "REDO" });
+    expect(redone.currentProject).toBe(edited.currentProject);
+    const restored = pickSyncFields(deriveEditorState(redone.currentProject!));
+    expect(buildSyncPayload(restored, restored)).toBeNull();
   });
 
   it("AS-34: transition panel re-derives from the clip after undo (historyRevision)", () => {

@@ -21,9 +21,10 @@ import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
+import { applySilenceCutToTracks, type TimeRange } from "@/lib/audio-analysis";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
-import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
+import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
@@ -299,6 +300,48 @@ export default function EditorScreen() {
     selectedBgm, bgmVolume, frameLayout, frameSlots, effects, colorAdj, loudnessTarget,
   };
 
+  const firstVideoClip = tracks.find((track) => track.type === "video" && track.clips.length)?.clips[0];
+  const silenceSource = (selectedClipId && tracks.flatMap((track) => track.clips)
+    .find((clip) => clip.id === selectedClipId)) || firstVideoClip;
+  const beatSource = tracks.find((track) => track.type === "audio" && track.clips[0]?.sourceUri.trim())?.clips[0]
+    ?? tracks.find((track) => track.type === "bgm" && track.clips[0]?.sourceUri.trim())?.clips[0]
+    ?? firstVideoClip;
+  const latestAnalysisSources = useRef({ silenceSource, beatSource });
+  latestAnalysisSources.current = { silenceSource, beatSource };
+
+  const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<Pick<SyncFields, "tracks" | "beatMarkers">>) => {
+    const local = { ...current, ...edit };
+    const fields = pickSyncFields(local);
+    const payload = buildSyncPayload(fields, syncBaseline.current);
+    if (!payload) return;
+    latestLocal.current = local;
+    syncBaseline.current = fields;
+    // A discrete edit gets its own history entry, separate from nearby drag edits.
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
+    if (edit.tracks) setTracks(edit.tracks);
+    if (edit.beatMarkers) setBeatMarkers(edit.beatMarkers);
+  }, [dispatch]);
+
+  const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[]) => {
+    const current = latestLocal.current;
+    if (!current || latestAnalysisSources.current.silenceSource !== source) return null;
+    const result = applySilenceCutToTracks(current.tracks, source.id, ranges);
+    if (result.tracks !== current.tracks) commitLiveEdit(current, { tracks: result.tracks });
+    return result.removedCount;
+  }, [commitLiveEdit]);
+
+  const addDetectedBeats = useCallback((source: TimelineClip, detected: BeatMarker[]) => {
+    const current = latestLocal.current;
+    if (!current || latestAnalysisSources.current.beatSource !== source) return null;
+    const existingTimes = new Set(current.beatMarkers.map(({ time }) => time));
+    const added = detected.filter(({ time }) => !existingTimes.has(time));
+    if (added.length > 0) {
+      const next = [...current.beatMarkers, ...added].sort((a, b) => a.time - b.time);
+      commitLiveEdit(current, { beatMarkers: next });
+    }
+    return added.length;
+  }, [commitLiveEdit]);
+
   const applyChanges = useCallback(() => {
     if (!project || !latestLocal.current) return;
     if (Platform.OS !== "web") {
@@ -342,16 +385,8 @@ export default function EditorScreen() {
     if (!project || !current) return;
     const next = applySlide(current.tracks, command);
     if (next === current.tracks) return;
-    const local = { ...current, tracks: next };
-    const fields = pickSyncFields(local);
-    const payload = buildSyncPayload(fields, syncBaseline.current);
-    if (!payload) return;
-    latestLocal.current = local;
-    syncBaseline.current = fields;
-    // A release is one history entry even if another edit just finished.
-    dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
-    setTracks(next);
-  }, [dispatch, project]);
+    commitLiveEdit(current, { tracks: next });
+  }, [commitLiveEdit, project]);
 
   const previewWidthRef = useRef(0);
 
@@ -754,7 +789,12 @@ export default function EditorScreen() {
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
     color: { colorAdj, setColorAdj, updateColorAdj },
     sticker: { stickers, setStickers, selectedStickerId, addSticker },
-    audio: { beatMarkers, setBeatMarkers, voiceStatus, audioError, onToggleVoiceOver: toggleVoiceOver, onExtractAudio: extractProjectAudio },
+    audio: {
+      revision: `${state.openRevision}:${state.historyRevision}`,
+      beatMarkers, setBeatMarkers, voiceStatus, audioError, onToggleVoiceOver: toggleVoiceOver,
+      onExtractAudio: extractProjectAudio, beatSource, silenceSource, onCutSilence: cutSilence,
+      onAddDetectedBeats: addDetectedBeats,
+    },
     markers: { markers, setMarkers, markerColor, setMarkerColor, markerLabel, setMarkerLabel },
     loudness: { loudnessTarget, setLoudnessTarget },
   });
