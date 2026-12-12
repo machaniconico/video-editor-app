@@ -1,5 +1,6 @@
 import type { AudioWaveform } from "./audio-waveform";
-import type { BeatMarker, TimelineClip, TimelineTrack } from "./editor-context";
+import type { BeatMarker, StickerOverlay, TextOverlay, TimelineClip, TimelineMarker, TimelineTrack } from "./editor-context";
+import { sliceKeyframesForSubclip } from "./keyframe-split";
 import { sanitizeClipTiming } from "./timeline-seek";
 
 export type TimeRange = { start: number; end: number };
@@ -22,6 +23,23 @@ export interface SilenceCutResult {
   tracks: TimelineTrack[];
   removedCount: number;
 }
+
+interface SilenceCutState {
+  tracks: TimelineTrack[];
+  textOverlays: TextOverlay[];
+  stickers: StickerOverlay[];
+  markers: TimelineMarker[];
+  beatMarkers: BeatMarker[];
+}
+
+interface SyncedSilenceCutResult extends SilenceCutState {
+  removedCount: number;
+  /** Additional clip IDs created across all affected tracks. */
+  createdClipCount: number;
+  removedTimelineRanges: TimeRange[];
+}
+
+type TargetSilenceCut = SilenceCutResult & Pick<SyncedSilenceCutResult, "createdClipCount" | "removedTimelineRanges">;
 
 export interface BeatDetectOptions {
   sensitivity?: number;
@@ -107,13 +125,7 @@ export function computeKeepRangesFromSilence(
     .filter(isRange)
     .sort((a, b) => a.start - b.start);
 
-  const keep: TimeRange[] = [];
-  let cursor = trimStart;
-  for (const { start, end } of silence) {
-    if (start > cursor) keep.push({ start: cursor, end: start });
-    cursor = Math.max(cursor, end);
-  }
-  if (cursor < trimEnd) keep.push({ start: cursor, end: trimEnd });
+  const keep = subtractRanges(trimStart, trimEnd, silence);
   if (keep.length === 0) return [];
 
   const longest = keep.reduce((best, range) => range.end - range.start > best.end - best.start ? range : best);
@@ -146,16 +158,58 @@ export function computeKeepRangesFromSilence(
   return merged.filter(({ start, end }) => meetsDuration(start, end, minimum));
 }
 
+/** Return the parts of [start, end] outside the sorted gaps. */
+function subtractRanges(start: number, end: number, gaps: readonly TimeRange[]): TimeRange[] {
+  const keep: TimeRange[] = [];
+  let cursor = start;
+  for (const gap of gaps) {
+    if (gap.start >= end) break;
+    if (gap.end <= cursor) continue;
+    if (gap.start > cursor) keep.push({ start: cursor, end: gap.start });
+    cursor = gap.end;
+  }
+  if (cursor < end) keep.push({ start: cursor, end });
+  return keep;
+}
+
+function endOnTimeline(clip: TimelineClip): number {
+  const timing = sanitizeClipTiming(clip);
+  return timing.timelineOffset + (timing.trimEnd - timing.trimStart) / timing.speed;
+}
+
+function hasSpecialTiming(clip: TimelineClip): boolean {
+  return Boolean(clip.isReversed || clip.speedCurve || clip.freezeFrameAt != null);
+}
+
+function newSegmentId(usedIds: Set<string>, options: SilenceCutOptions, clipId: string, index: number): string {
+  const base = options.idFactory?.(clipId, index).trim() || `${clipId}-silence-${index}`;
+  let id = base;
+  let suffix = 2;
+  while (usedIds.has(id)) id = `${base}-${suffix++}`;
+  usedIds.add(id);
+  return id;
+}
+
 export function applySilenceCutToTracks(
   tracks: TimelineTrack[],
   clipId: string,
   silenceRanges: readonly TimeRange[],
   options: SilenceCutOptions = {},
 ): SilenceCutResult {
-  const unchanged = { tracks, removedCount: 0 };
+  const result = cutTargetTrack(tracks, clipId, silenceRanges, options);
+  return { tracks: result.tracks, removedCount: result.removedCount };
+}
+
+function cutTargetTrack(
+  tracks: TimelineTrack[],
+  clipId: string,
+  silenceRanges: readonly TimeRange[],
+  options: SilenceCutOptions,
+): TargetSilenceCut {
+  const unchanged = { tracks, removedCount: 0, createdClipCount: 0, removedTimelineRanges: [] };
   const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
   const target = track?.clips.find((clip) => clip.id === clipId);
-  if (!track || !target || target.isReversed || target.speedCurve || target.freezeFrameAt != null) return unchanged;
+  if (!track || !target || hasSpecialTiming(target)) return unchanged;
 
   const { trimStart, trimEnd, speed, timelineOffset } = sanitizeClipTiming(target);
   const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
@@ -164,35 +218,21 @@ export function applySilenceCutToTracks(
   const ranges = computeKeepRangesFromSilence(trimStart, trimEnd, silenceRanges, minSourceDuration);
   if (ranges.length === 0) return unchanged;
 
-  // Count the actual removed spans after the minimum-length rule restores short gaps.
-  let removedCount = 0;
-  let sourceCursor = trimStart;
-  for (const range of ranges) {
-    if (range.start > sourceCursor) removedCount++;
-    sourceCursor = range.end;
-  }
-  if (sourceCursor < trimEnd) removedCount++;
-  if (removedCount === 0) return unchanged;
-
-  const endOnTimeline = (clip: TimelineClip) => {
-    const timing = sanitizeClipTiming(clip);
-    return timing.timelineOffset + (timing.trimEnd - timing.trimStart) / timing.speed;
-  };
   const oldEnd = endOnTimeline(target);
   if (!Number.isFinite(oldEnd)) return unchanged;
+  // Use the complement of the final keep ranges, including any discarded audible slivers.
+  const toTimeline = (time: number) => timelineOffset + (time - trimStart) / speed;
+  const removedTimelineRanges = subtractRanges(trimStart, trimEnd, ranges)
+    .map(({ start, end }) => ({ start: toTimeline(start), end: toTimeline(end) }))
+    .filter(isRange);
+  const removedCount = removedTimelineRanges.length;
+  if (removedCount === 0) return unchanged;
 
   const usedIds = new Set(tracks.flatMap((candidate) => candidate.clips.map((clip) => clip.id)));
   let nextOffset = timelineOffset;
   const segments: TimelineClip[] = [];
   for (const [index, range] of ranges.entries()) {
-    let id = target.id;
-    if (index > 0) {
-      const base = options.idFactory?.(target.id, index).trim() || `${target.id}-silence-${index}`;
-      id = base;
-      let suffix = 2;
-      while (usedIds.has(id)) id = `${base}-${suffix++}`;
-      usedIds.add(id);
-    }
+    const id = index === 0 ? target.id : newSegmentId(usedIds, options, target.id, index);
     const segment = {
       ...target,
       id,
@@ -200,6 +240,7 @@ export function applySilenceCutToTracks(
       trimEnd: range.end,
       timelineOffset: nextOffset,
       speed,
+      keyframes: sliceKeyframesForSubclip(target.keyframes, (range.start - trimStart) / speed, (range.end - range.start) / speed, id),
     };
     // An incoming transition belongs to the first surviving segment.
     if (index > 0) delete segment.transition;
@@ -230,7 +271,129 @@ export function applySilenceCutToTracks(
   }
 
   const clips = track.clips.flatMap((clip) => clip === target ? segments : [moved.get(clip) ?? clip]);
-  return { tracks: tracks.map((item) => item === track ? { ...track, clips } : item), removedCount };
+  return {
+    tracks: tracks.map((item) => item === track ? { ...track, clips } : item),
+    removedCount,
+    createdClipCount: segments.length - 1,
+    removedTimelineRanges,
+  };
+}
+
+function remapTimelineTime(time: number, gaps: readonly TimeRange[]): number {
+  let removed = 0;
+  for (const { start, end } of gaps) {
+    if (time < start) break;
+    if (time <= end) return Math.max(0, start - removed);
+    removed += end - start;
+  }
+  return Math.max(0, time - removed);
+}
+
+function rippleTrack(
+  track: TimelineTrack,
+  gaps: readonly TimeRange[],
+  options: SilenceCutOptions,
+  usedIds: Set<string>,
+): TimelineTrack {
+  const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
+  const pieces = track.clips.flatMap((clip) => {
+    const { trimStart, trimEnd, speed, timelineOffset: start } = sanitizeClipTiming(clip);
+    const end = endOnTimeline(clip);
+    const overlapsCut = gaps.some((gap) => start < gap.end && end > gap.start);
+    if (!overlapsCut || hasSpecialTiming(clip)) {
+      return [{ start, end, clip }];
+    }
+
+    const kept: (TimeRange & { clip: TimelineClip })[] = [];
+    for (const span of subtractRanges(start, end, gaps)) {
+      const sourceStart = span.start === start ? trimStart : trimStart + (span.start - start) * speed;
+      const sourceEnd = span.end === end ? trimEnd : trimStart + (span.end - start) * speed;
+      if (sourceEnd <= sourceStart || !meetsDuration(sourceStart, sourceEnd, minimum) ||
+          !meetsDuration(span.start, span.end, minimum)) continue;
+
+      const id = kept.length === 0 ? clip.id : newSegmentId(usedIds, options, clip.id, kept.length);
+      const segment = {
+        ...clip,
+        id,
+        trimStart: sourceStart,
+        trimEnd: sourceEnd,
+        speed,
+        keyframes: sliceKeyframesForSubclip(clip.keyframes, span.start - start, span.end - span.start, id),
+      };
+      if (kept.length > 0) delete segment.transition;
+      kept.push({ ...span, clip: segment });
+    }
+    return kept;
+  });
+
+  const byStart = [...pieces].sort((a, b) => a.start - b.start);
+  const byEnd = pieces.filter(({ start, end }) => end > start).sort((a, b) => a.end - b.end);
+  let nextEnd = 0;
+  let precedingEnd = 0;
+  for (const piece of byStart) {
+    // Reserve space only for pieces that originally ended before this one.
+    // This prevents new overlaps without pulling already-overlapping clips out of sync.
+    while (nextEnd < byEnd.length && byEnd[nextEnd].end <= piece.start) {
+      precedingEnd = Math.max(precedingEnd, endOnTimeline(byEnd[nextEnd++].clip));
+    }
+    const offset = Math.max(remapTimelineTime(piece.start, gaps), precedingEnd);
+    if (offset !== piece.clip.timelineOffset) piece.clip = { ...piece.clip, timelineOffset: offset };
+  }
+  const clips = pieces.map(({ clip }) => clip);
+  return clips.length === track.clips.length && clips.every((clip, index) => clip === track.clips[index])
+    ? track
+    : { ...track, clips };
+}
+
+function remapItems<T>(items: T[], remap: (item: T) => T | undefined): T[] {
+  const next = items.flatMap((item) => {
+    const mapped = remap(item);
+    return mapped === undefined ? [] : [mapped];
+  });
+  return next.length === items.length && next.every((item, index) => item === items[index]) ? items : next;
+}
+
+export function applySyncedSilenceCut(
+  state: SilenceCutState,
+  clipId: string,
+  silenceRanges: readonly TimeRange[],
+  options: SilenceCutOptions & { syncAllTracks?: boolean } = {},
+): SyncedSilenceCutResult {
+  const cut = cutTargetTrack(state.tracks, clipId, silenceRanges, options);
+  const result = {
+    tracks: cut.tracks, textOverlays: state.textOverlays, stickers: state.stickers,
+    markers: state.markers, beatMarkers: state.beatMarkers,
+    removedCount: cut.removedCount, createdClipCount: cut.createdClipCount,
+    removedTimelineRanges: cut.removedTimelineRanges,
+  };
+  if (cut.removedCount === 0 || options.syncAllTracks === false) return result;
+
+  const gaps = cut.removedTimelineRanges;
+  const usedIds = new Set([...state.tracks, ...cut.tracks].flatMap((track) => track.clips.map((clip) => clip.id)));
+  const initialIdCount = usedIds.size;
+  const tracks = cut.tracks.map((track, index) =>
+    track === state.tracks[index] ? rippleTrack(track, gaps, options, usedIds) : track);
+  const remapOverlay = <T extends TextOverlay | StickerOverlay>(overlay: T): T | undefined => {
+    const startTime = remapTimelineTime(overlay.startTime, gaps);
+    const endTime = remapTimelineTime(overlay.endTime, gaps);
+    if (endTime <= startTime) return undefined;
+    return startTime === overlay.startTime && endTime === overlay.endTime ? overlay : { ...overlay, startTime, endTime };
+  };
+  const remapMarker = <T extends BeatMarker | TimelineMarker>(marker: T): T | undefined => {
+    if (gaps.some(({ start, end }) => marker.time > start && marker.time < end)) return undefined;
+    const time = remapTimelineTime(marker.time, gaps);
+    return time === marker.time ? marker : { ...marker, time };
+  };
+
+  return {
+    ...result,
+    tracks,
+    createdClipCount: cut.createdClipCount + usedIds.size - initialIdCount,
+    textOverlays: remapItems(state.textOverlays, remapOverlay),
+    stickers: remapItems(state.stickers, remapOverlay),
+    markers: remapItems(state.markers, remapMarker),
+    beatMarkers: remapItems(state.beatMarkers, remapMarker),
+  };
 }
 
 export function detectBeatMarkers(waveform: AudioWaveform, options: BeatDetectOptions = {}): BeatMarker[] {

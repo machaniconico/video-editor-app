@@ -1,12 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applySilenceCutToTracks,
+  applySyncedSilenceCut,
   computeKeepRangesFromSilence,
   detectBeatMarkers,
   detectSilenceIntervals,
 } from "../lib/audio-analysis";
 import type { AudioWaveform } from "../lib/audio-waveform";
-import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
+import { editorReducer, type Keyframe, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
+import { buildSyncPayload, deriveEditorState, pickSyncFields } from "../lib/editor-sync";
+import { clipEndTime } from "../lib/timeline-seek";
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: vi.fn(), setItem: vi.fn() },
+}));
 
 const waveform = (peaks: readonly number[], duration = peaks.length / 10): AudioWaveform => ({
   duration,
@@ -259,6 +266,162 @@ describe("applySilenceCutToTracks", () => {
     const result = applySilenceCutToTracks(tracks, "target", [range(2, 3)]);
     expect(result.tracks).toBe(tracks);
     expect(result.removedCount).toBe(0);
+  });
+});
+
+describe("applySyncedSilenceCut", () => {
+  function fixture() {
+    const text = (id: string, startTime: number, endTime: number) => ({
+      id, text: id, fontSize: 24, color: "#FFF", position: "bottom" as const,
+      bold: false, italic: false, x: 50, y: 80, rotation: 0, startTime, endTime,
+    });
+    const keyframes: Keyframe[] = [0, 8].map((time) => ({
+      id: `frame-${time}`, time, value: time * 10, property: "x", easing: "linear",
+    }));
+    const times = [0, 2, 2.5, 3, 5, 6, 7, 9, 9.5, 10, 11];
+    return {
+      tracks: [
+        track([clip("target", { trimStart: 4, trimEnd: 20, timelineOffset: 2, speed: 2, keyframes })]),
+        track([clip("audio", { trimStart: 3, trimEnd: 14, timelineOffset: 1 })], "audio"),
+      ],
+      textOverlays: [text("shorten", 1, 6), text("drop", 5.25, 6.5), text("shift", 8, 11)],
+      stickers: [
+        { id: "collapse", emoji: "★", x: 50, y: 50, scale: 1, rotation: 0, startTime: 5, endTime: 7 },
+        { id: "keep", emoji: "✓", x: 50, y: 50, scale: 1, rotation: 0, startTime: 6, endTime: 8 },
+      ],
+      markers: times.map((time) => ({ id: String(time), time, color: "#FFF", label: String(time) })),
+      beatMarkers: times.map((time) => ({ time })),
+    };
+  }
+
+  const cuts = [range(18, 20), range(4, 6), range(10, 14)];
+
+  it("ripples the actual timeline gaps through video, audio, captions, stickers and both marker types", () => {
+    const state = fixture();
+    const snapshot = structuredClone(state);
+    const result = applySyncedSilenceCut(state, "target", cuts);
+    expect(result.removedTimelineRanges).toEqual([range(2, 3), range(5, 7), range(9, 10)]);
+    expect(result.removedCount).toBe(3);
+    expect(result.createdClipCount).toBe(4);
+    expect(result.tracks[0].clips).toMatchObject([
+      { trimStart: 6, trimEnd: 10, timelineOffset: 2, keyframes: [{ time: 0, value: 10 }, { time: 2, value: 30 }] },
+      { trimStart: 14, trimEnd: 18, timelineOffset: 4, keyframes: [{ time: 0, value: 50 }, { time: 2, value: 70 }] },
+    ]);
+    expect(result.tracks[1].clips).toMatchObject([
+      { trimStart: 3, trimEnd: 4, timelineOffset: 1 },
+      { trimStart: 5, trimEnd: 7, timelineOffset: 2 },
+      { trimStart: 9, trimEnd: 11, timelineOffset: 4 },
+      { trimStart: 12, trimEnd: 14, timelineOffset: 6 },
+    ]);
+    expect(result.textOverlays.map(({ id, startTime, endTime }) => [id, startTime, endTime])).toEqual([
+      ["shorten", 1, 4], ["shift", 5, 7],
+    ]);
+    expect(result.stickers).toEqual([{ ...state.stickers[1], startTime: 4, endTime: 5 }]);
+    expect(result.markers.map(({ id }) => id)).toEqual(["0", "2", "3", "5", "7", "9", "10", "11"]);
+    const expectedTimes = [0, 2, 2, 4, 4, 6, 6, 7];
+    expect(result.markers.map(({ time }) => time)).toEqual(expectedTimes);
+    expect(result.beatMarkers.map(({ time }) => time)).toEqual(expectedTimes);
+    expect(state).toEqual(snapshot);
+  });
+
+  it("uses the final keep ranges when minimum-length handling restores silence or discards a sliver", () => {
+    const state = fixture();
+    state.tracks[0].clips = [clip("target")];
+    const result = applySyncedSilenceCut(state, "target", [range(1, 2), range(2.25, 2.5), range(4, 7.75)]);
+    expect(result.removedTimelineRanges).toEqual([range(1, 2), range(4, 8)]);
+  });
+
+  it("leaves linked items untouched when sync is off and preserves every input reference on a no-op", () => {
+    const state = fixture();
+    const isolated = applySyncedSilenceCut(state, "target", cuts, { syncAllTracks: false });
+    expect(isolated.tracks[0]).not.toBe(state.tracks[0]);
+    expect(isolated.tracks[1]).toBe(state.tracks[1]);
+    expect(isolated.createdClipCount).toBe(1);
+    const unchanged = applySyncedSilenceCut(state, "target", [range(4, 20)]);
+    expect(unchanged.tracks).toBe(state.tracks);
+    expect(unchanged).toMatchObject({ removedCount: 0, createdClipCount: 0, removedTimelineRanges: [] });
+    for (const key of ["textOverlays", "stickers", "markers", "beatMarkers"] as const) {
+      expect(isolated[key]).toBe(state[key]);
+      expect(unchanged[key]).toBe(state[key]);
+    }
+  });
+
+  it.each<Partial<TimelineClip>>([
+    { isReversed: true },
+    { freezeFrameAt: 0 },
+    { speedCurve: { name: "custom", points: [{ position: 0, speed: 2 }] } },
+  ])("preserves special timing %j, leaves clearance and drops new slivers", (special) => {
+    const state = fixture();
+    const protectedClip = clip("protected", { timelineOffset: 5, trimEnd: 3, ...special });
+    const next = clip("next", { timelineOffset: 8, trimEnd: 1 });
+    const sliver = clip("sliver", { timelineOffset: 2.75, trimEnd: 1 });
+    state.tracks = [track([clip("target")]), track([next, protectedClip, sliver], "audio")];
+    const result = applySyncedSilenceCut(state, "target", [range(3, 7)]);
+    const [after, preserved] = result.tracks[1].clips;
+    expect(result.tracks[1].clips).toHaveLength(2);
+    expect(preserved).toEqual({ ...protectedClip, timelineOffset: 3 });
+    expect(after.timelineOffset).toBe(clipEndTime(preserved));
+  });
+
+  it("rebases keyframes on a linked audio clip and avoids ID collisions across tracks", () => {
+    const state = fixture();
+    state.tracks[1].clips = [clip("audio", {
+      trimStart: 1, trimEnd: 17, speed: 2, timelineOffset: 2,
+      keyframes: state.tracks[0].clips[0].keyframes,
+    })];
+    const result = applySyncedSilenceCut(state, "target", cuts, { idFactory: () => "target" });
+    expect(result.tracks[0].clips[1].id).toBe("target-2");
+    expect(result.tracks[1].clips).toMatchObject([
+      { id: "audio", keyframes: [{ time: 0, value: 10 }, { time: 2, value: 30 }] },
+      { id: "target-3", keyframes: [{ time: 0, value: 50 }, { time: 2, value: 70 }] },
+    ]);
+  });
+
+  it("leaves existing overlaps before a removed gap unchanged", () => {
+    const state = fixture();
+    const audio = track([
+      clip("long", { trimEnd: 5 }),
+      clip("overlapping", { timelineOffset: 3, trimEnd: 1 }),
+    ], "audio");
+    state.tracks = [track([clip("target", { trimEnd: 20 })]), audio];
+    const result = applySyncedSilenceCut(state, "target", [range(10, 12)]);
+    expect(result.tracks[1]).toBe(audio);
+  });
+
+  it("shifts existing overlaps after a gap by the same amount as their markers", () => {
+    const state = fixture();
+    const audio = track([
+      clip("long", { timelineOffset: 5, trimEnd: 5 }),
+      clip("overlapping", { timelineOffset: 6, trimEnd: 1 }),
+    ], "audio");
+    state.tracks = [track([clip("target", { trimEnd: 20 })]), audio];
+    const result = applySyncedSilenceCut(state, "target", [range(0, 2)]);
+    expect(result.tracks[1].clips.map(({ timelineOffset }) => timelineOffset)).toEqual([3, 4]);
+    expect(result.beatMarkers).toContainEqual({ time: 4 });
+  });
+
+  it("commits all five fields in one history entry and restores them in one undo and redo", () => {
+    const project: VideoProject = {
+      ...fixture(), id: "project", title: "Project", videoUri: "file:///source.mp4", duration: 20,
+      createdAt: "", updatedAt: "", trimStart: 4, trimEnd: 20, speed: 2,
+      thumbnailUri: null, filter: null, textOverlay: null, bgmTrack: null, frameLayout: "single", frameSlots: [],
+    };
+    const start: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, past: [], future: [],
+      isLoading: false, activePanel: "none", historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    };
+    const beforeCut = editorReducer(start, { type: "SYNC_CURRENT_PROJECT", payload: { title: "Renamed" }, at: 1000 });
+    const before = pickSyncFields(deriveEditorState(beforeCut.currentProject!));
+    const after = pickSyncFields(applySyncedSilenceCut(before, "target", cuts));
+    const payload = buildSyncPayload(after, before)!;
+    expect(payload).toMatchObject(after);
+    const edited = editorReducer(beforeCut, { type: "SYNC_CURRENT_PROJECT", payload });
+    expect(edited.past).toHaveLength(2);
+    const undone = editorReducer(edited, { type: "UNDO" });
+    expect(undone.currentProject).toBe(beforeCut.currentProject);
+    expect(pickSyncFields(deriveEditorState(undone.currentProject!))).toEqual(before);
+    const redone = editorReducer(undone, { type: "REDO" });
+    expect(pickSyncFields(deriveEditorState(redone.currentProject!))).toEqual(after);
   });
 });
 

@@ -21,7 +21,7 @@ import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
-import { applySilenceCutToTracks, type TimeRange } from "@/lib/audio-analysis";
+import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
@@ -309,7 +309,7 @@ export default function EditorScreen() {
   const latestAnalysisSources = useRef({ silenceSource, beatSource });
   latestAnalysisSources.current = { silenceSource, beatSource };
 
-  const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<Pick<SyncFields, "tracks" | "beatMarkers">>) => {
+  const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<SyncFields>) => {
     const local = { ...current, ...edit };
     const fields = pickSyncFields(local);
     const payload = buildSyncPayload(fields, syncBaseline.current);
@@ -319,14 +319,17 @@ export default function EditorScreen() {
     // A discrete edit gets its own history entry, separate from nearby drag edits.
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
     if (edit.tracks) setTracks(edit.tracks);
+    if (edit.textOverlays) setTextOverlays(edit.textOverlays);
+    if (edit.stickers) setStickers(edit.stickers);
+    if (edit.markers) setMarkers(edit.markers);
     if (edit.beatMarkers) setBeatMarkers(edit.beatMarkers);
   }, [dispatch]);
 
-  const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[]) => {
+  const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => {
     const current = latestLocal.current;
     if (!current || latestAnalysisSources.current.silenceSource !== source) return null;
-    const result = applySilenceCutToTracks(current.tracks, source.id, ranges);
-    if (result.tracks !== current.tracks) commitLiveEdit(current, { tracks: result.tracks });
+    const result = applySyncedSilenceCut(current, source.id, ranges, { syncAllTracks });
+    if (result.removedCount > 0) commitLiveEdit(current, pickSyncFields(result));
     return result.removedCount;
   }, [commitLiveEdit]);
 

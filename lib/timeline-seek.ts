@@ -3,6 +3,7 @@
  * trimStart / trimEnd are source seconds; timelineOffset and clip ends are timeline seconds.
  */
 import type { TimelineClip } from "./editor-context";
+import { sliceKeyframesForSubclip } from "./keyframe-split";
 
 /** Safe clip speed range; contains the UI range (0.25x-10x) so valid speeds are never changed. */
 export const MIN_CLIP_SPEED = 0.0625;
@@ -63,10 +64,19 @@ export function splitSourceTime(clip: ClipTiming, time: number): number | undefi
 export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineClip, TimelineClip] | undefined {
   const sourceTime = splitSourceTime(clip, time);
   if (sourceTime === undefined) return undefined;
-  const { timelineOffset, trimStart, trimEnd } = sanitizeClipTiming(clip);
+  const { timelineOffset, trimStart, trimEnd, speed } = sanitizeClipTiming(clip);
+  const leftDuration = time - timelineOffset;
+  const leftId = `${clip.id}_L`;
+  const rightId = `${clip.id}_R`;
   return [
-    { ...clip, id: `${clip.id}_L`, timelineOffset, trimStart, trimEnd: sourceTime },
-    { ...clip, id: `${clip.id}_R`, timelineOffset: time, trimStart: sourceTime, trimEnd },
+    {
+      ...clip, id: leftId, timelineOffset, trimStart, trimEnd: sourceTime,
+      keyframes: sliceKeyframesForSubclip(clip.keyframes, 0, leftDuration, leftId),
+    },
+    {
+      ...clip, id: rightId, timelineOffset: time, trimStart: sourceTime, trimEnd,
+      keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, (trimEnd - trimStart) / speed - leftDuration, rightId),
+    },
   ];
 }
 

@@ -44,7 +44,7 @@ type AudioToolsPanelProps = {
   beatSource?: TimelineClip;
   silenceSource?: TimelineClip;
   onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
-  onCutSilence: (source: TimelineClip, ranges: TimeRange[]) => number | null;
+  onCutSilence: (source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => number | null;
 };
 
 /** Waveform analysis, manual beat markers, noise reduction, voice over and audio extraction. */
@@ -67,6 +67,7 @@ export function AudioToolsPanel({
   onCutSilence,
 }: AudioToolsPanelProps) {
   const [preset, setPreset] = useState<(typeof SILENCE_PRESETS)[number]>(SILENCE_PRESETS[1]);
+  const [syncAllTracks, setSyncAllTracks] = useState(true);
   const [analyzing, setAnalyzing] = useState<AnalysisKind | null>(null);
   const [analysisStatus, setAnalysisStatus] = useState({ beat: "", silence: "" });
   const analysisInProgress = useRef(false);
@@ -75,6 +76,10 @@ export function AudioToolsPanel({
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  const toggleSyncAllTracks = () => {
+    if (!analysisInProgress.current) setSyncAllTracks((checked) => !checked);
+  };
 
   async function analyze(kind: AnalysisKind) {
     if (analysisInProgress.current || !mountedRef.current) return;
@@ -115,7 +120,7 @@ export function AudioToolsPanel({
         else report("ビートは検出されませんでした。");
       } else {
         const silence = detectSilenceIntervals(waveform, { threshold: preset.threshold, range });
-        const removed = onCutSilence(source, silence);
+        const removed = onCutSilence(source, silence, syncAllTracks);
         if (removed === null) report(changedMessage);
         else if (removed > 0) report(`${removed}か所の無音区間をカットしました。`);
         else report("カットできる無音区間はありませんでした。");
@@ -269,6 +274,54 @@ export function AudioToolsPanel({
               </Pressable>
             ))}
           </View>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="他トラック・字幕・マーカーも連動"
+            accessibilityState={{ checked: syncAllTracks, disabled: analyzing !== null }}
+            aria-checked={syncAllTracks}
+            disabled={analyzing !== null}
+            onPress={toggleSyncAllTracks}
+            // On web, Pressable handles Space for buttons but not for switches.
+            {...(Platform.OS === "web" ? ({
+              onKeyDown: (event: { key: string; repeat: boolean; preventDefault: () => void }) => {
+                if (event.key !== " ") return;
+                event.preventDefault();
+                if (!event.repeat) toggleSyncAllTracks();
+              },
+            } as object) : {})}
+            style={({ pressed }) => [
+              styles.effectRow,
+              {
+                minHeight: MIN_TOUCH_HEIGHT,
+                gap: 12,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.border : colors.surface,
+                opacity: analyzing !== null ? 0.5 : 1,
+              },
+            ]}
+          >
+            <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
+              他トラック・字幕・マーカーも連動
+            </Text>
+            <View
+              style={{
+                width: 38,
+                height: 22,
+                borderRadius: 11,
+                borderWidth: 1,
+                borderColor: syncAllTracks ? colors.primary : colors.foreground,
+                backgroundColor: syncAllTracks ? colors.primary : colors.surface,
+                justifyContent: "center",
+                alignItems: syncAllTracks ? "flex-end" : "flex-start",
+                paddingHorizontal: 3,
+              }}
+            >
+              <View style={{
+                width: 14, height: 14, borderRadius: 7,
+                backgroundColor: syncAllTracks ? colors.background : colors.foreground,
+              }} />
+            </View>
+          </Pressable>
           {renderAnalysisAction("silence", "無音区間を自動カット")}
         </View>
 
