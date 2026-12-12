@@ -19,6 +19,10 @@ const keyVectors: Pick<KeyVectors, "cases" | "frameCases"> =
 type TransformVectors = typeof import("@/modules/native-export/test-vectors/transform-v2-dv.json");
 const transformVectors: Pick<TransformVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/transform-v2-dv.json") : { cases: [], frameCases: [] };
+type TransitionVectors = typeof import("@/modules/native-export/test-vectors/transition-v2-dv.json");
+const transitionVectors: Pick<TransitionVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/transition-v2-dv.json") : { cases: [], frameCases: [] };
+const planVectors = { transform: transformVectors, transition: transitionVectors };
 
 // The LUT tables are large and only this development screen needs them. A conditional require, unlike
 // an import, leaves them out of release bundles.
@@ -684,32 +688,38 @@ async function runKeyFrameCase(
   if (cleanup?.after?.includes(entry.name)) recordSnapshot(dir, native, entry.name);
 }
 
-async function runTransformCase(dir: Directory, native: KeyNative, name: string) {
-  const frame = transformVectors.frameCases.find((candidate) => candidate.name === name);
-  const entry = transformVectors.cases.find((candidate) => candidate.name === (frame?.planCase ?? name));
-  if (!entry) throw new Error(`Unknown transform DV plan ${name}`);
+async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof planVectors, name: string) {
+  const vectors = planVectors[set];
+  const frame = vectors.frameCases.find((candidate) => candidate.name === name);
+  const entry = vectors.cases.find((candidate) => candidate.name === (frame?.planCase ?? name));
+  if (!entry) throw new Error(`Unknown ${set} DV plan ${name}`);
   const logFile = keyLog(dir, name);
   if (logFile.exists) logFile.delete();
-  const id = `dv-transform-${name}-${Date.now()}`;
+  const id = `dv-${set}-${name}-${Date.now()}`;
   let details;
   if (frame) {
     const json = resolvedJson(dir, { ...entry.plan, texts: [] });
-    const spec = { label: String(frame.frameIndex), frameIndex: frame.frameIndex, output: frame.output };
-    const file = new File(dir, spec.output);
-    if (file.exists) file.delete();
-    const startedAt = performance.now();
-    let outcome: Pick<AttemptLog, "result" | "error">;
-    try {
-      if (native.renderFrameVersion !== 1 || typeof native.renderFrame !== "function") {
-        throw new Error("renderFrameVersion 1 is unavailable");
+    const specs = "frames" in frame
+      ? frame.frames.map((index) => frameAttempt(name, index))
+      : [{ label: String(frame.frameIndex), frameIndex: frame.frameIndex, output: frame.output }];
+    const attempts: AttemptLog[] = [];
+    for (const spec of specs) {
+      const file = new File(dir, spec.output);
+      if (file.exists) file.delete();
+      const startedAt = performance.now();
+      let outcome: Pick<AttemptLog, "result" | "error">;
+      try {
+        if (native.renderFrameVersion !== 1 || typeof native.renderFrame !== "function") {
+          throw new Error("renderFrameVersion 1 is unavailable");
+        }
+        const frameId = "frames" in frame ? `${id}-${spec.frameIndex}` : id;
+        outcome = { result: await native.renderFrame(json, spec.frameIndex, file.uri, frameId) };
+      } catch (error) {
+        outcome = { error: errorRecord(error) };
       }
-      outcome = { result: await native.renderFrame(json, spec.frameIndex, file.uri, id) };
-    } catch (error) {
-      outcome = { error: errorRecord(error) };
+      attempts.push({ ...spec, ...outcome, fileExists: file.exists, elapsedMs: performance.now() - startedAt });
     }
-    details = { attempts: [{
-      ...spec, ...outcome, fileExists: file.exists, elapsedMs: performance.now() - startedAt,
-    }] };
+    details = { attempts };
   } else {
     const json = resolvedJson(dir, entry.plan);
     const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), id);
@@ -718,19 +728,19 @@ async function runTransformCase(dir: Directory, native: KeyNative, name: string)
   logFile.write(JSON.stringify({ ...keyMetadata(native), ...details, tempAfter: temporaryEntries() }, null, 2));
 }
 
-function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
+function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors }) {
   const native = NativeExport;
   const colors = useColors();
   const { run: requestedCase } = useLocalSearchParams<{ run?: string }>();
   const lastRequested = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<string | null>(null);
-  const [status, setStatus] = useState(transform
-    ? "Documents/dv-transform に quad.mp4 を配置してください。"
+  const [status, setStatus] = useState(planSet
+    ? `Documents/dv-${planSet} に quad.mp4 を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
   useEffect(() => {
-    if (!native || transform) return;
+    if (!native || planSet) return;
     const dir = keyDirectory();
     const marker = new File(dir, "key_frame_reload_pending.json");
     if (!marker.exists) return;
@@ -745,7 +755,7 @@ function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
       setResumeFailed(true);
       setStatus(errorRecord(error).message);
     }
-  }, [native, transform]);
+  }, [native, planSet]);
 
   async function run(name: string) {
     if (!native || runningMeasurement) return;
@@ -753,10 +763,10 @@ function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
     setRunning(name);
     setStatus(`${name} · 実行中…`);
     try {
-      const dir = transform ? new Directory(Paths.document, "dv-transform") : keyDirectory();
+      const dir = planSet ? new Directory(Paths.document, `dv-${planSet}`) : keyDirectory();
       dir.create({ idempotent: true, intermediates: true });
-      if (transform) {
-        await runTransformCase(dir, native, name);
+      if (planSet) {
+        await runPlanCase(dir, native, planSet, name);
       } else {
         const frame = keyVectors.frameCases.find((entry) => entry.name === name);
         if (frame) {
@@ -780,10 +790,15 @@ function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
     }
   }
 
-  const vectors = transform ? transformVectors : keyVectors;
+  const vectors = planSet ? planVectors[planSet] : keyVectors;
+  const title = {
+    key: "透明度キーフレーム検証",
+    transform: "変形キーフレーム検証",
+    transition: "フェード切替検証",
+  }[planSet ?? "key"];
   const buttons = [...vectors.cases, ...vectors.frameCases];
   useEffect(() => {
-    if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed || (transform && runningMeasurement)) return;
+    if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed || (planSet && runningMeasurement)) return;
     if (buttons.some((entry) => entry.name === requestedCase)) {
       lastRequested.current = requestedCase;
       void run(requestedCase);
@@ -794,7 +809,7 @@ function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
     <ScreenContainer>
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-          {transform ? "変形キーフレーム検証" : "透明度キーフレーム検証"}
+          {title}
         </Text>
         <Text accessibilityLiveRegion="polite" style={{ color: colors.muted }}>
           {native ? status : "NativeExport を含む開発ビルドが必要です。"}
@@ -825,7 +840,7 @@ function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
-  if (set === "transform") return <KeyVerifyScreen key="transform" transform />;
+  if (set === "transform" || set === "transition") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
 
