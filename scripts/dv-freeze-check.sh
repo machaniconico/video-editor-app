@@ -525,7 +525,7 @@ function runCapabilities() {
   try {
     want = JSON.parse(fs.readFileSync(capabilityVectorsPath, "utf8")).capabilities;
     const expected = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze"];
-    if (!Array.isArray(want) || want.length !== 5 || JSON.stringify([...want].sort()) !== JSON.stringify(expected)) {
+    if (!Array.isArray(want) || want.length !== expected.length || JSON.stringify([...want].sort()) !== JSON.stringify(expected)) {
       throw new Error(`capabilities is not the six-name array ${JSON.stringify(expected)}`);
     }
   } catch (e) {

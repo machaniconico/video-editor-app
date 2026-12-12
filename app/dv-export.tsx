@@ -16,6 +16,9 @@ import lookVectors from "@/modules/native-export/test-vectors/look-v2-dv.json";
 type KeyVectors = typeof import("@/modules/native-export/test-vectors/key-v2-dv.json");
 const keyVectors: Pick<KeyVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/key-v2-dv.json") : { cases: [], frameCases: [] };
+type TransformVectors = typeof import("@/modules/native-export/test-vectors/transform-v2-dv.json");
+const transformVectors: Pick<TransformVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/transform-v2-dv.json") : { cases: [], frameCases: [] };
 
 // The LUT tables are large and only this development screen needs them. A conditional require, unlike
 // an import, leaves them out of release bundles.
@@ -681,17 +684,53 @@ async function runKeyFrameCase(
   if (cleanup?.after?.includes(entry.name)) recordSnapshot(dir, native, entry.name);
 }
 
-function KeyVerifyScreen() {
+async function runTransformCase(dir: Directory, native: KeyNative, name: string) {
+  const frame = transformVectors.frameCases.find((candidate) => candidate.name === name);
+  const entry = transformVectors.cases.find((candidate) => candidate.name === (frame?.planCase ?? name));
+  if (!entry) throw new Error(`Unknown transform DV plan ${name}`);
+  const logFile = keyLog(dir, name);
+  if (logFile.exists) logFile.delete();
+  const id = `dv-transform-${name}-${Date.now()}`;
+  let details;
+  if (frame) {
+    const json = resolvedJson(dir, { ...entry.plan, texts: [] });
+    const spec = { label: String(frame.frameIndex), frameIndex: frame.frameIndex, output: frame.output };
+    const file = new File(dir, spec.output);
+    if (file.exists) file.delete();
+    const startedAt = performance.now();
+    let outcome: Pick<AttemptLog, "result" | "error">;
+    try {
+      if (native.renderFrameVersion !== 1 || typeof native.renderFrame !== "function") {
+        throw new Error("renderFrameVersion 1 is unavailable");
+      }
+      outcome = { result: await native.renderFrame(json, spec.frameIndex, file.uri, id) };
+    } catch (error) {
+      outcome = { error: errorRecord(error) };
+    }
+    details = { attempts: [{
+      ...spec, ...outcome, fileExists: file.exists, elapsedMs: performance.now() - startedAt,
+    }] };
+  } else {
+    const json = resolvedJson(dir, entry.plan);
+    const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), id);
+    details = { ...outcome, filesAfter: outputFiles(dir, name) };
+  }
+  logFile.write(JSON.stringify({ ...keyMetadata(native), ...details, tempAfter: temporaryEntries() }, null, 2));
+}
+
+function KeyVerifyScreen({ transform = false }: { transform?: boolean }) {
   const native = NativeExport;
   const colors = useColors();
   const { run: requestedCase } = useLocalSearchParams<{ run?: string }>();
   const lastRequested = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<string | null>(null);
-  const [status, setStatus] = useState("Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
+  const [status, setStatus] = useState(transform
+    ? "Documents/dv-transform に quad.mp4 を配置してください。"
+    : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
   useEffect(() => {
-    if (!native) return;
+    if (!native || transform) return;
     const dir = keyDirectory();
     const marker = new File(dir, "key_frame_reload_pending.json");
     if (!marker.exists) return;
@@ -706,7 +745,7 @@ function KeyVerifyScreen() {
       setResumeFailed(true);
       setStatus(errorRecord(error).message);
     }
-  }, [native]);
+  }, [native, transform]);
 
   async function run(name: string) {
     if (!native || runningMeasurement) return;
@@ -714,19 +753,23 @@ function KeyVerifyScreen() {
     setRunning(name);
     setStatus(`${name} · 実行中…`);
     try {
-      const dir = keyDirectory();
+      const dir = transform ? new Directory(Paths.document, "dv-transform") : keyDirectory();
       dir.create({ idempotent: true, intermediates: true });
-      const frame = keyVectors.frameCases.find((entry) => entry.name === name);
-      if (frame) {
-        await runKeyFrameCase(dir, native, frame, setStatus);
+      if (transform) {
+        await runTransformCase(dir, native, name);
       } else {
-        const entry = keyExportCase(name);
-        const json = keyPlan(dir, entry);
-        const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), `dv-key-${name}-${Date.now()}`);
-        keyLog(dir, name).write(JSON.stringify({
-          ...keyMetadata(native), ...outcome, filesAfter: outputFiles(dir, name),
-          ...(entry.build ? { plan: JSON.parse(json) } : {}),
-        }, null, 2));
+        const frame = keyVectors.frameCases.find((entry) => entry.name === name);
+        if (frame) {
+          await runKeyFrameCase(dir, native, frame, setStatus);
+        } else {
+          const entry = keyExportCase(name);
+          const json = keyPlan(dir, entry);
+          const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), `dv-key-${name}-${Date.now()}`);
+          keyLog(dir, name).write(JSON.stringify({
+            ...keyMetadata(native), ...outcome, filesAfter: outputFiles(dir, name),
+            ...(entry.build ? { plan: JSON.parse(json) } : {}),
+          }, null, 2));
+        }
       }
       setStatus(`${name} · ログを記録しました`);
     } catch (error) {
@@ -737,9 +780,10 @@ function KeyVerifyScreen() {
     }
   }
 
-  const buttons = [...keyVectors.cases, ...keyVectors.frameCases];
+  const vectors = transform ? transformVectors : keyVectors;
+  const buttons = [...vectors.cases, ...vectors.frameCases];
   useEffect(() => {
-    if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed) return;
+    if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed || (transform && runningMeasurement)) return;
     if (buttons.some((entry) => entry.name === requestedCase)) {
       lastRequested.current = requestedCase;
       void run(requestedCase);
@@ -749,7 +793,9 @@ function KeyVerifyScreen() {
   return (
     <ScreenContainer>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>透明度キーフレーム検証</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+          {transform ? "変形キーフレーム検証" : "透明度キーフレーム検証"}
+        </Text>
         <Text accessibilityLiveRegion="polite" style={{ color: colors.muted }}>
           {native ? status : "NativeExport を含む開発ビルドが必要です。"}
         </Text>
@@ -779,7 +825,8 @@ function KeyVerifyScreen() {
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
-  return set === "key" ? <KeyVerifyScreen /> : <VerifyScreen />;
+  if (set === "transform") return <KeyVerifyScreen key="transform" transform />;
+  return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
 
 
