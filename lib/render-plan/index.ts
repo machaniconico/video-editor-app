@@ -34,3 +34,5 @@ export type {
   VideoLayer,
   VideoSegment,
 } from "./types";
+export { REVERSE_FEATURE, REVERSE_MAX_WINDOW_US, REVERSE_MAX_SOURCE_US, reverseLimitExceeded, omitReverse } from "./reverse";
+export type { ReverseRequest, ReverseResolver } from "./reverse";

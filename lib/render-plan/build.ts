@@ -6,12 +6,14 @@ import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
 import { normalizeTransitionIn } from "./transition";
 import { resolveOutputSize } from "./size";
+import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
 import { PlanError } from "./types";
 import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
 
 /** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
 export interface BuildOptions {
   omit?: readonly string[] | "v2";
+  derived?: ReverseResolver;
 }
 
 type SegmentGeom = NonNullable<VideoSegment["geom"]>;
@@ -202,6 +204,8 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const videoTrack = videoTracks.find((track) => !track.isHidden);
 
   const videoSegments: VideoSegment[] = [];
+  const reverseOmitted = options?.omit === "v2" || options?.omit?.includes(REVERSE_FEATURE);
+  const reverseRequests = new Map<string, { request: ReverseRequest; ranges: { segment: VideoSegment; sourceIn: number }[] }>();
   const videoClips = new Map<VideoSegment, TimelineClip>();
   let duration = 0;
   if (videoTrack) {
@@ -219,6 +223,18 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
       const keys = [...opacity, ...transform];
       if (keys.length > 0) segment.keyframes = keys;
+      if (!reverseOmitted && clip.isReversed === true) {
+        const inUs = Math.round(Math.max(0, finite(clip.trimStart, 0)) * 1_000_000);
+        const outUs = Math.round(segment.sourceOut * 1_000_000);
+        const sourceIn = (segment.start - offset) * segment.speed;
+        if ((outUs - inUs) / 1_000_000 > sourceIn) {
+          const request = { uri: clip.sourceUri, inUs, outUs };
+          const key = reverseRequestKey(request);
+          const entry = reverseRequests.get(key) ?? { request, ranges: [] };
+          entry.ranges.push({ segment, sourceIn });
+          reverseRequests.set(key, entry);
+        }
+      }
       videoSegments.push(segment);
       videoClips.set(segment, clip);
       duration = segment.end;
@@ -231,6 +247,21 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     }
   }
   if (videoSegments.length === 0) throw new PlanError("EMPTY_TIMELINE");
+
+  const missing: ReverseRequest[] = [];
+  for (const { request, ranges } of reverseRequests.values()) {
+    const uri = options?.derived?.({ ...request });
+    if (typeof uri !== "string" || uri.trim() === "") {
+      missing.push(request);
+      continue;
+    }
+    for (const { segment, sourceIn } of ranges) {
+      segment.uri = uri;
+      segment.sourceIn = sourceIn;
+      segment.sourceOut = (request.outUs - request.inUs) / 1_000_000;
+    }
+  }
+  if (missing.length) throw new PlanError("DERIVED_MISSING", missing);
 
   const videoId = videoTrack?.id ?? project.id;
   // The preview uses the first audio track to control the video player's sound.
@@ -249,7 +280,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const audioLayers: AudioLayer[] = [];
   const clipAudio = videoSegments.flatMap((segment) => {
     const clip = videoClips.get(segment);
-    const linkedClip = linkedAudioByUri.get(segment.uri);
+    const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
     if (linkedClip && mainAudioTrack) {
       if (!mainAudioActive) return [];
       const audio = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);

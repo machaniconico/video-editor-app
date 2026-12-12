@@ -1,6 +1,6 @@
 import { File, Paths } from "expo-file-system";
 import native from "../../modules/native-export";
-import { buildRenderPlan } from "../render-plan";
+import { buildRenderPlan, omitReverse } from "../render-plan";
 import { createPausedFramePreview, type FrameNativeModule } from "./paused-frame";
 
 const frameName = /^preview_frame_\d+\.png$/;
@@ -11,7 +11,7 @@ export function createEditorPausedFramePreview() {
   // Version and method availability are checked by the controller, including older builds.
   return createPausedFramePreview({
     native: native as FrameNativeModule | null,
-    buildPlan: buildRenderPlan,
+    buildPlan: (project, settings, opts) => buildRenderPlan(project, settings, { omit: omitReverse(opts.omit) }),
     newRequestId: () => `preview-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     newOutputUri() {
       lastTimestamp = Math.max(Date.now(), lastTimestamp + 1);

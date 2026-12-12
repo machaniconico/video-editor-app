@@ -1,3 +1,5 @@
+import type { ReverseRequest } from "./reverse";
+
 import type { BlendMode } from "../editor-context";
 
 export type Sec = number;
@@ -130,8 +132,11 @@ export interface TextLayer {
 }
 
 export class PlanError extends Error {
-  constructor(readonly code: "EMPTY_TIMELINE") {
+  readonly missing: readonly ReverseRequest[] | undefined;
+
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING", missing?: readonly ReverseRequest[]) {
     super(code);
     this.name = "PlanError";
+    this.missing = code === "DERIVED_MISSING" ? missing : undefined;
   }
 }

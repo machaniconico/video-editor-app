@@ -415,7 +415,6 @@ describe("RenderPlan v2 time.freeze (CF)", () => {
     });
 
     const ignored: [string, Record<string, unknown>][] = [
-      ["isReversed", { isReversed: true }],
       ["speedCurve", { speedCurve: { name: "custom", points: [{ position: 0, speed: 0.5 }, { position: 1, speed: 2 }] } }],
     ];
     for (const [label, extra] of ignored) {

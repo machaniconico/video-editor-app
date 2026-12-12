@@ -1,5 +1,6 @@
 package expo.modules.nativeexport
 
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
@@ -40,6 +41,7 @@ class NativeExportModule : Module() {
   private val gate = JobGate()
   private val frames = FrameRenderer(lifecycle)
   private var exportReserved = false
+  private var reverseReserved = false
   private var pending: Job? = null // Guarded by lifecycle until the worker claims it.
   private var closed = false
   private val thread = HandlerThread("NativeExport").apply { start() }
@@ -59,7 +61,7 @@ class NativeExportModule : Module() {
     Name("NativeExport")
     Events("onProgress")
     // Plan features this build renders. The JS runner refuses a plan that needs more.
-    Constants("capabilities" to PlanParser.capabilities, "renderFrameVersion" to 1)
+    Constants("capabilities" to PlanParser.capabilities, "renderFrameVersion" to 1, "reverseVersion" to ReverseMath.VERSION)
 
     AsyncFunction("export") { planJson: String, outputUri: String, jobId: String, promise: Promise ->
       synchronized(lifecycle) {
@@ -75,6 +77,31 @@ class NativeExportModule : Module() {
             val job = Job(ticket, outputUri, promise)
             pending = job
             if (!handler.post { start(job, planJson) }) {
+              pending = null
+              rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
+            }
+          }
+        }
+      }
+    }
+
+    AsyncFunction("renderReverse") { sourceUri: String, inUs: Double, outUs: Double,
+                                      outputUri: String, jobId: String, promise: Promise ->
+      synchronized(lifecycle) {
+        val context = appContext.reactContext?.applicationContext
+        if (closed || context == null) {
+          promise.reject("E_INTERRUPTED", "Export context unavailable", null)
+        } else {
+          val ticket = gate.start(jobId)
+          if (ticket == null) {
+            promise.reject("E_BUSY", "An export is already active", null)
+          } else {
+            exportReserved = true
+            reverseReserved = true
+            frames.cancel(failure = ExportFailure("E_CANCELLED", "Reverse took priority"))
+            val job = Job(ticket, outputUri, promise)
+            pending = job
+            if (!handler.post { startReverse(job, context, sourceUri, inUs, outUs) }) {
               pending = null
               rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
             }
@@ -129,7 +156,9 @@ class NativeExportModule : Module() {
 
     OnActivityEntersBackground {
       synchronized(lifecycle) {
-        frames.cancel(failure = ExportFailure("E_INTERRUPTED", "App entered the background"))
+        val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
+        frames.cancel(failure = failure)
+        if (reverseReserved) requestCancellation(null, failure)
       }
     }
 
@@ -176,6 +205,7 @@ class NativeExportModule : Module() {
       val context = appContext.reactContext?.applicationContext
         ?: throw ExportFailure("E_INTERRUPTED", "Android context unavailable")
       ExportTempImages.sweep(context.cacheDir)
+      ReverseTempFiles.sweep(context.cacheDir)
       val media = MediaComposition(context, plan) { job.ticket.cancellation?.let { throw it } }
       job.media = media
       media.checkInputs()
@@ -213,6 +243,35 @@ class NativeExportModule : Module() {
       pollProgress(job, transformer)
     } catch (failure: Exception) {
       fail(job, failure as? ExportFailure ?: ExportFailure("E_ENCODER", "Could not start encoding", failure))
+    }
+  }
+
+  private fun startReverse(job: Job, context: Context, sourceUri: String, inUs: Double, outUs: Double) {
+    synchronized(lifecycle) {
+      if (pending !== job) return
+      pending = null
+      active = job
+    }
+    try {
+      val checkCancelled = { job.ticket.cancellation?.let { throw it }; Unit }
+      checkCancelled()
+      val window = ReverseMath.window(inUs, outUs)
+      val (output, partial) = outputFiles(job.outputUri)
+      ExportFiles.libraryLoad.exceptionOrNull()?.let {
+        throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot load reverse file publisher", it)
+      }
+      ReverseTempFiles.sweep(context.cacheDir)
+      val renderer = ReverseRenderer(context, sourceUri, window, checkCancelled) { fraction ->
+        synchronized(lifecycle) {
+          if (job.ticket.cancellation == null) {
+            job.progress.update(fraction, SystemClock.elapsedRealtime())?.let { emit(job, it) }
+          }
+        }
+      }
+      val frameCount = renderer.render(partial) { reservePartial(job, partial) }
+      publishResult(job, output, partial, window.length / 1_000_000.0, frameCount)
+    } catch (error: Exception) {
+      fail(job, error as? ExportFailure ?: ExportFailure("E_ENCODER", "Reverse rendering failed", error))
     }
   }
 
@@ -266,14 +325,22 @@ class NativeExportModule : Module() {
     job.transformer = null
     job.media?.releaseImages()
     job.media = null
+    publishResult(job, output, partial, durationMs / 1000.0)
+  }
+
+  private fun publishResult(job: Job, output: File, partial: File, duration: Double, frameCount: Int? = null) {
     try {
-      if (durationMs <= 0 || partial.length() == 0L) throw ExportFailure("E_ENCODER", "Empty exported video")
+      if (duration <= 0 || partial.length() == 0L) throw ExportFailure("E_ENCODER", "Empty exported video")
       gate.publish(job.ticket) {
         try {
           ExportFiles.publish(partial, output)
           job.partial = null
         } catch (failure: Throwable) {
           throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot publish exported video", failure)
+        }
+        if (frameCount != null && (!output.isFile || output.length() == 0L)) {
+          output.delete()
+          throw ExportFailure("E_ENCODER", "Published reverse MP4 is empty")
         }
       }
     } catch (failure: ExportFailure) {
@@ -285,8 +352,11 @@ class NativeExportModule : Module() {
       synchronized(lifecycle) {
         gate.settle(job.ticket) {
           exportReserved = false
+          reverseReserved = false
           job.progress.finish()?.let { emit(job, it) }
-          job.promise.resolve(mapOf("uri" to job.outputUri, "durationSec" to durationMs / 1000.0))
+          val result = mutableMapOf<String, Any>("uri" to job.outputUri, "durationSec" to duration)
+          if (frameCount != null) result["frameCount"] = frameCount
+          job.promise.resolve(result)
         }
       }
     }
@@ -324,6 +394,7 @@ class NativeExportModule : Module() {
   private fun rejectJob(job: Job, failure: ExportFailure) {
     gate.settle(job.ticket) { cancellation ->
       exportReserved = false
+      reverseReserved = false
       val error = cancellation ?: failure
       job.promise.reject(error.code, error.message, error)
     }

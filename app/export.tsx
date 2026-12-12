@@ -27,7 +27,7 @@ import { useEditor } from "@/lib/editor-context";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
 
-import { ExportError, ExportUnavailableError, ExportUnsupportedError } from "@/lib/export-runner";
+import { ExportError, ExportUnavailableError, ExportUnsupportedError, type ReverseUnsupportedReason } from "@/lib/export-runner";
 import { resolveCustomSizeInput, resolveOutputSize, type CustomSizeIssue } from "@/lib/render-plan/size";
 
 type ExportState = "settings" | "exporting" | "complete" | "error" | "unsupported";
@@ -38,8 +38,14 @@ const FEATURE_LABELS: Record<string, string> = {
   "key.opacity": "透明度キーフレーム",
   "key.transform": "位置・スケール・回転キーフレーム",
   "look.lut33": "フィルター・カラー調整",
+  "time.reverse": "逆再生",
   "time.freeze": "フリーズフレーム",
   "trans.fade": "トランジション（フェード）",
+};
+
+const REVERSE_REASON_NOTES = {
+  limit: "逆再生は 60 秒以下のクリップで使えます",
+  source: "逆再生は 1080p 以下の SDR 素材で使えます",
 };
 
 function featureList(missing: readonly string[]): string {
@@ -119,6 +125,7 @@ export default function ExportScreen() {
   const [errorMessage, setErrorMessage] = useState("");
   const [exportedUri, setExportedUri] = useState<string | null>(null);
   const [unsupported, setUnsupported] = useState<string[]>([]);
+  const [reverseReason, setReverseReason] = useState<ReverseUnsupportedReason>();
   const progress = useSharedValue(0);
   const activeExport = useRef<ReturnType<typeof startAwakeExport<string>> | null>(null);
   const keepAwakeTag = `video-export-${useId()}`;
@@ -210,6 +217,7 @@ export default function ExportScreen() {
       if (error instanceof ExportUnsupportedError) {
         // Nothing was prompted, saved or written. The user decides whether to export without these effects.
         setUnsupported(error.missing);
+        setReverseReason(error.reverseReason);
         setExportState("unsupported");
         progress.value = 0;
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -592,6 +600,7 @@ export default function ExportScreen() {
             </Text>
             <Text style={[styles.completeHint, { color: colors.muted }]}>
               次の効果は書き出しに反映されません: {featureList(unsupported)}
+              {reverseReason === "limit" || reverseReason === "source" ? "\n" + REVERSE_REASON_NOTES[reverseReason] : null}
             </Text>
             <View style={styles.dialogActions}>
               <Pressable

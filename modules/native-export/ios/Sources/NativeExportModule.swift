@@ -16,7 +16,7 @@ public final class NativeExportModule: Module {
     Name("NativeExport")
     Events("onProgress")
     // Plan features this build renders. The JS runner refuses a plan that needs more.
-    Constants(["capabilities": PlanParser.capabilities, "renderFrameVersion": 1])
+    Constants(["capabilities": PlanParser.capabilities, "renderFrameVersion": 1, "reverseVersion": ReverseMath.version])
 
     OnCreate { [weak self] in
       // React Native can reload the runtime while the Expo context still exists.
@@ -34,6 +34,18 @@ public final class NativeExportModule: Module {
 
     AsyncFunction("export") { [weak self] (json: String, uri: String, jobId: String, promise: Promise) in
       controller.start(json: json, uri: uri, id: jobId, owner: owner, promise: promise) { progress in
+        self?.sendEvent("onProgress", ["jobId": jobId, "progress": progress])
+      }
+    }.runOnQueue(controller.queue)
+
+    AsyncFunction("renderReverse") { [weak self] (sourceUri: String, inUs: Double, outUs: Double,
+                                                     uri: String, jobId: String, promise: Promise) in
+      guard self?.appContext != nil else {
+        promise.reject("E_INTERRUPTED", "Export context unavailable")
+        return
+      }
+      controller.startReverse(sourceUri: sourceUri, inUs: inUs, outUs: outUs, uri: uri, id: jobId,
+                              owner: owner, promise: promise) { progress in
         self?.sendEvent("onProgress", ["jobId": jobId, "progress": progress])
       }
     }.runOnQueue(controller.queue)

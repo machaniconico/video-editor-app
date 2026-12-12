@@ -71,10 +71,36 @@ final class ExportController: @unchecked Sendable {
     }
   }
 
+  private final class ReverseJob: @unchecked Sendable {
+    let ticket: JobGate.Ticket
+    let owner: UUID
+    let uri: String
+    let window: ReverseMath.Window
+    let destination: ExportDestination
+    let promise: Promise
+    let emit: (Double) -> Void
+    let progress = ProgressTracker()
+    let scratch = ExportScratch.make(in: FileManager.default.temporaryDirectory)
+    var task: Task<Void, Never>?
+    var backgroundTask = UIBackgroundTaskIdentifier.invalid
+
+    init(ticket: JobGate.Ticket, owner: UUID, uri: String, window: ReverseMath.Window,
+         destination: ExportDestination, promise: Promise, emit: @escaping (Double) -> Void) {
+      self.ticket = ticket
+      self.owner = owner
+      self.uri = uri
+      self.window = window
+      self.destination = destination
+      self.promise = promise
+      self.emit = emit
+    }
+  }
+
   private let gate = JobGate()
   private var current: Job?
+  private var reverse: ReverseJob?
   let frames = FrameRenderer()
-  var isExporting: Bool { current != nil }
+  var isExporting: Bool { current != nil || reverse != nil }
 
   private init() {}
 
@@ -101,8 +127,114 @@ final class ExportController: @unchecked Sendable {
     }
   }
 
+  func startReverse(sourceUri: String, inUs: Double, outUs: Double, uri: String, id: String,
+                    owner: UUID, promise: Promise, emit: @escaping (Double) -> Void) {
+    dispatchPrecondition(condition: .onQueue(queue))
+    guard let ticket = gate.start(id) else {
+      promise.reject("E_BUSY", "An export is already running")
+      return
+    }
+    frames.cancel(failure: .cancelled)
+    do {
+      let window = try ReverseMath.window(inUs: inUs, outUs: outUs)
+      let destination = try ExportDestination(uri)
+      let job = ReverseJob(ticket: ticket, owner: owner, uri: uri, window: window,
+                           destination: destination, promise: promise, emit: emit)
+      reverse = job
+      ExportScratch.sweep(in: job.scratch.deletingLastPathComponent(), keeping: job.scratch)
+      DispatchQueue.main.async {
+        let application = UIApplication.shared
+        let identifier = application.beginBackgroundTask(withName: "NativeExport.reverse") { [weak job] in
+          self.queue.async {
+            guard let job, self.reverse === job else { return }
+            self.cancel(id: nil, owner: job.owner, failure: .interrupted)
+          }
+        }
+        let interrupted = application.applicationState == .background || identifier == .invalid
+        self.queue.async {
+          guard self.reverse === job else {
+            self.endBackgroundTask(identifier)
+            return
+          }
+          job.backgroundTask = identifier
+          if interrupted {
+            self.cancel(id: nil, owner: owner, failure: .interrupted)
+            return
+          }
+          job.task = Task.detached(priority: .userInitiated) {
+            let result: Result<Int, Error>
+            do {
+              result = .success(try await ReverseRenderer.render(sourceUri: sourceUri, window: window,
+                partial: destination.partial, scratch: job.scratch) { progress in
+                self.queue.async {
+                  guard self.reverse === job, job.ticket.cancellation == nil else { return }
+                  if let value = job.progress.update(progress, now: self.uptimeMilliseconds) { job.emit(value) }
+                }
+              })
+            } catch {
+              result = .failure(error)
+            }
+            self.queue.async { self.finishReverse(job, result: result) }
+          }
+        }
+      }
+    } catch {
+      let failure = exportFailure(error)
+      gate.settle(ticket) { _ in promise.reject(failure.code, failure.message) }
+    }
+  }
+
+  private func finishReverse(_ job: ReverseJob, result: Result<Int, Error>) {
+    guard reverse === job else { return }
+    var result = result
+    if case .success = result {
+      let delay = job.progress.remainingDelay(uptimeMilliseconds)
+      if job.ticket.cancellation == nil && delay > 0 {
+        let verifiedResult = result
+        queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { self.finishReverse(job, result: verifiedResult) }
+        return
+      }
+      do {
+        try gate.publish(job.ticket) {
+          try job.destination.publish()
+          guard let size = try? job.destination.final.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                size > 0 else {
+            try? FileManager.default.removeItem(at: job.destination.final)
+            throw ExportFailure("E_ENCODER", "Published reverse MP4 is empty")
+          }
+        }
+      } catch {
+        try? FileManager.default.removeItem(at: job.destination.partial)
+        result = .failure(error)
+      }
+    }
+    try? FileManager.default.removeItem(at: job.scratch)
+    endBackgroundTask(job.backgroundTask)
+    reverse = nil
+    gate.settle(job.ticket) { cancellation in
+      switch cancellation.map({ Result<Int, Error>.failure($0) }) ?? result {
+      case .success(let count):
+        if let value = job.progress.finish() { job.emit(value) }
+        job.promise.resolve(["uri": job.uri, "durationSec": Double(job.window.length) / 1_000_000, "frameCount": count])
+      case .failure(let error):
+        let failure = exportFailure(error)
+        job.promise.reject(failure.code, failure.message)
+      }
+    }
+  }
+
   func cancel(id: String?, owner: UUID, failure: ExportFailure) {
     dispatchPrecondition(condition: .onQueue(queue))
+    if let job = reverse, job.owner == owner {
+      guard gate.cancel(id, failure: failure) != nil else { return }
+      job.progress.cancel()
+      if let task = job.task {
+        task.cancel()
+      } else {
+        finishReverse(job, result: .failure(failure))
+      }
+      return
+    }
     guard let job = current, job.owner == owner else { return }
     cancel(job, id: id, failure: failure)
   }
