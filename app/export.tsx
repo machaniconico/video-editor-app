@@ -42,6 +42,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "key.opacity": "透明度キーフレーム",
   "key.transform": "位置・スケール・回転キーフレーム",
   "look.lut33": "フィルター・カラー調整",
+  "overlay.sticker": "ステッカー",
   "time.reverse": "逆再生",
   "time.freeze": "フリーズフレーム",
   "trans.fade": "トランジション（フェード）",

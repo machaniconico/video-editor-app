@@ -3,7 +3,7 @@ import type { ExportSettings } from "../export-service";
 import { checkPlanSupport, PlanError, type RenderPlan } from "../render-plan";
 
 export const PREVIEW_SETTINGS = { quality: "low", fps: 30, codec: "h264" } as const;
-export const PREVIEW_OMIT = ["geom.crop", "geom.flip", "look.lut33"] as const;
+export const PREVIEW_OMIT = ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] as const;
 
 export function frameIndexAt(timeSec: number, fps: number, durationSec: number): number | null {
   const frameCount = durationSec * fps;

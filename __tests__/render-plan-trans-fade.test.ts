@@ -667,7 +667,7 @@ describe("共有ベクタ (TF-B-26) と定数 (TF-B-27)", () => {
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
     const { transitionProgress, fadeMix, transitionPrior, transitionWindowUs, heldSourceUs } = loadTransition();
 
-    expect(vectors.capabilities).toStrictEqual(SEVEN);
+    expect(vectors.capabilities).toStrictEqual([...SEVEN, "overlay.sticker"].sort());
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
 
     expect(vectors.progress.exact.length).toBeGreaterThanOrEqual(200);

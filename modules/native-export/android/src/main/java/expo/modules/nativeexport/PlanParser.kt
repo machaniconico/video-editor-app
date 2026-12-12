@@ -48,10 +48,16 @@ internal data class TextLayer(
   val outline: Outline?, val shadow: Shadow?, val background: Background?
 )
 
+internal data class StickerLayer(
+  val id: String, val emoji: String, val window: TextWindow,
+  val x: Float, val y: Float, val size: Float, val scale: Float, val rotation: Float
+)
+
 internal data class RenderPlan(
   val output: Output, val video: List<Segment>, val audio: List<List<Segment>>, val texts: List<TextLayer>,
   // Decoded color tables by id. Exactly the ones the video segments name.
-  val luts: Map<String, ByteArray> = emptyMap()
+  val luts: Map<String, ByteArray> = emptyMap(),
+  val stickers: List<StickerLayer> = emptyList()
 )
 
 internal object PlanParser {
@@ -60,7 +66,7 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade")
+  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade")
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
@@ -68,6 +74,7 @@ internal object PlanParser {
   private val featureName = Regex("[\\x21-\\x7E]{1,64}")
   private const val MAX_LUTS = 8
   private val lutKeys = setOf("size", "format", "data")
+  private val stickerKeys = setOf("id", "emoji", "start", "end", "x", "y", "sizePx", "scale", "rotationDeg")
 
   private fun invalid() = ExportFailure("E_PLAN_INVALID", "Invalid render plan")
   private fun unsupportedVersion() = ExportFailure("E_PLAN_VERSION", "Unsupported render plan version")
@@ -105,7 +112,8 @@ internal object PlanParser {
         duration, out.color("background"))
       val video = root.objects("videoLayers").single().segments(v2 = v2)
       require(video.any { TimeMap.us(minOf(it.end, duration)) > TimeMap.us(it.start) })
-      // `requires` must name exactly the features the segments use, no more and no fewer.
+      val hasStickers = v2 && root.has("stickers")
+      // `requires` must name exactly the features the plan uses.
       val used = buildSet {
         video.mapNotNull { it.geom }.forEach {
           if (it.crop != null) add("geom.crop")
@@ -114,15 +122,21 @@ internal object PlanParser {
         if (video.any { it.opacity != null }) add("key.opacity")
         if (video.any { it.transform != null }) add("key.transform")
         if (video.any { it.look != null }) add("look.lut33")
+        if (hasStickers) add("overlay.sticker")
         if (video.any { it.freezeAt != null }) add("time.freeze")
         if (video.any { it.transitionIn != null }) add("trans.fade")
       }
       if (requires != used) throw invalid()
       val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
       val texts = root.objects("texts").map(::text)
+      val stickers = if (hasStickers) {
+        val array = root.getAsJsonArray("stickers")
+        require(array.size() in 1..StickerMath.MAX_COUNT)
+        array.map { sticker(it.asJsonObject) }
+      } else emptyList()
       // v1 ignores `luts`. Decoding is the costliest check, so it comes after all the others.
       val luts = if (v2) lookTables(root, video) else emptyMap()
-      return RenderPlan(output, video, audio, texts, luts)
+      return RenderPlan(output, video, audio, texts, luts, stickers)
     } catch (failure: ExportFailure) {
       throw failure
     } catch (failure: RuntimeException) {
@@ -452,6 +466,36 @@ internal object PlanParser {
           it.float("padV").coerceAtLeast(0f), it.float("radiusPx").coerceAtLeast(0f))
       }
     )
+  }
+
+  private fun sticker(layer: JsonObject): StickerLayer = with(layer) {
+    require(keySet() == stickerKeys)
+    val id = string("id")
+    val emoji = string("emoji")
+    require(id.length in 1..StickerMath.MAX_ID_UNITS && id.hasPairedSurrogates())
+    require(emoji.length in 1..StickerMath.MAX_EMOJI_UNITS && emoji.hasPairedSurrogates())
+    val start = time("start")
+    val end = time("end")
+    val size = number("sizePx")
+    val scale = number("scale")
+    val rotation = number("rotationDeg")
+    require(end > start && size > 0 && size <= StickerMath.MAX_SIZE_PX)
+    require(scale in StickerMath.MIN_SCALE..StickerMath.MAX_SCALE && rotation in -360.0..360.0)
+    StickerLayer(id, emoji, TextWindow(start, end), float("x"), float("y"),
+      size.toFloat(), scale.toFloat(), rotation.toFloat())
+  }
+
+  private fun String.hasPairedSurrogates(): Boolean {
+    var index = 0
+    while (index < length) {
+      val unit = this[index++]
+      if (unit.isHighSurrogate()) {
+        if (index == length || !this[index++].isLowSurrogate()) return false
+      } else if (unit.isLowSurrogate()) {
+        return false
+      }
+    }
+    return true
   }
 
   private fun JsonObject.optional(key: String): JsonElement? = get(key)?.takeUnless { it.isJsonNull }

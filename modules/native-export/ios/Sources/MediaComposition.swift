@@ -48,13 +48,21 @@ struct MediaComposition: @unchecked Sendable {
       }
       return bitmap
     }
+    let stickers = try plan.stickers.filter { TextBox.hasText($0.emoji) && $0.window.start < output.durationSec }.map {
+      try Task.checkCancellation()
+      guard let bitmap = StickerBitmap($0, outputHeight: video.renderSize.height) else {
+        throw ExportFailure("E_ENCODER", "Could not rasterize an export sticker")
+      }
+      return bitmap
+    }
     // One immutable cube per table for the whole export.
     let cubes = plan.luts.mapValues(LutCodec.cubeData)
     func instruction(_ start: CMTime, _ end: CMTime, _ source: PlanInstruction.Source?,
                      segment: Segment? = nil, requiresFrame: Bool = false) -> PlanInstruction {
       PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: segment?.geom,
                       cube: segment?.look.flatMap { cubes[$0.lutId] }, opacity: segment?.opacity,
-                      transform: segment?.transform, background: background, texts: texts, requiresFrame: requiresFrame)
+                      transform: segment?.transform, background: background, texts: texts, stickers: stickers,
+                      requiresFrame: requiresFrame)
     }
 
     var cursor = CMTime.zero

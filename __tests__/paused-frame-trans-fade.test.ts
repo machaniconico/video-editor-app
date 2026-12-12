@@ -239,13 +239,13 @@ describe("paused frame preview と trans.fade (TF-B-35〜37)", () => {
 
   it("TF-B-37 境界: PREVIEW_OMIT は変わらず、対象機能の無いプランは何もしない", async () => {
     const { PREVIEW_OMIT } = loadModule();
-    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33"]);
+    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"]);
 
     const fade = createHarness(SEVEN);
     fade.preview.request(fakeProject({ requires: ["trans.fade"], transitionIn: TRANSITION_IN, keyframes: null }), 1.5);
     await fade.rendered(1);
     expect(fade.buildCalls).toHaveLength(1);
-    expect(fade.buildCalls[0]![2], "buildPlan に渡る opts").toStrictEqual({ omit: ["geom.crop", "geom.flip", "look.lut33"] });
+    expect(fade.buildCalls[0]![2], "buildPlan に渡る opts").toStrictEqual({ omit: ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] });
 
     const freezeOnly = createHarness(SEVEN);
     freezeOnly.preview.request(fakeProject({ requires: ["time.freeze"], transitionIn: null, keyframes: null }), 1.5);

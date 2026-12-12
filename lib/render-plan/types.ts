@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "time.freeze" | "trans.fade";
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -33,7 +33,7 @@ export interface LutEntry {
 
 export interface RenderPlan {
   version: 1 | 2;
-  /** Present if and only if version === 2. Strictly ascending and equal to the features the segments use. */
+  /** Present if and only if version === 2. Strictly ascending and equal to the features the plan uses. */
   requires?: Feature[];
   output: {
     width: number;
@@ -50,6 +50,8 @@ export interface RenderPlan {
   videoLayers: VideoLayer[];
   audioLayers: AudioLayer[];
   texts: TextLayer[];
+  /** Present with "overlay.sticker" in requires. Drawn above texts, bottom first. */
+  stickers?: StickerLayer[];
   /** Keyed by the SHA-256 of the decoded bytes. Present if and only if a video segment has a `look`. */
   luts?: { [lutId: string]: LutEntry };
 }
@@ -129,6 +131,18 @@ export interface TextLayer {
   outline?: { color: RGBA; widthPx: number };
   shadow?: { color: RGBA; dx: number; dy: number; blurPx: number };
   background?: { color: RGBA; padH: number; padV: number; radiusPx: number };
+}
+
+export interface StickerLayer {
+  id: string;
+  emoji: string;
+  start: Sec;
+  end: Sec;
+  x: number;
+  y: number;
+  sizePx: number;
+  scale: number;
+  rotationDeg: number;
 }
 
 export class PlanError extends Error {

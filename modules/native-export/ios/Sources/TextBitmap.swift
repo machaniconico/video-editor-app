@@ -11,7 +11,7 @@ struct TextBitmap {
   let window: TextWindow
   let image: CIImage
 
-  init?(_ layer: TextLayer, outputHeight: CGFloat) {
+  init?(_ layer: TextLayer, outputHeight: CGFloat, stickerScale: CGFloat? = nil) {
     guard TextBox.hasText(layer.text) else { return nil }
     let baseFont = layer.family.map { CTFontCreateWithName($0 as CFString, layer.fontSize, nil) }
       ?? CTFontCreateUIFontForLanguage(.system, layer.fontSize, nil)
@@ -48,10 +48,14 @@ struct TextBitmap {
     let shadowGutter = layer.shadow.map { max(abs($0.dx), abs($0.dy)) + 2 * $0.blur } ?? 0
     let gutter = ceil(max(1, layer.outline?.width ?? 0, shadowGutter))
     let bitmap = TextBox.padded(width: box.width, height: box.height, padH: gutter, padV: gutter)
-    let scale = bitmap.bitmapScale
+    let scale = stickerScale.map {
+      CGFloat(StickerMath.rasterScale(boxWidth: Double(bitmap.width), boxHeight: Double(bitmap.height),
+                                    scale: Double($0)))
+    } ?? bitmap.bitmapScale
     guard bitmap.width.isFinite, bitmap.height.isFinite, scale > 0 else { return nil }
-    let pixelWidth = min(4096, max(1, Int(ceil(bitmap.width * scale))))
-    let pixelHeight = min(4096, max(1, Int(ceil(bitmap.height * scale))))
+    let maxSide = stickerScale == nil ? 4096 : Int(StickerMath.maxRasterSide)
+    let pixelWidth = min(maxSide, max(1, Int(ceil(bitmap.width * scale))))
+    let pixelHeight = min(maxSide, max(1, Int(ceil(bitmap.height * scale))))
     guard let context = CGContext(
       data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -101,7 +105,7 @@ struct TextBitmap {
     self.image = CIImage(cgImage: cgImage)
       .transformed(by: CGAffineTransform(translationX: -CGFloat(pixelWidth) / 2,
                                         y: -CGFloat(pixelHeight) / 2))
-      .transformed(by: CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+      .transformed(by: CGAffineTransform(scaleX: (stickerScale ?? 1) / scale, y: (stickerScale ?? 1) / scale))
       .transformed(by: CGAffineTransform(rotationAngle: -layer.rotation * .pi / 180))
       .transformed(by: CGAffineTransform(translationX: layer.x + box.centerX,
                                         y: outputHeight - layer.y - box.centerY))

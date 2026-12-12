@@ -8,7 +8,7 @@ import { normalizeTransitionIn } from "./transition";
 import { resolveOutputSize } from "./size";
 import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
 import { PlanError } from "./types";
-import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, TextLayer, VideoSegment } from "./types";
+import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
 
 /** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
 export interface BuildOptions {
@@ -19,6 +19,15 @@ export interface BuildOptions {
 type SegmentGeom = NonNullable<VideoSegment["geom"]>;
 
 const TEXT_PREVIEW_REF_WIDTH = 360;
+const STICKER_BASE_SIZE = 36;
+const MAX_STICKERS = 64;
+const MAX_EMOJI_UNITS = 64;
+const MAX_ID_UNITS = 128;
+const STICKER_SCALE_MIN = 0.1;
+const STICKER_SCALE_MAX = 10;
+const STICKER_SIZE_MAX = 4096;
+// In Unicode mode, a valid surrogate pair is a single code point outside this range.
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 const LEGACY_Y = { top: 10, center: 45, bottom: 80 };
 
 type OverlayInput = Pick<TextOverlay, "text"> & Partial<Omit<TextOverlay, "text">>;
@@ -26,8 +35,8 @@ type ProjectInput = Omit<VideoProject, "textOverlay"> & { textOverlay: OverlayIn
 type ClipInput = Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed">;
 type MediaRange = Pick<VideoSegment, "uri" | "start" | "end" | "sourceIn" | "sourceOut" | "speed">;
 
-function finite(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value || 0 : fallback;
+function finite(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value || 0 : fallback;
 }
 
 function positive(value: number | undefined, fallback: number): number {
@@ -35,7 +44,7 @@ function positive(value: number | undefined, fallback: number): number {
   return normalized > 0 ? normalized : fallback;
 }
 
-function resolveWindow(start: number | undefined, end: number | undefined, duration: number) {
+function resolveWindow(start: unknown, end: unknown, duration: number) {
   const clippedStart = Math.max(0, finite(start, 0));
   const clippedEnd = Math.min(duration, finite(end, duration));
   if (clippedEnd <= clippedStart) return null;
@@ -62,7 +71,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade"];
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -188,6 +197,37 @@ function buildTexts(project: ProjectInput, width: number, height: number, durati
     texts.push(text);
   }
   return texts;
+}
+
+function buildStickers(input: unknown, width: number, height: number, duration: number, previewWidth?: number): StickerLayer[] {
+  if (!Array.isArray(input)) return [];
+  const previewScale = finite(width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH), width / TEXT_PREVIEW_REF_WIDTH);
+  const sizePx = Math.min(STICKER_SIZE_MAX, Math.max(1, Math.round(STICKER_BASE_SIZE * previewScale)));
+  const coordinate = (value: unknown, dimension: number) =>
+    Math.round(dimension * (Math.min(200, Math.max(-100, finite(value, 50))) / 100)) || 0;
+  const stickers: StickerLayer[] = [];
+  for (const [index, item] of input.entries()) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+    const { id, emoji, startTime, endTime, x, y, scale, rotation } = item as Record<string, unknown>;
+    if (typeof emoji !== "string" || !emoji.trim() || emoji.length > MAX_EMOJI_UNITS || LONE_SURROGATE.test(emoji)) continue;
+    const window = resolveWindow(startTime, endTime, duration);
+    if (!window) continue;
+    const normalizedScale = finite(scale, 1);
+    if (normalizedScale <= 0) continue;
+    stickers.push({
+      id: typeof id === "string" && id.length > 0 && id.length <= MAX_ID_UNITS && !LONE_SURROGATE.test(id)
+        ? id : `sticker-${index}`,
+      emoji,
+      ...window,
+      x: coordinate(x, width),
+      y: coordinate(y, height),
+      sizePx,
+      scale: Math.min(STICKER_SCALE_MAX, Math.max(STICKER_SCALE_MIN, normalizedScale)),
+      rotationDeg: (finite(rotation, 0) % 360) || 0,
+    });
+    if (stickers.length === MAX_STICKERS) break;
+  }
+  return stickers;
 }
 
 function byOffset(a: TimelineClip, b: TimelineClip): number {
@@ -347,6 +387,14 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     }
   }
 
+  const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
+    project.aspectRatio,
+    settings.quality,
+    settings.customWidth,
+  );
+  const stickers = skip.has("overlay.sticker") ? []
+    : buildStickers(project.stickers, width, height, duration, settings.previewWidth);
+
   // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
   const requires: Feature[] = [];
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
@@ -358,14 +406,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     requires.push("key.transform");
   }
   if (look) requires.push("look.lut33");
+  if (stickers.length > 0) requires.push("overlay.sticker");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
   if (videoSegments.some((segment) => segment.transitionIn)) requires.push("trans.fade");
 
-  const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
-    project.aspectRatio,
-    settings.quality,
-    settings.customWidth,
-  );
   const bitrates = { videoBitrate, audioBitrate };
   const encoding: Pick<RenderPlan["output"], "fps" | "videoCodec"> = {
     fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
@@ -387,6 +431,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     videoLayers: [{ id: videoId, segments: videoSegments }],
     audioLayers,
     texts: buildTexts(project, width, height, duration, settings.previewWidth),
+    ...(stickers.length > 0 ? { stickers } : {}),
     ...(look ? { luts: { [look.lutId]: { size: look.size, format: look.format, data: look.data } } } : {}),
   };
 }

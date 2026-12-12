@@ -34,6 +34,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let transform: [TransformKey]?
   let background: CIImage
   let texts: [TextBitmap]
+  let stickers: [StickerBitmap]
   // A freeze hold fails the export when its source frame is missing, instead of showing the background.
   let requiresFrame: Bool
   let enablePostProcessing = false
@@ -49,7 +50,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
 
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
-       background: CIImage, texts: [TextBitmap], requiresFrame: Bool = false, fade: Fade? = nil) {
+       background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
+       fade: Fade? = nil) {
     self.fade = fade
     self.requiresFrame = requiresFrame
     self.timeRange = range
@@ -60,11 +62,12 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     self.transform = transform
     self.background = background
     self.texts = texts
+    self.stickers = stickers
   }
 
   func slice(from start: CMTime, to end: CMTime, fade: Fade? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
-                    opacity: opacity, transform: transform, background: background, texts: texts,
+                    opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
                     requiresFrame: requiresFrame, fade: fade)
   }
 }
@@ -161,6 +164,9 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
                                        method: .roundHalfAwayFromZero).value
     for text in instruction.texts where text.window.contains(timestamp) {
       frame = text.image.composited(over: frame)
+    }
+    for sticker in instruction.stickers where sticker.window.contains(timestamp) {
+      frame = sticker.image.composited(over: frame)
     }
     return frame
   }

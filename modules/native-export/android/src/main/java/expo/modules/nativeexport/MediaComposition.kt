@@ -187,7 +187,7 @@ internal class MediaComposition(
       sequences.add(audio.build())
     }
 
-    val effects = presentation() + titleEffects(plan.texts)
+    val effects = presentation() + titleEffects(plan.texts, plan.stickers)
     return Composition.Builder(sequences)
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -563,10 +563,13 @@ internal class MediaComposition(
     plan.output.width, plan.output.height, Presentation.LAYOUT_SCALE_TO_FIT
   ))
 
-  private fun titleEffects(layers: List<TextLayer>): List<Effect> =
-    layers.filter { TextBox.hasText(it.text) }.chunked(8).map { group ->
-      OverlayEffect(group.map { TextBitmapOverlay(it, plan.output, openingFrameTime) })
-    }
+  private fun titleEffects(texts: List<TextLayer>, stickers: List<StickerLayer>): List<Effect> {
+    val overlays = texts.filter { TextBox.hasText(it.text) }
+      .map { TextBitmapOverlay(it, plan.output, openingFrameTime) } +
+      stickers.filter { TextBox.hasText(it.emoji) }
+        .map { StickerBitmapOverlay(it, plan.output, openingFrameTime) }
+    return overlays.chunked(8).map { OverlayEffect(it) }
+  }
 
   sealed interface FrameSource {
     val effects: List<Effect>
@@ -579,9 +582,11 @@ internal class MediaComposition(
 
   fun frameAt(time: Double): FrameSource {
     val timestamp = TimeMap.us(time)
-    val titles = titleEffects(plan.texts.filter { it.window.contains(timestamp) }.map {
-      it.copy(window = TextWindow(0.0, Double.POSITIVE_INFINITY))
-    })
+    val alwaysVisible = TextWindow(0.0, Double.POSITIVE_INFINITY)
+    val titles = titleEffects(
+      plan.texts.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) },
+      plan.stickers.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) }
+    )
     val held = heldWindows.firstOrNull { it.current.start <= time && time < it.current.end &&
       TransitionMath.frameProgress(it.current, timestamp, openingFrameTime, time) < 1.0 }
     if (held != null) {

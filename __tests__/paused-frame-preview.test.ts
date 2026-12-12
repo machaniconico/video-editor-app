@@ -344,7 +344,7 @@ describe("paused frame preview (KO-PF)", () => {
   it("KO-PF-07 正常系の引数", async () => {
     const { PREVIEW_SETTINGS, PREVIEW_OMIT } = loadModule();
     expect(PREVIEW_SETTINGS).toStrictEqual({ quality: "low", fps: 30, codec: "h264" });
-    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33"]);
+    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"]);
 
     const h = createHarness();
     const project = fakeProject();
@@ -355,7 +355,7 @@ describe("paused frame preview (KO-PF)", () => {
     const [passedProject, passedSettings, passedOpts] = h.buildCalls[0]!;
     expect(passedProject).toBe(project);
     expect(passedSettings).toStrictEqual({ quality: "low", fps: 30, codec: "h264" });
-    expect(passedOpts).toStrictEqual({ omit: ["geom.crop", "geom.flip", "look.lut33"] });
+    expect(passedOpts).toStrictEqual({ omit: ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] });
 
     const call = h.renderCalls[0]!;
     const sent = JSON.parse(call.planJson);

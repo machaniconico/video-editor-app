@@ -240,7 +240,7 @@ describe("paused frame preview と key.transform (KT-B-39〜41)", () => {
 
   it("KT-B-41 境界: PREVIEW_OMIT は変わらず、transform も opacity も無いプランは何もしない", async () => {
     const { PREVIEW_OMIT } = loadModule();
-    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33"]);
+    expect([...PREVIEW_OMIT]).toStrictEqual(["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"]);
 
     const freezeOnly = createHarness(SIX);
     freezeOnly.preview.request(fakeProject({ requires: ["time.freeze"], keyframes: null }), 1.5);

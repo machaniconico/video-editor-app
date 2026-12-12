@@ -98,6 +98,17 @@ struct TextLayer {
   let background: Background?
 }
 
+struct StickerLayer {
+  let id: String
+  let emoji: String
+  let window: TextWindow
+  let x: CGFloat
+  let y: CGFloat
+  let size: CGFloat
+  let scale: CGFloat
+  let rotation: CGFloat
+}
+
 struct RenderPlan {
   let output: Output
   let video: [Segment]
@@ -105,13 +116,14 @@ struct RenderPlan {
   let texts: [TextLayer]
   // Decoded colour tables by id. Exactly the ones the video segments name.
   var luts: [String: Data] = [:]
+  var stickers: [StickerLayer] = []
 }
 
 enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "time.freeze", "trans.fade"]
+  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
@@ -122,7 +134,7 @@ enum PlanParser {
     guard hasStrictDelimiters(json) else { throw invalid }
     let bytes = Array(json.utf8)
     let versionTokens = rootNumberTokens(bytes, key: "version")
-    let root = try parseRoot(bytes, versionTokens.all)
+    let (root, stickerBytes) = try rootWithStickerEscapes(bytes, versionTokens.all)
     // The effective token must be strict JSON number grammar even when Foundation was lenient about it.
     if let last = versionTokens.last, !isJSONNumber(bytes[last]) { throw invalid }
     let version = exactVersion(bytes, versionTokens.last, root["version"])
@@ -154,7 +166,8 @@ enum PlanParser {
     guard video.contains(where: {
       TimeMap.microseconds(min($0.end, duration)) > TimeMap.microseconds($0.start)
     }) else { throw invalid }
-    // `requires` must name exactly the features the segments use, no more and no fewer.
+    let hasStickers = v2 && root.keys.contains("stickers")
+    // `requires` must name exactly the features the plan uses.
     var used = Set<String>()
     for geom in video.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
@@ -163,19 +176,119 @@ enum PlanParser {
     if video.contains(where: { $0.opacity != nil }) { used.insert("key.opacity") }
     if video.contains(where: { $0.transform != nil }) { used.insert("key.transform") }
     if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
+    if hasStickers { used.insert("overlay.sticker") }
     if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
     if video.contains(where: { $0.transitionIn != nil }) { used.insert("trans.fade") }
     guard Set(requires) == used else { throw invalid }
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     let texts = try objects(root["texts"]).map(text)
+    let stickers = hasStickers ? try stickerLayers(stickerBytes, original: bytes) : []
     // v1 ignores `luts`. Decoding is the costliest check, so it comes after all the others.
     let luts = v2 ? try lookTables(bytes, root, video: video) : [:]
-    return RenderPlan(output: output, video: video, audio: audio, texts: texts, luts: luts)
+    return RenderPlan(output: output, video: video, audio: audio, texts: texts, luts: luts, stickers: stickers)
   }
 
   private typealias JSONObject = [String: Any]
   private static let invalid = ExportFailure("E_PLAN_INVALID", "Invalid render plan")
   private static let unsupportedVersion = ExportFailure("E_PLAN_VERSION", "Unsupported render plan version")
+  private static let stickerKeys: Set<String> = ["id", "emoji", "start", "end", "x", "y", "sizePx", "scale", "rotationDeg"]
+
+  // Foundation can reject a lone surrogate while parsing the root. Defer that check within stickers
+  // so version checks, v1 ignoring the field, and last-wins semantics apply before sticker validation.
+  private static func rootWithStickerEscapes(
+    _ bytes: [UInt8], _ versionTokens: [Range<Int>]
+  ) throws -> (JSONObject, [UInt8]) {
+    let original = try? parseRoot(bytes, versionTokens)
+    if let original, !original.keys.contains("stickers") { return (original, bytes) }
+    let escapes = loneSurrogateEscapes(bytes[...])
+    if escapes.isEmpty {
+      guard let original else { throw invalid }
+      return (original, bytes)
+    }
+    var patched = bytes
+    for escape in escapes {
+      // Keep offsets in both views identical and keep invalid member names outside the allowed set.
+      patched.replaceSubrange((escape + 2)..<(escape + 6), with: "fffd".utf8)
+    }
+    let root = try parseRoot(patched, versionTokens)
+    guard let rootStart = patched.firstIndex(of: 123), root.keys.contains("stickers") else { throw invalid }
+    var ranges = [Range<Int>]()
+    _ = memberValues(patched, from: rootStart, visit: { name, range in
+      if name == "stickers" { ranges.append(range) }
+    })
+    var rangeIndex = 0
+    for escape in escapes {
+      while rangeIndex < ranges.count, ranges[rangeIndex].upperBound <= escape { rangeIndex += 1 }
+      guard rangeIndex < ranges.count, ranges[rangeIndex].contains(escape) else { throw invalid }
+    }
+    return (root, patched)
+  }
+
+  private static func loneSurrogateEscapes(_ bytes: ArraySlice<UInt8>) -> [Int] {
+    func codeUnit(at index: Int) -> UInt16? {
+      guard index + 6 <= bytes.endIndex, bytes[index] == 92, bytes[index + 1] == 117,
+            bytes[(index + 2)..<(index + 6)].allSatisfy({
+              (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+            }) else { return nil }
+      return UInt16(String(decoding: bytes[(index + 2)..<(index + 6)], as: UTF8.self), radix: 16)
+    }
+
+    var invalidEscapes = [Int]()
+    var inString = false
+    var index = bytes.startIndex
+    while index < bytes.endIndex {
+      if inString, bytes[index] == 92 {
+        if let unit = codeUnit(at: index) {
+          if (0xD800...0xDBFF).contains(unit),
+             let low = codeUnit(at: index + 6), (0xDC00...0xDFFF).contains(low) {
+            index += 12
+            continue
+          }
+          if (0xD800...0xDFFF).contains(unit) { invalidEscapes.append(index) }
+          index += 6
+          continue
+        }
+        index += 2
+        continue
+      }
+      if bytes[index] == 34 { inString.toggle() }
+      index += 1
+    }
+    return invalidEscapes
+  }
+
+  private static func stickerLayers(_ bytes: [UInt8], original: [UInt8]) throws -> [StickerLayer] {
+    guard let rootStart = bytes.firstIndex(of: 123),
+          let array = memberValues(bytes, from: rootStart)["stickers"],
+          let entries = try parseValue(bytes, array) as? [Any],
+          (1...StickerMath.maxCount).contains(entries.count) else { throw invalid }
+    let starts = objectStarts(bytes, from: array.lowerBound)
+    guard starts.count == entries.count else { throw invalid }
+    return try starts.map { start in
+      let members = memberValues(bytes, from: start)
+      guard Set(members.keys) == stickerKeys else { throw invalid }
+      func value(_ name: String) throws -> Any? {
+        try parseValue(bytes, members[name])
+      }
+      func stickerString(_ name: String, limit: Int) throws -> String {
+        guard let range = members[name], loneSurrogateEscapes(original[range]).isEmpty else { throw invalid }
+        let text = try string(value(name))
+        guard (1...limit).contains(text.utf16.count) else { throw invalid }
+        return text
+      }
+      let window = try TextWindow(start: time(value("start")), end: time(value("end")))
+      let size = try number(value("sizePx"))
+      let scale = try number(value("scale"))
+      let rotation = try number(value("rotationDeg"))
+      guard window.end > window.start, size > 0, size <= StickerMath.maxSizePx,
+            (StickerMath.minScale...StickerMath.maxScale).contains(scale),
+            (-360...360).contains(rotation) else { throw invalid }
+      return try StickerLayer(id: stickerString("id", limit: StickerMath.maxIdUnits),
+                              emoji: stickerString("emoji", limit: StickerMath.maxEmojiUnits), window: window,
+                              x: scalar(value("x")), y: scalar(value("y")), size: CGFloat(size),
+                              scale: CGFloat(scale), rotation: CGFloat(rotation))
+    }
+  }
 
   // v1 plans carry no `requires` (any value is invalid). v2 plans must carry a well-formed, ascending
   // list of known features. Key presence counts, so `null` is a malformed value and not an absent key.
@@ -718,7 +831,7 @@ enum PlanParser {
   // replaces an earlier one unless `keepFirst`. Each range begins at the value's first byte. Only for
   // valid JSON.
   private static func memberValues(
-    _ bytes: [UInt8], from start: Int, keepFirst: Bool = false
+    _ bytes: [UInt8], from start: Int, keepFirst: Bool = false, visit: ((String, Range<Int>) -> Void)? = nil
   ) -> [String: Range<Int>] {
     var members: [String: Range<Int>] = [:]
     var name: String?
@@ -726,7 +839,11 @@ enum PlanParser {
     var depth = 0
     var index = start
     func endMember() {
-      if let name, let valueStart, !(keepFirst && members[name] != nil) { members[name] = valueStart..<index }
+      if let name, let valueStart {
+        let range = valueStart..<index
+        visit?(name, range)
+        if !keepFirst || members[name] == nil { members[name] = range }
+      }
       name = nil
       valueStart = nil
     }
