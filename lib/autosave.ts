@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  createLazyProjectBackend,
+  LEGACY_PROJECTS_KEY,
+  resolveProjectStorageBackend,
+  type ProjectStorageBackend,
+} from "./storage/project-storage";
+import { getSQLiteOpener, SQLITE_PLATFORM_SUPPORTED } from "./storage/sqlite-driver";
 
-export const STORAGE_KEY = "video_editor_projects";
+export const STORAGE_KEY = LEGACY_PROJECTS_KEY;
 export const AUTOSAVE_DEBOUNCE_MS = 500;
 
 type ProjectLike = { id: string };
@@ -37,20 +44,70 @@ export function newProjectId(): string {
   return id;
 }
 
+function createLegacyBackend<T extends ProjectLike>(): ProjectStorageBackend<T> {
+  const readList = async (): Promise<T[]> => {
+    const stored = await AsyncStorage.getItem(STORAGE_KEY);
+    const list: T[] = stored ? JSON.parse(stored) : [];
+    for (const p of list) knownIds.add(p.id);
+    return list;
+  };
+  const writeList = (list: T[]) => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+
+  return {
+    kind: "async-storage",
+    async upsert(project) {
+      const id = project.id;
+      const list = await readList();
+      const idx = list.findIndex((p) => p.id === id);
+      if (idx >= 0) list[idx] = project;
+      else list.unshift(project);
+      await writeList(list);
+    },
+    async remove(id) {
+      const list = await readList();
+      const next = list.filter((p) => p.id !== id);
+      if (next.length !== list.length) await writeList(next);
+    },
+    async load() {
+      const stored = await readList();
+      const used = new Set(stored.map((p) => p.id));
+      const seen = new Set<string>();
+      const repaired = stored.map((p) => {
+        if (!seen.has(p.id)) {
+          seen.add(p.id);
+          return p;
+        }
+        let id = newProjectId();
+        while (used.has(id)) id = newProjectId();
+        used.add(id);
+        const fixed = { ...p, id };
+        console.warn(`Repaired duplicate project id ${p.id} -> ${fixed.id}`);
+        return fixed;
+      });
+      if (repaired.some((p, i) => p !== stored[i])) await writeList(repaired);
+      return repaired;
+    },
+    async loadOne(id) {
+      return (await readList()).find((p) => p.id === id) ?? null;
+    },
+  };
+}
+
 /** Retry delays after a failed save; after the last one the edit stays pending for the next flush/edit. */
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
 /**
- * The only writer of STORAGE_KEY. Every operation (read-modify-write, and load) is queued on
- * one promise chain and reads the latest stored list inside the queue. Debounced saves are
- * keyed per project id; ids are unique (load repairs duplicates once).
+ * All backend operations are queued on one promise chain. Debounced saves are keyed per project id.
  *
  * Deletion: remove(id) hides the id from load results at once and, only after the delete is
  * durably written, tombstones it and drops its pending save; later saves of a tombstoned id
  * are dropped. If the delete write fails nothing is tombstoned and pending edits are kept.
  * Never throws.
  */
-export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTOSAVE_DEBOUNCE_MS) {
+export function createAutosaver<T extends ProjectLike>(
+  debounceMs: number = AUTOSAVE_DEBOUNCE_MS,
+  backend: ProjectStorageBackend<T> = createLegacyBackend<T>(),
+) {
   type Edit = { project: T; seq: number; attempt: number };
   const pending = new Map<string, Edit & { timer?: ReturnType<typeof setTimeout> }>();
   /** Highest edit seq durably written per id; older edits are never written or re-queued. */
@@ -77,14 +134,6 @@ export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTO
     });
     return chain;
   };
-
-  const readList = async (): Promise<T[]> => {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
-    const list: T[] = stored ? JSON.parse(stored) : [];
-    for (const p of list) knownIds.add(p.id);
-    return list;
-  };
-  const writeList = (list: T[]) => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(list));
 
   const isRemoved = (id: string) => removed.has(id) || removing.has(id);
 
@@ -117,11 +166,7 @@ export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTO
       if (removed.has(id) || isStale(e)) return;
       knownIds.add(id);
       try {
-        const list = await readList();
-        const idx = list.findIndex((p) => p.id === id);
-        if (idx >= 0) list[idx] = e.project;
-        else list.unshift(e.project);
-        await writeList(list);
+        await backend.upsert(e.project);
         writtenSeq.set(id, e.seq);
         if ((unconfirmed.get(id)?.seq ?? Infinity) <= e.seq) unconfirmed.delete(id);
         const old = pending.get(id);
@@ -147,9 +192,7 @@ export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTO
     removing.set(id, (removing.get(id) ?? 0) + 1);
     return enqueue(async () => {
       try {
-        const list = await readList();
-        const next = list.filter((p) => p.id !== id);
-        if (next.length !== list.length) await writeList(next);
+        await backend.remove(id);
         removed.add(id);
         unconfirmed.delete(id);
         const entry = pending.get(id);
@@ -179,23 +222,9 @@ export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTO
   const load = async (): Promise<T[] | null> => {
     let list: T[] | null = null;
     await enqueue(async () => {
-      const stored = await readList();
-      const used = new Set(stored.map((p) => p.id));
-      const seen = new Set<string>();
-      const repaired = stored.map((p) => {
-        if (!seen.has(p.id)) {
-          seen.add(p.id);
-          return p;
-        }
-        let id = newProjectId();
-        while (used.has(id)) id = newProjectId();
-        used.add(id);
-        const fixed = { ...p, id };
-        console.warn(`Repaired duplicate project id ${p.id} -> ${fixed.id}`);
-        return fixed;
-      });
-      if (repaired.some((p, i) => p !== stored[i])) await writeList(repaired);
-      list = repaired;
+      const stored = await backend.load();
+      for (const p of stored) knownIds.add(p.id);
+      list = stored;
     });
     const loaded = list as T[] | null;
     if (!loaded) return null;
@@ -234,4 +263,14 @@ export function createAutosaver<T extends ProjectLike>(debounceMs: number = AUTO
 }
 
 /** Process-wide store used by the app. */
-export const projectStore = createAutosaver<any>();
+export const projectStore = createAutosaver<any>(
+  AUTOSAVE_DEBOUNCE_MS,
+  SQLITE_PLATFORM_SUPPORTED
+    ? createLazyProjectBackend(() => resolveProjectStorageBackend({
+        asyncStorage: AsyncStorage,
+        openDatabase: getSQLiteOpener(),
+        createLegacyBackend,
+        generateId: newProjectId,
+      }))
+    : undefined,
+);
