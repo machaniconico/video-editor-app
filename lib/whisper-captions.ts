@@ -1,3 +1,4 @@
+import { TRPCClientError } from "@trpc/client";
 import { MAX_CAPTION_AUDIO_BYTES, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../shared/caption-transcription";
 import { cuesFromWhisperSegments, type CaptionCue } from "./auto-captions";
 import { parseWavHeader } from "./audio-wav";
@@ -7,6 +8,7 @@ const messages = {
   SERVICE_UNCONFIGURED: "自動字幕サービスに接続できません。サーバーの設定を確認するか、下の SRT / VTT 取り込みをご利用ください。",
   NO_AUDIO: "文字起こしできる音声がありません。素材とミュート設定を確認してください。",
   FILE_TOO_LARGE: "音声が 16 MB を超えています。タイムラインを短くしてお試しください。",
+  RATE_LIMITED: "リクエストが多すぎます。しばらくしてから再試行してください。",
   TRANSCRIPTION_FAILED: "文字起こしできませんでした。音声を確認して、もう一度お試しください。",
   NETWORK_ERROR: "自動字幕サービスと通信できませんでした。接続を確認して、もう一度お試しください。",
 };
@@ -16,6 +18,22 @@ export class WhisperCaptionError extends Error {
     super(message);
     this.name = "WhisperCaptionError";
   }
+}
+
+function rateLimitedError(retryAfterSec?: number): WhisperCaptionError {
+  if (typeof retryAfterSec !== "number" || !Number.isFinite(retryAfterSec) || retryAfterSec <= 0) {
+    return new WhisperCaptionError("RATE_LIMITED");
+  }
+  return new WhisperCaptionError(
+    "RATE_LIMITED",
+    `リクエストが多すぎます。しばらくしてから再試行してください（約 ${Math.ceil(retryAfterSec)} 秒後）。`,
+  );
+}
+
+function retryAfterSeconds(header: string | null): number | undefined {
+  if (!header) return;
+  if (/^\d+$/u.test(header)) return Number(header);
+  return (Date.parse(header) - Date.now()) / 1000;
 }
 
 export type CaptionLanguage = "ja" | "en";
@@ -86,9 +104,17 @@ export async function transcribeProjectToCaptions({
     result = await callTranscribe({ audioBase64: audioBytesToBase64(wav), mimeType: "audio/wav", language, prompt });
   } catch (error) {
     if (error instanceof WhisperCaptionError) throw error;
+    if (error instanceof TRPCClientError) {
+      const response = error.meta?.response;
+      const httpResponse = response instanceof Response ? response : undefined;
+      if (error.data?.httpStatus === 429 || httpResponse?.status === 429) {
+        throw rateLimitedError(retryAfterSeconds(httpResponse?.headers.get("Retry-After") ?? null));
+      }
+    }
     throw new WhisperCaptionError("NETWORK_ERROR");
   }
   if (!result.ok) {
+    if (result.code === "RATE_LIMITED") throw rateLimitedError(result.retryAfterSec);
     throw new WhisperCaptionError(result.code === "INVALID_FORMAT" ? "TRANSCRIPTION_FAILED" : result.code);
   }
   return { cues: cuesFromWhisperSegments(result.segments), language: result.language, text: result.text };

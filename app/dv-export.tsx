@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, DevSettings, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
-import type { TimelineClip, VideoProject } from "@/lib/editor-context";
+import { DEFAULT_COLOR_ADJUSTMENTS, type AdjustmentLayer, type TimelineClip, type VideoProject } from "@/lib/editor-context";
 import type { ExportSettings } from "@/lib/export-service";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { buildRenderPlan, PlanError, type ReverseRequest } from "@/lib/render-plan";
@@ -83,10 +83,56 @@ function stickerCases() {
   ];
 }
 
+function adjustCases() {
+  const settings: ExportSettings = { quality: "medium", fps: 30, codec: "h264" };
+  const clip = (name: string, overrides: Partial<TimelineClip> = {}): TimelineClip => ({
+    id: name, name, sourceUri: `file://{DIR}/${name}.mp4`, duration: 8,
+    trimStart: 0, trimEnd: 8, timelineOffset: 0, speed: 1, volume: 1,
+    ...overrides,
+  });
+  const warm = (startTime: number, endTime: number): AdjustmentLayer => ({
+    id: "warm", label: "Warm", startTime, endTime, isVisible: true,
+    filter: { id: "warm", name: "Warm", intensity: 100 },
+    colorAdjustments: { ...DEFAULT_COLOR_ADJUSTMENTS },
+  });
+  const fixture = (id: string, suffix: string, clips: TimelineClip[], layer?: AdjustmentLayer) => {
+    const name = `adjust_${suffix}`;
+    const project: VideoProject = {
+      id: name, title: name, videoUri: clips[0].sourceUri, thumbnailUri: null, duration: 8,
+      createdAt: "", updatedAt: "", trimStart: 0, trimEnd: 8, speed: 1, filter: null,
+      bgmTrack: null, textOverlay: null, textOverlays: [], aspectRatio: "16:9",
+      frameLayout: "single", frameSlots: [], adjustmentLayers: layer ? [layer] : [],
+      tracks: [{ id: "video", label: "Video", type: "video", clips, isMuted: false, isSolo: false, volume: 1, color: "" }],
+    };
+    return { id, name, build: { project, settings } };
+  };
+  const counter = clip("counter", { volume: 0 });
+  const tone = clip("tone_a");
+  const fade = [
+    { ...tone, trimEnd: 4 },
+    clip("tone_b", { trimEnd: 4, timelineOffset: 4, transition: { type: "fade", duration: 1 } }),
+  ];
+  const slow = { ...counter, speed: 0.25, trimEnd: 2 };
+  return [
+    fixture("DV-AE-01 control", "base", [counter]),
+    fixture("DV-AE-01", "01", [counter], warm(2, 6)),
+    fixture("DV-AE-02 control", "02_base", [tone]),
+    fixture("DV-AE-02", "02", [tone], warm(2, 6)),
+    fixture("DV-AE-03", "03", [{ ...counter, freezeFrameAt: 3 }], warm(2, 6)),
+    fixture("DV-AE-04 control", "04_base", fade),
+    fixture("DV-AE-04", "04", fade, warm(2, 6)),
+    fixture("DV-AE-05 control", "05_base", [slow]),
+    fixture("DV-AE-05", "05", [slow], warm(2, 2.0625)),
+    // The fixture video ends at 7.8s and its audio/container ends at 8s.
+    fixture("DV-AE-06", "06", [clip("short_video")], warm(7.875, 8)),
+  ];
+}
+
 const planVectors = {
   transform: transformVectors,
   transition: transitionVectors,
   sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
+  adjust: { cases: __DEV__ ? adjustCases() : [], frameCases: [] },
 };
 type ReverseDirectCase = {
   id: string;
@@ -785,7 +831,7 @@ async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof 
   if (logFile.exists) logFile.delete();
   const id = `dv-${set}-${name}-${Date.now()}`;
   let details;
-  if (frame) {
+  if (frame && "plan" in entry) {
     const json = resolvedJson(dir, { ...entry.plan, texts: [] });
     const specs = "frames" in frame
       ? frame.frames.map((index) => frameAttempt(name, index))
@@ -809,7 +855,14 @@ async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof 
     }
     details = { attempts };
   } else {
-    const json = resolvedJson(dir, entry.plan);
+    let json: string;
+    if ("build" in entry) {
+      const project = JSON.parse(resolvedJson(dir, entry.build.project)) as VideoProject;
+      json = JSON.stringify(buildRenderPlan(project, entry.build.settings));
+      new File(dir, `plan_${name}.json`).write(json);
+    } else {
+      json = resolvedJson(dir, entry.plan);
+    }
     const outcome = await settleKeyExport(native, json, new File(dir, `out_${name}.mp4`), id);
     details = { ...outcome, filesAfter: outputFiles(dir, name) };
   }
@@ -1001,7 +1054,9 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
   const [status, setStatus] = useState(planSet
     ? planSet === "reverse"
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
-      : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : "quad.mp4"} を配置してください。`
+      : planSet === "adjust"
+        ? "Documents/dv-adjust に counter.mp4、tone_a.mp4、tone_b.mp4、short_video.mp4 を配置してください。"
+        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -1064,6 +1119,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     transform: "変形キーフレーム検証",
     transition: "フェード切替検証",
     sticker: "ステッカー書き出し検証",
+    adjust: "調整レイヤー書き出し検証",
     reverse: "逆再生書き出し検証",
   }[planSet ?? "key"];
   const buttons = planSet === "reverse"
@@ -1112,6 +1168,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
+  if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
