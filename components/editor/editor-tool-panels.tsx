@@ -159,7 +159,7 @@ export function renderEditorToolPanel({
     case "mixer":
       return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
     case "mask":
-      return <MaskPanel {...apply} tracks={tracks} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip} />;
+      return <MaskPanel {...apply} clip={clip} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip} />;
     case "loudness":
       return <LoudnessPanel {...apply} {...loudness} />;
     case "fx-control":

@@ -2,7 +2,10 @@ import React, { createContext, useContext, useReducer, useCallback, useEffect, u
 import { newProjectId, openKey, projectStore, shouldAutosave } from "./autosave";
 import type { Keyframe } from "./keyframes";
 import type { AudioEqSettings } from "./audio-pro";
+import type { ChromaKeySettings } from "./chroma-key";
 import type { SpeedRamp } from "./speed-ramp";
+
+export { DEFAULT_CHROMA_KEY, type ChromaKeySettings } from "./chroma-key";
 
 // Types
 
@@ -462,28 +465,6 @@ export interface BGMTrack {
   duration: number;
   volume: number;
 }
-
-// ---- Chroma Key ----
-
-export interface ChromaKeySettings {
-  enabled: boolean;
-  /** Target color to key out (hex) */
-  color: string;
-  /** Similarity/tolerance 0-100 */
-  similarity: number;
-  /** Edge smoothness 0-100 */
-  smoothness: number;
-  /** Spill suppression 0-100 */
-  spillSuppression: number;
-}
-
-export const DEFAULT_CHROMA_KEY: ChromaKeySettings = {
-  enabled: false,
-  color: "#00FF00",
-  similarity: 40,
-  smoothness: 10,
-  spillSuppression: 50,
-};
 
 // ---- Blend Modes ----
 
