@@ -28,7 +28,7 @@
     "L4": ["KYYYBK", "KGGGRK", "KGGGRK", "KGGGRK"]
   },
   "textPoints": [[106, 166], [1170, 166], [106, 550], [1170, 550]],
-  "capabilities": ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
+  "capabilities": ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
   "f0": {
     "note": "Gate F-0 is the geometry slice's: ffmpeg's autorotated frame of every fixture must classify like this (sampled at 0.5 s).",
     "fixtures": ["quad.mp4", "quad_rot.mp4", "quad_short.mp4"],

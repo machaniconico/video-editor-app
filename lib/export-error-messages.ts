@@ -96,6 +96,14 @@ const messages: Record<ExportErrorCode, ExportErrorMessage> = {
 };
 
 export function formatExportError(error: unknown): ExportErrorMessage {
+  if (error instanceof PlanError && error.code === "LAYER_LIMIT") {
+    return {
+      title: "映像トラックが多すぎます",
+      message: "映像トラックを重ねて書き出せるのは 4 本までです。使わないトラックを非表示にしてください。",
+      recoveryHint: "使わない映像トラックを非表示にしてから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   if (error instanceof PlanError && error.code === "LUT_LIMIT") {
     return {
       title: "色の設定が多すぎます",

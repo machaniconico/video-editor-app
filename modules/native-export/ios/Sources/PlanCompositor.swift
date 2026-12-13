@@ -40,6 +40,9 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let stickers: [StickerBitmap]
   // A freeze hold fails the export when its source frame is missing, instead of showing the background.
   let requiresFrame: Bool
+  // The pictures of video layers 1... over this span, bottom first, without their gaps (layer.multi).
+  // Each is composited over the result below it, after this picture's fade and before the titles.
+  let overlays: [PlanInstruction]
   let enablePostProcessing = false
   let containsTweening = true
   let passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -48,14 +51,18 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     var ids: [NSValue] = []
     if case let .track(id, _) = source { ids.append(NSNumber(value: id)) }
     if case let .track(id, _) = fade?.held?.picture.source { ids.append(NSNumber(value: id)) }
+    for overlay in overlays {
+      if case let .track(id, _) = overlay.source { ids.append(NSNumber(value: id)) }
+    }
     return ids
   }
 
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil, chroma: ChromaKey? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
-       fade: Fade? = nil) {
+       fade: Fade? = nil, overlays: [PlanInstruction] = []) {
     self.fade = fade
+    self.overlays = overlays
     self.requiresFrame = requiresFrame
     self.timeRange = range
     self.source = source
@@ -69,10 +76,12 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     self.stickers = stickers
   }
 
-  func slice(from start: CMTime, to end: CMTime, fade: Fade? = nil) -> PlanInstruction {
+  // `overlays` nil keeps this instruction's own overlays.
+  func slice(from start: CMTime, to end: CMTime, fade: Fade? = nil,
+             overlays: [PlanInstruction]? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
                     chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
-                    requiresFrame: requiresFrame, fade: fade)
+                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays)
   }
 }
 
@@ -106,22 +115,22 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       return
     }
     let bounds = CGRect(origin: .zero, size: request.renderContext.size)
-    let input: CIImage?
-    let transform: CGAffineTransform
-    switch instruction.source {
-    case let .track(id, trackTransform):
-      input = request.sourceFrame(byTrackID: id).map { CIImage(cvPixelBuffer: $0) }
-      transform = trackTransform
-    case let .still(image, trackTransform):
-      input = image
-      transform = trackTransform
-    case nil:
-      input = nil
-      transform = .identity
-    }
+    let (input, transform) = Self.source(of: instruction, in: request)
     if instruction.requiresFrame, input == nil {
       request.finish(with: ExportFailure("E_INPUT_UNREADABLE", "Cannot decode the frozen source frame"))
       return
+    }
+    // Every overlay picture is decoded up front. `stack` leaves an overlay's gaps out, so each one here
+    // covers this instant and must have a picture: a missing frame fails instead of dropping the layer (D19).
+    var overlayInputs: [(input: CIImage?, transform: CGAffineTransform)] = []
+    for overlay in instruction.overlays {
+      let decoded = Self.source(of: overlay, in: request)
+      if overlay.source != nil, decoded.input == nil {
+        request.finish(with: ExportFailure("E_INPUT_UNREADABLE", overlay.requiresFrame
+          ? "Cannot decode the frozen source frame" : "Cannot decode an overlay layer's source frame"))
+        return
+      }
+      overlayInputs.append(decoded)
     }
     var prior: CIImage?
     if let held = instruction.fade?.held, case let .track(id, orientation) = held.picture.source {
@@ -138,8 +147,10 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       prior = rendered
     }
     guard let frame = Self.image(for: instruction, input: input, transform: transform,
-                                 bounds: bounds, time: request.compositionTime, prior: prior) else {
-      request.finish(with: ExportFailure("E_ENCODER", instruction.chroma != nil
+                                 bounds: bounds, time: request.compositionTime, prior: prior,
+                                 overlayInputs: overlayInputs) else {
+      let keyed = instruction.chroma != nil || instruction.overlays.contains { $0.chroma != nil }
+      request.finish(with: ExportFailure("E_ENCODER", keyed
         ? "Could not apply the chroma key" : "Could not apply the color table"))
       return
     }
@@ -147,9 +158,24 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
     request.finish(withComposedVideoFrame: buffer)
   }
 
+  // The source frame of an instruction's own picture, with its track orientation.
+  private static func source(of instruction: PlanInstruction,
+                             in request: AVAsynchronousVideoCompositionRequest) -> (input: CIImage?, transform: CGAffineTransform) {
+    switch instruction.source {
+    case let .track(id, trackTransform):
+      return (request.sourceFrame(byTrackID: id).map { CIImage(cvPixelBuffer: $0) }, trackTransform)
+    case let .still(image, trackTransform):
+      return (image, trackTransform)
+    case nil:
+      return (nil, .identity)
+    }
+  }
+
+  // `overlayInputs` pairs with `instruction.overlays`, bottom first.
   static func image(for instruction: PlanInstruction, input: CIImage? = nil,
                     transform: CGAffineTransform = .identity, bounds: CGRect, time: CMTime,
-                    prior: CIImage? = nil) -> CIImage? {
+                    prior: CIImage? = nil,
+                    overlayInputs: [(input: CIImage?, transform: CGAffineTransform)] = []) -> CIImage? {
     guard var frame = picture(for: instruction, input: input, transform: transform,
                               bounds: bounds, time: time.seconds) else { return nil }
     if let fade = instruction.fade {
@@ -169,6 +195,12 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
         ])?.outputImage else { return nil }
         frame = mixed
       }
+    }
+    // Video layers 1..., each over the result below it. Layer 0's transition does not touch them (SPEC D10).
+    for (overlay, source) in zip(instruction.overlays, overlayInputs) {
+      guard let stacked = picture(for: overlay, input: source.input, transform: source.transform,
+                                  bounds: bounds, time: time.seconds, backdrop: frame) else { return nil }
+      frame = stacked
     }
     let timestamp = CMTimeConvertScale(time, timescale: 1_000_000,
                                        method: .roundHalfAwayFromZero).value
@@ -222,9 +254,11 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
     ])?.outputImage?.cropped(to: bounds)
   }
 
+  // `backdrop` defaults to the instruction's background. Layers 1... pass the result below them.
   private static func picture(for instruction: PlanInstruction, input: CIImage?,
-                              transform: CGAffineTransform, bounds: CGRect, time: Double) -> CIImage? {
-    var frame = instruction.background
+                              transform: CGAffineTransform, bounds: CGRect, time: Double,
+                              backdrop: CIImage? = nil) -> CIImage? {
+    var frame = backdrop ?? instruction.background
     if let input {
       // Track matrices are specified in top-left coordinates. Core Image's y-axis points up.
       let orientation = CGAffineTransform(a: transform.a, b: -transform.b, c: -transform.c,

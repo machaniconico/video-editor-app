@@ -3,10 +3,11 @@ import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context"
 import type { ExportSettings } from "../export-service";
 import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } from "../speed-ramp";
 import type { SpeedRamp } from "../speed-ramp";
-import { compileAdjustmentLooks } from "./adjustment";
+import { MAX_PLAN_LUTS, compileAdjustmentLooks } from "./adjustment";
 import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
 import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
+import { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
 import { normalizeTransitionIn } from "./transition";
@@ -15,7 +16,7 @@ import { resolveOutputSize } from "./size";
 import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
 import { speedRampCuts, speedRampRanges, type SpeedRampCut, type SpeedRampRange } from "./speed-ramp";
 import { PlanError } from "./types";
-import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
+import type { AudioLayer, AudioSegment, Feature, LutEntry, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
 
 /** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
 export interface BuildOptions {
@@ -114,7 +115,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -374,9 +375,12 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const hasSolo = availableTracks.some((track) => track.isSolo);
   const activeTracks = hasSolo ? availableTracks.filter((track) => track.isSolo) : availableTracks;
   const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
-  const videoTrack = videoTracks.find((track) => !track.isHidden);
+  const visibleTracks = videoTracks.filter((track) => !track.isHidden);
+  const videoTrack = visibleTracks[0];
+  // Later visible video tracks stack above the first, in array order. Omitted, they are never read.
+  const overlayTracks = skip.has(LAYER_FEATURE) ? [] : visibleTracks.slice(1);
+  type Track = (typeof tracks)[number];
 
-  let videoSegments: VideoSegment[] = [];
   const reverseOmitted = options?.omit === "v2" || options?.omit?.includes(REVERSE_FEATURE);
   type ReverseRange = { segment: VideoSegment; sourceIn: number; sourceOut?: number; unit?: RampUnit };
   const reverseRequests = new Map<string, { request: ReverseRequest; ranges: ReverseRange[] }>();
@@ -401,15 +405,18 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     reverseRequests.set(key, entry);
   }
 
-  let duration = 0;
-  if (videoTrack) {
-    for (const clip of [...videoTrack.clips].sort(byOffset)) {
+  // One track to its segments. Overlay tracks ignore transitions and drop clips that start at or after `limit`.
+  function trackSegments(track: Track, overlay: boolean, limit: number): { segments: VideoSegment[]; end: number } {
+    const segments: VideoSegment[] = [];
+    let cursor = 0;
+    for (const clip of [...track.clips].sort(byOffset)) {
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const ramp = sanitizeSpeedRamp(clip.speedRamp);
       if (ramp) {
-        const window = rampWindow(clip, ramp, offset, duration);
+        const window = rampWindow(clip, ramp, offset, cursor);
         if (!window) continue;
-        const transition = clipTransition(clip, window.start, window.end, skip);
+        if (overlay && window.start >= limit) continue;
+        const transition = overlay ? undefined : clipTransition(clip, window.start, window.end, skip);
         const { cuts, ranges } = rampRanges(window, offset, transition?.durationSec ?? 0);
         if (ranges.length === 0) continue;
         const pieces = ranges.map((range) => keyChroma(rangeSegment(clip.id, clip.sourceUri, range), clip, skip));
@@ -421,16 +428,17 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
         }
         rampUnits.set(pieces[0], unit);
         for (const piece of pieces) {
-          videoSegments.push(piece);
+          segments.push(piece);
           videoClips.set(piece, clip);
         }
-        duration = window.end;
+        cursor = window.end;
         continue;
       }
-      const segment = buildVideoSegment(clip, offset, duration);
+      const segment = buildVideoSegment(clip, offset, cursor);
       if (!segment) continue;
+      if (overlay && segment.start >= limit) continue;
       keyChroma(segment, clip, skip);
-      const transition = clipTransition(clip, segment.start, segment.end, skip);
+      const transition = overlay ? undefined : clipTransition(clip, segment.start, segment.end, skip);
       if (transition) segment.transitionIn = transition;
       decorate(segment, clip, offset, skip);
       if (!reverseOmitted && clip.isReversed === true) {
@@ -445,18 +453,36 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
           reverseRequests.set(key, entry);
         }
       }
-      videoSegments.push(segment);
+      segments.push(segment);
       videoClips.set(segment, clip);
-      duration = segment.end;
+      cursor = segment.end;
     }
+    return { segments, end: cursor };
+  }
+
+  let baseSegments: VideoSegment[] = [];
+  let duration = 0;
+  if (videoTrack) {
+    ({ segments: baseSegments, end: duration } = trackSegments(videoTrack, false, Number.POSITIVE_INFINITY));
   } else if (videoTracks.length === 0) {
     const segment = buildVideoSegment({ ...project, sourceUri: project.videoUri }, 0);
     if (segment) {
-      videoSegments.push(segment);
+      baseSegments.push(segment);
       duration = segment.end;
     }
   }
-  if (videoSegments.length === 0) throw new PlanError("EMPTY_TIMELINE");
+  if (baseSegments.length === 0) throw new PlanError("EMPTY_TIMELINE");
+
+  // Bottom first. A track whose clips all start at or after the end of layer 0 is not a layer.
+  const videoId = videoTrack?.id ?? project.id;
+  const layers: { id: string; track: Track | undefined; segments: VideoSegment[] }[] = [
+    { id: videoId, track: videoTrack, segments: baseSegments },
+  ];
+  for (const track of overlayTracks) {
+    const { segments } = trackSegments(track, true, duration);
+    if (segments.length > 0) layers.push({ id: track.id, track, segments });
+  }
+  if (layers.length > MAX_VIDEO_LAYERS) throw new PlanError("LAYER_LIMIT");
 
   const missing: ReverseRequest[] = [];
   for (const { request, ranges } of reverseRequests.values()) {
@@ -474,7 +500,6 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   }
   if (missing.length) throw new PlanError("DERIVED_MISSING", missing);
 
-  const videoId = videoTrack?.id ?? project.id;
   // The preview uses the first audio track to control the video player's sound.
   const mainAudioTrack = tracks.find((track) => track.type === "audio");
   // Include sources whose clips are fully covered and emit no video segment.
@@ -487,37 +512,45 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     }
   }
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
-  const clipAudioActive = videoTrack ? activeTracks.includes(videoTrack) : !hasSolo;
   const audioLayers: AudioLayer[] = [];
-  const clipAudio: AudioSegment[] = [];
-  // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
-  let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
-  const closeGroup = () => {
-    if (group) attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
-    group = undefined;
-  };
-  for (const segment of videoSegments) {
-    const clip = videoClips.get(segment);
-    const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
-    let audio: AudioSegment[];
-    if (linkedClip && mainAudioTrack) {
-      if (!mainAudioActive) continue;
-      const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
-      audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
-    } else {
-      const own = clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) : null;
-      audio = own ? [own] : [];
+
+  // The sound of one video layer's own clips, or of their linked clips on the first audio track.
+  function clipAudioSegments(segments: readonly VideoSegment[], track: Track | undefined): AudioSegment[] {
+    const clipAudioActive = track ? activeTracks.includes(track) : !hasSolo;
+    const clipAudio: AudioSegment[] = [];
+    // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
+    let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
+    const closeGroup = () => {
+      if (group) attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
+      group = undefined;
+    };
+    for (const segment of segments) {
+      const clip = videoClips.get(segment);
+      const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+      let audio: AudioSegment[];
+      if (linkedClip && mainAudioTrack) {
+        if (!mainAudioActive) continue;
+        const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
+        audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
+      } else {
+        const own = clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, track?.volume ?? 1, duration) : null;
+        audio = own ? [own] : [];
+      }
+      if (audio.length === 0) continue;
+      if (!group || !clip || group.clip !== clip) {
+        closeGroup();
+        group = { clip, linked: linkedClip && mainAudioTrack ? linkedClip : undefined, segments: [] };
+      }
+      group.segments.push(...audio);
+      clipAudio.push(...audio);
     }
-    if (audio.length === 0) continue;
-    if (!group || !clip || group.clip !== clip) {
-      closeGroup();
-      group = { clip, linked: linkedClip && mainAudioTrack ? linkedClip : undefined, segments: [] };
-    }
-    group.segments.push(...audio);
-    clipAudio.push(...audio);
+    closeGroup();
+    return clipAudio;
   }
-  closeGroup();
-  if (clipAudio.length > 0) audioLayers.push({ id: videoId, kind: "clip", segments: clipAudio });
+  for (const layer of layers) {
+    const segments = clipAudioSegments(layer.segments, layer.track);
+    if (segments.length > 0) audioLayers.push({ id: layer.id, kind: "clip", segments });
+  }
 
   for (const track of activeTracks) {
     if (track.type === "video") continue;
@@ -575,10 +608,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   }
 
   // Legacy projects have no clips to read.
-  if (!skip.has("time.freeze")) {
+  function freezeSegments(input: VideoSegment[]): VideoSegment[] {
     const frozen: VideoSegment[] = [];
-    for (let index = 0; index < videoSegments.length; index++) {
-      const segment = videoSegments[index];
+    for (let index = 0; index < input.length; index++) {
+      const segment = input[index];
       const unit = rampUnits.get(segment);
       if (unit) {
         frozen.push(...freezeRamp(unit, skip));
@@ -590,15 +623,30 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       if (at !== undefined) segment.freeze = { at };
       frozen.push(segment);
     }
-    videoSegments = frozen;
+    return frozen;
+  }
+  if (!skip.has("time.freeze")) {
+    for (const layer of layers) layer.segments = freezeSegments(layer.segments);
   }
 
-  const { segments, luts } = skip.has("look.lut33")
-    ? { segments: videoSegments, luts: undefined }
-    : compileAdjustmentLooks(videoSegments, project);
+  // Each layer gets its own looks; the tables merge bottom layer first, one entry per id.
+  let luts: { [lutId: string]: LutEntry } | undefined;
+  const layerSegments = layers.map((layer) => {
+    if (skip.has("look.lut33")) return layer.segments;
+    const compiled = compileAdjustmentLooks(layer.segments, project);
+    if (compiled.luts) {
+      luts = { ...luts };
+      for (const [id, entry] of Object.entries(compiled.luts)) {
+        if (id in luts) continue;
+        if (Object.keys(luts).length >= MAX_PLAN_LUTS) throw new PlanError("LUT_LIMIT");
+        luts[id] = entry;
+      }
+    }
+    return compiled.segments;
+  });
   // Look splits spread one segment into several, sharing its `chroma` object; give each its own.
   // Reassigning an existing key keeps its position, so the canonical key order is unchanged.
-  for (const segment of segments) {
+  for (const segment of layerSegments.flat()) {
     const { chroma } = segment;
     if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
   }
@@ -611,8 +659,9 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const stickers = skip.has("overlay.sticker") ? []
     : buildStickers(project.stickers, width, height, duration, settings.previewWidth);
 
-  // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
+  // Only segments that survived the per-layer overlap rules count, so a fully covered clip needs nothing.
   const requires: Feature[] = [];
+  const videoSegments = layers.flatMap((layer) => layer.segments);
   const audioSegments = audioLayers.flatMap((layer) => layer.segments);
   if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
@@ -625,6 +674,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop !== "opacity"))) {
     requires.push("key.transform");
   }
+  if (layers.length > 1) requires.push(LAYER_FEATURE);
   if (luts) requires.push("look.lut33");
   if (stickers.length > 0) requires.push("overlay.sticker");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
@@ -649,7 +699,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       durationSec: duration,
       background: [0, 0, 0, 1],
     },
-    videoLayers: [{ id: videoId, segments }],
+    videoLayers: layers.map((layer, index) => ({ id: layer.id, segments: layerSegments[index] })),
     audioLayers,
     texts: buildTexts(project, width, height, duration, settings.previewWidth),
     ...(stickers.length > 0 ? { stickers } : {}),

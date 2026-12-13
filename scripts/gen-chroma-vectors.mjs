@@ -22,7 +22,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const capabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33",
+  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 
@@ -730,7 +730,7 @@ const built = builtCases.map((c) => {
 
 assert.deepEqual(nearTies, [], `Uint8Clamped の .5 近傍(1e-6 以内)の期待値がある: ${nearTies.join(" / ")}`);
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 12);
+assert.equal(capabilities.length, 13);
 assert.equal(capabilities[2], "fx.chroma");
 
 {
@@ -769,7 +769,7 @@ assert.equal(capabilities[2], "fx.chroma");
   }
   // built の整合
   const all = built.find((b) => b.id === "with_all_features");
-  assert.deepEqual(JSON.parse(all.json).requires, capabilities, "with_all_features の requires は 12 名");
+  assert.deepEqual(JSON.parse(all.json).requires, capabilities.filter((name) => name !== "layer.multi"), "with_all_features の requires は 12 名(単一レイヤー)");
   for (const b of built) {
     const plan = JSON.parse(b.json);
     for (const s of plan.videoLayers[0].segments) {

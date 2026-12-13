@@ -203,7 +203,7 @@ fileprivate let requiredV1Ignored: [String] = [
 ]
 
 fileprivate let elevenCapabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
+  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
   "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -387,7 +387,7 @@ final class PlanV2AudioFxTests: XCTestCase {
   func test_AF_IOS_09_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities, elevenCapabilities, "literal ascending, no sort")
-    XCTAssertEqual(PlanParser.capabilities.count, 12, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.count, 13, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, elevenCapabilities, "vector file")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities, "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures, ["geom.crop", "geom.flip"])

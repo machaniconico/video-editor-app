@@ -28,6 +28,7 @@ export {
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
 export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
+export { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
 export type { SegmentChroma } from "./chroma";
 export { PlanError } from "./types";
 export {

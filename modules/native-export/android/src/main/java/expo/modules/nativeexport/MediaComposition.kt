@@ -59,6 +59,18 @@ internal class MediaComposition(
 
   private data class HeldWindow(val window: LongRange, val current: Segment, val previous: Segment, val at: Double)
 
+  // One video sequence being built. Layer 0 fills its gaps with the plan background (Color). A layer above it
+  // (Transparent) leaves them as gaps and records them, so its coverage is everything else.
+  private class LayerSequence(private val builder: EditedMediaItemSequence.Builder, val backdrop: LayerBackdrop) {
+    val gapsUs = mutableListOf<LongRange>()
+    fun addItem(item: EditedMediaItem) { builder.addItem(item) }
+    fun addGap(durationUs: Long) { builder.addGap(durationUs) }
+    fun build(): EditedMediaItemSequence = builder.build()
+  }
+
+  // layer.multi (SPEC 7.3): only a plan with layers above layer 0 uses the clock layout. Single-layer plans never do.
+  private val multiLayer = plan.overlays.isNotEmpty()
+
   private val heldWindows = plan.video.mapIndexedNotNull { index, segment ->
     if (segment.transitionIn?.type != "fade") return@mapIndexedNotNull null
     val window = TransitionMath.windowUs(segment, plan.output.duration) ?: return@mapIndexedNotNull null
@@ -93,7 +105,7 @@ internal class MediaComposition(
   }
 
   fun checkInputs() {
-    plan.video.forEach { requireTrack(it.uri, probe(it.uri).video) }
+    (plan.video + plan.overlays.flatten()).forEach { requireTrack(it.uri, probe(it.uri).video) }
     plan.audio.forEach { layer ->
       layer.mapNotNull { TimeMap.clipAudio(it, plan.output.duration) }.forEach { segment ->
         val input = probe(segment.uri)
@@ -168,26 +180,26 @@ internal class MediaComposition(
     motionWindows = plan.video.filter { motionPriors.containsKey(it.start) }.mapNotNull { segment ->
       TransitionMath.windowUs(segment, plan.output.duration)?.let { segment to it }
     }
-    val video = EditedMediaItemSequence.Builder()
-      .experimentalSetForceVideoTrack(true)
-      .experimentalSetForceAudioTrack(true)
-    var videoEnd = 0L
-    parts.forEachIndexed { index, part ->
-      checkCancelled()
-      val segment = part.segment
-      val range = part.range
-      val nextStart = plannedVideo.getOrNull(index + 1)?.start
-      if (part.freeze != null) {
-        videoEnd = appendFrozen(video, segment, range, part.freeze, nextStart, videoEnd)
-      } else if (range != null) {
-        appendBackground(video, videoEnd, range.startUs)
-        video.addItem(videoItem(segment, range))
-        videoEnd = appendEofHold(video, segment, range, nextStart)
-      }
+    // With the clock layout the clock carries the forced audio track.
+    val video = LayerSequence(
+      EditedMediaItemSequence.Builder().experimentalSetForceVideoTrack(true)
+        .apply { if (!multiLayer) experimentalSetForceAudioTrack(true) },
+      LayerBackdrop.Color
+    )
+    appendLayer(video, plannedVideo, parts)
+    val settings = if (multiLayer) {
+      // Bottom first; layers that show nothing inside the output are left out.
+      val overlays = overlaySequences()
+      sequences.add(clockSequence())
+      overlays.asReversed().forEach { sequences.add(it.first) }
+      sequences.add(video.build())
+      if (held != null) sequences.add(held.first)
+      layerSettings(overlays.map { it.second }, held?.second, held != null)
+    } else {
+      sequences.add(video.build())
+      if (held != null) sequences.add(held.first)
+      held?.let { baseSettings(it.second) }
     }
-    appendBackground(video, videoEnd, TimeMap.us(plan.output.duration))
-    sequences.add(video.build())
-    if (held != null) sequences.add(held.first)
 
     for (layer in plan.audio) {
       val segments = TimeMap.layer(
@@ -207,11 +219,95 @@ internal class MediaComposition(
     return Composition.Builder(sequences)
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-      .apply { if (held != null) setVideoCompositorSettings(held.second) }
+      .apply { if (settings != null) setVideoCompositorSettings(settings) }
       .build()
   }
 
-  private fun heldSequence(): Pair<EditedMediaItemSequence, VideoCompositorSettings>? {
+  // The items of one video layer, from 0 to the output duration. `planned` are its segments clipped to the output.
+  private fun appendLayer(sequence: LayerSequence, planned: List<Segment>, parts: List<VideoPart>) {
+    var videoEnd = 0L
+    parts.forEachIndexed { index, part ->
+      checkCancelled()
+      val segment = part.segment
+      val range = part.range
+      val nextStart = planned.getOrNull(index + 1)?.start
+      if (part.freeze != null) {
+        videoEnd = appendFrozen(sequence, segment, range, part.freeze, nextStart, videoEnd)
+      } else if (range != null) {
+        appendBackground(sequence, videoEnd, range.startUs)
+        sequence.addItem(videoItem(segment, range, backdrop = sequence.backdrop))
+        videoEnd = appendEofHold(sequence, segment, range, nextStart)
+      }
+    }
+    appendBackground(sequence, videoEnd, TimeMap.us(plan.output.duration))
+  }
+
+  // Layers 1..k, bottom first, each with the [start, end) intervals where it has an item. A layer with none is left out.
+  private fun overlaySequences(): List<Pair<EditedMediaItemSequence, List<LongRange>>> {
+    val endUs = TimeMap.us(plan.output.duration)
+    return plan.overlays.mapNotNull { layer ->
+      checkCancelled()
+      val planned = layer.mapNotNull { TimeMap.clipAudio(it, plan.output.duration) }
+      val sequence = LayerSequence(
+        EditedMediaItemSequence.Builder().experimentalSetForceVideoTrack(true), LayerBackdrop.Transparent
+      )
+      appendLayer(sequence, planned, planned.map(::videoPart))
+      val coverage = mutableListOf<LongRange>()
+      var fromUs = 0L
+      for (gap in sequence.gapsUs) {
+        if (gap.first > fromUs) coverage.add(fromUs until gap.first)
+        fromUs = maxOf(fromUs, gap.last + 1)
+      }
+      if (endUs > fromUs) coverage.add(fromUs until endUs)
+      if (coverage.isEmpty()) null else sequence.build() to coverage
+    }
+  }
+
+  // Input 0 of the clock layout: one transparent 1x1 still over the whole output at the output frame rate. As the
+  // primary input it sets the output frame times, whatever gaps the layers have.
+  private fun clockSequence(): EditedMediaItemSequence {
+    val clear = saveImage(Bitmap.createBitmap(intArrayOf(Color.TRANSPARENT), 1, 1, Bitmap.Config.ARGB_8888))
+      ?: throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot write the layer clock frame")
+    val sequence = EditedMediaItemSequence.Builder()
+      .experimentalSetForceVideoTrack(true)
+      .experimentalSetForceAudioTrack(true)
+    sequence.addItem(imageItem(clear, TimeMap.us(plan.output.duration), plan.output.fps))
+    return sequence.build()
+  }
+
+  private fun baseSettings(main: (Long) -> OverlaySettings) = object : VideoCompositorSettings {
+    private val opaque = StaticOverlaySettings.Builder().build()
+
+    override fun getOutputSize(inputSizes: List<Size>): Size = Size(plan.output.width, plan.output.height)
+
+    override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings =
+      if (inputId != 0) opaque else main(presentationTimeUs)
+  }
+
+  // The clock layout of SPEC 7.3. Media3 draws a lower input index above a higher one; each layer frame is shown only
+  // when its own time is inside that layer's coverage.
+  private fun layerSettings(
+    coverage: List<List<LongRange>>, main: ((Long) -> OverlaySettings)?, hasHeld: Boolean
+  ): VideoCompositorSettings {
+    val inputs = LayerMath.inputs(coverage.size, hasHeld)
+    val layers = inputs.overlays.zip(coverage).toMap()
+    return object : VideoCompositorSettings {
+      private val opaque = StaticOverlaySettings.Builder().build()
+      private val hidden = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+
+      override fun getOutputSize(inputSizes: List<Size>): Size = Size(plan.output.width, plan.output.height)
+
+      override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        if (inputId == inputs.clock) return hidden
+        if (inputId == inputs.main) return main?.invoke(presentationTimeUs) ?: opaque
+        val layer = layers[inputId] ?: return opaque
+        return if (LayerMath.alphaScale(layer, presentationTimeUs) > 0f) opaque else hidden
+      }
+    }
+  }
+
+  // The held pictures of the fade windows, and the overlay settings of the main (layer 0) input over them.
+  private fun heldSequence(): Pair<EditedMediaItemSequence, (Long) -> OverlaySettings>? {
     if (heldWindows.isEmpty()) return null
     val sequence = EditedMediaItemSequence.Builder().experimentalSetForceVideoTrack(true)
     val visible = mutableListOf<HeldWindow>()
@@ -232,23 +328,18 @@ internal class MediaComposition(
     val remaining = TimeMap.us(plan.output.duration) - endUs
     if (remaining > 0) sequence.addGap(remaining)
     compositedStarts = visible.mapTo(mutableSetOf()) { it.current.start }
-    val settings = object : VideoCompositorSettings {
-      private val opaque = StaticOverlaySettings.Builder().build()
-
-      override fun getOutputSize(inputSizes: List<Size>): Size = Size(plan.output.width, plan.output.height)
-
-      override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-        if (inputId != 0) return opaque
-        val timeUs = openingFrameTime.originalUs(presentationTimeUs)
-        val match = visible.binarySearchBy(timeUs) { it.window.first }
-        val index = if (match >= 0) match else -match - 2
-        val held = visible.getOrNull(index) ?: return opaque
-        if (timeUs !in held.window) return opaque
+    val opaque = StaticOverlaySettings.Builder().build()
+    val main = { presentationTimeUs: Long ->
+      val timeUs = openingFrameTime.originalUs(presentationTimeUs)
+      val match = visible.binarySearchBy(timeUs) { it.window.first }
+      val index = if (match >= 0) match else -match - 2
+      val held = visible.getOrNull(index)
+      if (held == null || timeUs !in held.window) opaque else {
         val p = TransitionMath.frameProgress(held.current, presentationTimeUs, openingFrameTime)
-        return StaticOverlaySettings.Builder().setAlphaScale(p.toFloat()).build()
+        StaticOverlaySettings.Builder().setAlphaScale(p.toFloat()).build()
       }
     }
-    return sequence.build() to settings
+    return sequence.build() to main
   }
 
   // One window at a time: each Prior is drawn, written and recycled before the next.
@@ -307,16 +398,23 @@ internal class MediaComposition(
   // Holds the last frame of a source that ends before its segment does, as an image item after the
   // segment's video item. Returns where the sequence then ends.
   private fun appendEofHold(
-    sequence: EditedMediaItemSequence.Builder, segment: Segment, range: TimeMap.VideoRange, nextStart: Double?,
+    sequence: LayerSequence, segment: Segment, range: TimeMap.VideoRange, nextStart: Double?,
     fallback: File? = null
   ): Long {
     val hold = TimeMap.eofHoldRange(segment, range, nextStart, plan.output.duration) ?: return range.endUs
     val end = hold.last + 1
     val image = lastFrameBitmap(segment.uri, range)?.let(::saveImage) ?: fallback
+    // An overlay layer has a transparent backdrop, so a background stand-in would silently drop the
+    // layer for the hold. Fail instead (D19).
+    if (image == null && sequence.backdrop == LayerBackdrop.Transparent) {
+      throw ExportFailure("E_INPUT_UNREADABLE", "Cannot read the held overlay frame from ${segment.uri}")
+    }
     // The hold is a separate image item, so it gets the segment's look and its geometry pass with its
     // own layout. The look sees the frame after the color correction in lastFrame.
     if (image != null) {
-      sequence.addItem(imageItem(image, end - range.endUs, plan.output.fps, pictureEffects(segment)))
+      sequence.addItem(imageItem(
+        image, end - range.endUs, plan.output.fps, pictureEffects(segment, backdrop = sequence.backdrop)
+      ))
     } else appendBackground(sequence, range.endUs, end)
     return end
   }
@@ -328,7 +426,7 @@ internal class MediaComposition(
   // item at the freeze instead loses frames: Media3 ends a clip at the first sample, in decode order,
   // that reaches the clip's end, and frames presented earlier can follow that one.
   private fun appendFrozen(
-    sequence: EditedMediaItemSequence.Builder, segment: Segment, range: TimeMap.VideoRange?,
+    sequence: LayerSequence, segment: Segment, range: TimeMap.VideoRange?,
     freeze: FreezeMath.Timing, nextStart: Double?, videoEnd: Long
   ): Long {
     val clip = range?.let { it.sourceInUs until it.sourceOutUs } ?: LongRange.EMPTY
@@ -343,7 +441,7 @@ internal class MediaComposition(
     if (freeze.holdStartUs >= range.endUs) {
       // The video is over when the freeze begins, so what it holds is what is already on screen.
       appendBackground(sequence, videoEnd, range.startUs)
-      sequence.addItem(videoItem(segment, range))
+      sequence.addItem(videoItem(segment, range, backdrop = sequence.backdrop))
       val end = appendEofHold(sequence, segment, range, nextStart, held.still)
       return appendStill(sequence, segment, held, freeze.holdStartUs, freeze.holdEndUs, end)
     }
@@ -357,23 +455,24 @@ internal class MediaComposition(
     // place of a file's first frame that precedes the held one in the source.
     // Frames it adds stay inside this item: an image item covers any rest of the hold.
     val slots = FreezeMath.HoldSlots(freeze.holdStartUs, minOf(range.endUs, freeze.holdEndUs), plan.output.fps)
-    // With nothing before it in the sequence, the item's first frame is the one the muxer moves to 0.
-    val startsFile = videoEnd == 0L && range.startUs == 0L
+    // With nothing before it in the sequence, the item's first frame is the one the muxer moves to 0. With the clock
+    // layout the clock's frame is the first one, so nothing moves.
+    val startsFile = videoEnd == 0L && range.startUs == 0L && !multiLayer
     val opening = openingFrameTime.takeIf { startsFile }
     val hold = HoldFrameEffect(held.frame, switchUs, slots, opening, firstUs < held.times.heldUs, heldPtsUs)
     appendBackground(sequence, videoEnd, range.startUs)
-    sequence.addItem(videoItem(segment, range, hold))
+    sequence.addItem(videoItem(segment, range, hold, sequence.backdrop))
     if (range.endUs >= freeze.holdEndUs) return range.endUs
     // The source ran out inside the hold. Timed like an EOF hold, so a rounding sliver adds no frame.
     sequence.addItem(imageItem(
-      held.still, freeze.holdEndUs - range.endUs, plan.output.fps, pictureEffects(segment)
+      held.still, freeze.holdEndUs - range.endUs, plan.output.fps, pictureEffects(segment, backdrop = sequence.backdrop)
     ))
     return freeze.holdEndUs
   }
 
   // The held frame as an image item over [fromUs, endUs), or what is left of that after `videoEnd`.
   private fun appendStill(
-    sequence: EditedMediaItemSequence.Builder, segment: Segment, held: HeldFrame,
+    sequence: LayerSequence, segment: Segment, held: HeldFrame,
     fromUs: Long, endUs: Long, videoEnd: Long
   ): Long {
     val startUs = maxOf(videoEnd, fromUs)
@@ -382,7 +481,7 @@ internal class MediaComposition(
     appendBackground(sequence, videoEnd, startUs)
     // A hold shorter than one output frame still needs a frame of its own.
     val fps = maxOf(plan.output.fps, ((durationUs + 999_999) / durationUs).toInt())
-    sequence.addItem(imageItem(held.still, durationUs, fps, pictureEffects(segment)))
+    sequence.addItem(imageItem(held.still, durationUs, fps, pictureEffects(segment, backdrop = sequence.backdrop)))
     return endUs
   }
 
@@ -429,7 +528,15 @@ internal class MediaComposition(
 
   // Background over [startUs, endUs). Inside a motion window the background is B's frame, so that part
   // is an item of its own that carries B's transition, as renderFrame draws it.
-  private fun appendBackground(sequence: EditedMediaItemSequence.Builder, startUs: Long, endUs: Long) {
+  private fun appendBackground(sequence: LayerSequence, startUs: Long, endUs: Long) {
+    if (sequence.backdrop != LayerBackdrop.Color) {
+      // A layer above layer 0 is transparent where it has no item.
+      if (endUs > startUs) {
+        sequence.addGap(endUs - startUs)
+        sequence.gapsUs.add(startUs until endUs)
+      }
+      return
+    }
     var fromUs = startUs
     for ((segment, window) in motionWindows) {
       val from = maxOf(fromUs, window.first)
@@ -445,7 +552,7 @@ internal class MediaComposition(
     appendBackground(sequence, endUs - fromUs)
   }
 
-  private fun appendBackground(sequence: EditedMediaItemSequence.Builder, durationUs: Long) {
+  private fun appendBackground(sequence: LayerSequence, durationUs: Long) {
     if (durationUs <= 0) return
     val image = background
     if (image == null) sequence.addGap(durationUs)
@@ -567,7 +674,9 @@ internal class MediaComposition(
     return MediaItem.Builder().setUri(uri).setClippingConfiguration(clip).build()
   }
 
-  private fun videoItem(segment: Segment, range: TimeMap.VideoRange, hold: Effect? = null): EditedMediaItem {
+  private fun videoItem(
+    segment: Segment, range: TimeMap.VideoRange, hold: Effect? = null, backdrop: LayerBackdrop = LayerBackdrop.Color
+  ): EditedMediaItem {
     val effects = mutableListOf<Effect>()
     if (segment.speed != 1.0) effects.add(SpeedChangeEffect(segment.speed.toFloat()))
     val sourceFps = probe(segment.uri).frameRate
@@ -578,7 +687,7 @@ internal class MediaComposition(
     // After the timing effects, so it switches on output timestamps, and before the look.
     if (hold != null) effects.add(hold)
     // Before geometry, which paints the padding that the look must not touch.
-    effects.addAll(pictureEffects(segment))
+    effects.addAll(pictureEffects(segment, backdrop = backdrop))
     return EditedMediaItem.Builder(clippedItem(segment.uri, range.sourceInUs, range.sourceOutUs))
       .setRemoveAudio(true).setEffects(Effects(emptyList(), effects)).build()
   }
@@ -601,16 +710,20 @@ internal class MediaComposition(
   // it actually receives. Items with no geom of their own use the same pass with an identity crop.
   // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
-  private val usesPictureLayout = plan.video.any {
+  // Every item of a multi-layer plan is output-sized, as the compositor needs (SPEC 7.1 N2).
+  private val usesPictureLayout = multiLayer || plan.video.any {
     it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null || it.chroma != null
   }
 
-  private fun pictureEffects(segment: Segment, fixedTime: Double? = null, applyFade: Boolean = true): List<Effect> {
+  private fun pictureEffects(
+    segment: Segment, fixedTime: Double? = null, applyFade: Boolean = true, backdrop: LayerBackdrop = LayerBackdrop.Color
+  ): List<Effect> {
     // Media3 adds the sequence offset before item effects. SpeedChangeEffect preserves the first
     // timestamp and scales its delta, so both key types use the same clock as the titles.
     val transform = segment.transform?.let { keys ->
       { timestamp: Long -> KeyMath.frameTransform(keys, timestamp, openingFrameTime, fixedTime) }
     }
+    if (backdrop != LayerBackdrop.Color) return layerPictureEffects(segment, transform, fixedTime, backdrop)
     val backgroundFade = applyFade && segment.transitionIn?.type == "fade" && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
@@ -628,6 +741,22 @@ internal class MediaComposition(
     val chroma = segment.chroma ?: return look(segment.look) + geometry + motion
     return listOf(ChromaKeyEffect(ChromaKeyMath.uniforms(chroma))) + look(segment.look) +
       listOf(ChromaPremultiplyEffect()) + geometry + motion
+  }
+
+  // A layer above layer 0 (SPEC 7.3): the same chain as layer 0, ending in a geometry pass over the backdrop, with no
+  // transition of its own.
+  private fun layerPictureEffects(
+    segment: Segment, transform: ((Long) -> TransformState)?, fixedTime: Double?, backdrop: LayerBackdrop
+  ): List<Effect> {
+    val geometry = GeometryEffect(
+      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
+      keyed = segment.chroma != null,
+      opacity = { timestamp -> KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime) },
+      backdrop = backdrop
+    )
+    val chroma = segment.chroma ?: return look(segment.look) + geometry
+    return listOf(ChromaKeyEffect(ChromaKeyMath.uniforms(chroma))) + look(segment.look) +
+      listOf(ChromaPremultiplyEffect()) + geometry
   }
 
   private fun motionEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
@@ -658,6 +787,11 @@ internal class MediaComposition(
     // `type` is the transition: "fade" mixes, a motion type composites by SPEC §4.7.
     data class Blend(val prior: Image, val current: FrameSource, val progress: Double,
                      override val effects: List<Effect>, val type: String = "fade") : FrameSource
+    // Layers above layer 0 at one instant (SPEC 7.3). `base` is layer 0 without titles. Each of `layers`, bottom first,
+    // gives the source that draws its layer over the picture below it, or null when that layer shows nothing.
+    // `effects` are the titles, drawn last.
+    data class Stack(val base: FrameSource, val layers: List<(LayerBackdrop.Picture) -> FrameSource?>,
+                     override val effects: List<Effect>) : FrameSource
   }
 
   fun frameAt(time: Double): FrameSource {
@@ -667,6 +801,16 @@ internal class MediaComposition(
       plan.texts.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) },
       plan.stickers.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) }
     )
+    val layers = plan.overlays.filter { layer -> layer.any { it.start <= time && time < it.end } }
+    if (layers.isEmpty()) return baseFrame(time, timestamp, titles)
+    val passes = layers.map { layer ->
+      { below: LayerBackdrop.Picture -> layerPicture(time, timestamp, emptyList(), true, layer, below) }
+    }
+    return FrameSource.Stack(baseFrame(time, timestamp, emptyList()), passes, titles)
+  }
+
+  // Layer 0 at `time`, as BASE renders it.
+  private fun baseFrame(time: Double, timestamp: Long, titles: List<Effect>): FrameSource {
     val motion = plan.video.indices.firstOrNull { index ->
       val segment = plan.video[index]
       segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true &&
@@ -712,9 +856,15 @@ internal class MediaComposition(
   }
 
   private fun framePicture(time: Double, timestamp: Long, titles: List<Effect>,
-                           applyFade: Boolean = true): FrameSource {
+                           applyFade: Boolean = true): FrameSource =
+    layerPicture(time, timestamp, titles, applyFade, plan.video, LayerBackdrop.Color)
+      ?: FrameSource.Image(gapPlaceholder(), gapEffects() + titles)
+
+  // One layer's picture at `time`, or null when that layer shows its background there.
+  private fun layerPicture(time: Double, timestamp: Long, titles: List<Effect>, applyFade: Boolean,
+                           layer: List<Segment>, backdrop: LayerBackdrop): FrameSource? {
     val outputEffects = presentation() + titles
-    val source = plan.video.firstOrNull { it.start <= time && time < it.end }
+    val source = layer.firstOrNull { it.start <= time && time < it.end }
     val segment = source?.let { TimeMap.clipAudio(it, plan.output.duration) }
     if (segment != null) {
       val input = probe(segment.uri)
@@ -731,10 +881,10 @@ internal class MediaComposition(
         val clip = range?.let { it.sourceInUs until it.sourceOutUs } ?: LongRange.EMPTY
         val decoded = FreezeFrameDecoder.decode(context, segment.uri, held.startUs, clip, checkCancelled)
         val frame = encodeSdrHold(decoded.bitmap) ?: throw FreezeFrameDecoder.unreadable(segment.uri)
-        return FrameSource.Image(frame, pictureEffects(segment, time, applyFade) + outputEffects)
+        return FrameSource.Image(frame, pictureEffects(segment, time, applyFade, backdrop) + outputEffects)
       }
       if (range != null && timestamp >= range.startUs && (freeze == null || freeze.sourceUs >= input.videoStartUs)) {
-        val effects = pictureEffects(segment, time, applyFade) + outputEffects
+        val effects = pictureEffects(segment, time, applyFade, backdrop) + outputEffects
         if (timestamp < range.endUs) {
           val delta = ((timestamp - range.startUs) * segment.speed).toLong()
           val positionMs = delta.coerceAtMost(range.sourceOutUs - range.sourceInUs - 1) / 1_000
@@ -747,7 +897,7 @@ internal class MediaComposition(
         }
       }
     }
-    return FrameSource.Image(gapPlaceholder(), gapEffects() + titles)
+    return null
   }
 
   // One AudioFxProcessor per segment with `eq` or `fade`, null for the others. Contiguous segments with the same EQ

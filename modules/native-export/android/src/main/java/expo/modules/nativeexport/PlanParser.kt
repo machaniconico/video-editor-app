@@ -65,7 +65,9 @@ internal data class RenderPlan(
   val output: Output, val video: List<Segment>, val audio: List<List<Segment>>, val texts: List<TextLayer>,
   // Decoded color tables by id. Exactly the ones the video segments name.
   val luts: Map<String, ByteArray> = emptyMap(),
-  val stickers: List<StickerLayer> = emptyList()
+  val stickers: List<StickerLayer> = emptyList(),
+  // Video layers 1..k of a layer.multi plan, bottom first. `video` stays layer 0.
+  val overlays: List<List<Segment>> = emptyList()
 )
 
 internal object PlanParser {
@@ -75,8 +77,8 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
-    "time.freeze", "trans.fade", "trans.motion"
+    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
+    "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
@@ -121,24 +123,35 @@ internal object PlanParser {
       require(out.int("audioSampleRate") == 48000 && out.int("audioChannels") == 2)
       val output = Output(width, height, fps, codec, out.int("videoBitrate"), out.int("audioBitrate"),
         duration, out.color("background"))
-      val video = root.objects("videoLayers").single().segments(v2 = v2)
+      // v1 has exactly one video layer, v2 one to LayerMath.MAX_LAYERS (bottom first).
+      val layers = root.objects("videoLayers")
+      require(if (v2) layers.size in 1..LayerMath.MAX_LAYERS else layers.size == 1)
+      val video = layers[0].segments(v2 = v2)
       require(video.any { TimeMap.us(minOf(it.end, duration)) > TimeMap.us(it.start) })
+      // Layers above layer 0 need a segment but may lie past the duration. They never carry `transitionIn`
+      // (key presence counts, even for null). Ordering is checked within each layer.
+      val overlays = layers.drop(1).map { layer ->
+        require(layer.objects("segments").none { it.has("transitionIn") })
+        layer.segments(v2 = v2).also { require(it.isNotEmpty()) }
+      }
+      val allVideo = video + overlays.flatten()
       val hasStickers = v2 && root.has("stickers")
       // Audio is parsed before the check below, because its segments add audio features to `used`.
       val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
       // `requires` must name exactly the features the plan uses.
       val used = buildSet {
-        video.mapNotNull { it.geom }.forEach {
+        allVideo.mapNotNull { it.geom }.forEach {
           if (it.crop != null) add("geom.crop")
           if (it.flipH || it.flipV) add("geom.flip")
         }
-        if (video.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
-        if (video.any { it.opacity != null }) add("key.opacity")
-        if (video.any { it.transform != null }) add("key.transform")
-        if (video.any { it.look != null }) add("look.lut33")
+        if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
+        if (allVideo.any { it.opacity != null }) add("key.opacity")
+        if (allVideo.any { it.transform != null }) add("key.transform")
+        if (allVideo.any { it.look != null }) add("look.lut33")
+        if (overlays.isNotEmpty()) add(LayerMath.FEATURE)
         if (hasStickers) add("overlay.sticker")
-        if (video.any { it.freezeAt != null }) add("time.freeze")
-        if (video.any { it.transitionIn?.type == "fade" }) add("trans.fade")
+        if (allVideo.any { it.freezeAt != null }) add("time.freeze")
+        if (allVideo.any { it.transitionIn?.type == "fade" }) add("trans.fade")
         if (video.any { segment -> segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true }) add("trans.motion")
         if (audio.any { layer -> layer.any { it.eq != null } }) add("audio.eq")
         if (audio.any { layer -> layer.any { it.fade != null } }) add("audio.fade")
@@ -151,8 +164,8 @@ internal object PlanParser {
         array.map { sticker(it.asJsonObject) }
       } else emptyList()
       // v1 ignores `luts`. Decoding is the costliest check, so it comes after all the others.
-      val luts = if (v2) lookTables(root, video) else emptyMap()
-      return RenderPlan(output, video, audio, texts, luts, stickers)
+      val luts = if (v2) lookTables(root, allVideo) else emptyMap()
+      return RenderPlan(output, video, audio, texts, luts, stickers, overlays)
     } catch (failure: ExportFailure) {
       throw failure
     } catch (failure: RuntimeException) {
@@ -474,7 +487,7 @@ internal object PlanParser {
     return Look(lutId)
   }
 
-  // `luts` holds exactly the tables the video segments name. The member count, keys, entry shapes,
+  // `luts` holds exactly the tables the video segments of all layers name. The member count, keys, entry shapes,
   // data lengths and references are all checked before any table is decoded and hashed.
   private fun lookTables(root: JsonObject, video: List<Segment>): Map<String, ByteArray> {
     val referenced = video.mapNotNull { it.look?.lutId }.toSet()

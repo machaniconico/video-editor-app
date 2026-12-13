@@ -410,9 +410,10 @@ describe("builder: 音声と周辺レイヤー (RV-B-11〜14)", () => {
     ];
     for (const [label, make] of cases) {
       const derived = spyFor(V1);
-      expect(json(make(true), { derived }), label).toBe(json(make(false)));
+      const omit = label === "2 本目の映像トラックのクリップ" ? ["layer.multi"] : undefined;
+      expect(json(make(true), { derived, omit }), label).toBe(json(make(false), { omit }));
       expect(derived, label).not.toHaveBeenCalled();
-      expect(() => build(make(true)), label).not.toThrow();
+      expect(() => build(make(true), { omit }), label).not.toThrow();
     }
   });
 });

@@ -9,6 +9,7 @@
     "geom.flip",
     "key.opacity",
     "key.transform",
+    "layer.multi",
     "look.lut33",
     "overlay.sticker",
     "time.freeze",
