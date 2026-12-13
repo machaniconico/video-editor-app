@@ -62,7 +62,8 @@ struct MediaComposition: @unchecked Sendable {
     func instruction(_ start: CMTime, _ end: CMTime, _ source: PlanInstruction.Source?,
                      segment: Segment? = nil, requiresFrame: Bool = false) -> PlanInstruction {
       PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: segment?.geom,
-                      cube: segment?.look.flatMap { cubes[$0.lutId] }, opacity: segment?.opacity,
+                      cube: segment?.look.flatMap { cubes[$0.lutId] }, chroma: segment?.chroma,
+                      opacity: segment?.opacity,
                       transform: segment?.transform, background: background, texts: texts, stickers: stickers,
                       requiresFrame: requiresFrame)
     }

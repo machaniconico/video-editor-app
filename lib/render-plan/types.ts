@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "audio.eq" | "audio.fade" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -97,7 +97,8 @@ export interface VideoSegment {
   kind?: "video" | "still" | "reversed";
   keyframes?: SegmentKey[];
   blend?: BlendMode;
-  chroma?: { color: RGBA; similarity: number; smoothness: number };
+  /** Present with "fx.chroma" in requires. Byte RGB key colour and percent settings, as sanitizeChromaKey returns them. */
+  chroma?: { color: [number, number, number]; similarity: number; smoothness: number; spill: number };
 }
 
 export interface AudioLayer {

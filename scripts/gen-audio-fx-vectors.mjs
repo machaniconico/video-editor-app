@@ -21,7 +21,7 @@ for (let i = 0; i < args.length; i++) {
 
 const supportedFeatures = ["geom.crop", "geom.flip"];
 const capabilities = [
-  "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33",
+  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const frequencies = { low: 200, mid: 1000, high: 6000 };

@@ -40,7 +40,9 @@ internal data class Segment(
   val transform: List<TransformKey>? = null,
   val transitionIn: TransitionIn? = null,
   val eq: AudioEq? = null,
-  val fade: AudioFade? = null
+  val fade: AudioFade? = null,
+  // Video segments of a v2 plan only (fx.chroma).
+  val chroma: ChromaKey? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -73,13 +75,13 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
+    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
     "time.freeze", "trans.fade", "trans.motion"
   )
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
-  private val reservedSegmentKeys = listOf("kind", "blend", "chroma")
+  private val reservedSegmentKeys = listOf("kind", "blend")
   private val featureName = Regex("[\\x21-\\x7E]{1,64}")
   private const val MAX_LUTS = 8
   private val lutKeys = setOf("size", "format", "data")
@@ -130,6 +132,7 @@ internal object PlanParser {
           if (it.crop != null) add("geom.crop")
           if (it.flipH || it.flipV) add("geom.flip")
         }
+        if (video.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
         if (video.any { it.opacity != null }) add("key.opacity")
         if (video.any { it.transform != null }) add("key.transform")
         if (video.any { it.look != null }) add("look.lut33")
@@ -325,6 +328,11 @@ internal object PlanParser {
         if (audio) throw invalid()
         parseFreeze(segment.get("freeze"))
       } else null
+      // `chroma` follows the same rules as `look`.
+      val chroma = if (v2 && segment.has("chroma")) {
+        if (audio) throw invalid()
+        parseChroma(segment.get("chroma"))
+      } else null
       if (v2 && reservedSegmentKeys.any(segment::has)) throw invalid()
       val start = segment.time("start")
       val end = segment.time("end")
@@ -361,7 +369,7 @@ internal object PlanParser {
         parseFade(segment.get("fade"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma)
     }
   }
 
@@ -407,6 +415,27 @@ internal object PlanParser {
     val data = element.asJsonObject
     if (data.keySet() != setOf("at")) throw invalid()
     return number(data.get("at"))
+  }
+
+  private val chromaKeys = setOf("color", "similarity", "smoothness", "spill")
+
+  // Exactly the four members. Color channels are integer code values 0..255, the settings percent 0..100.
+  // Adding 0.0 turns -0 into +0.
+  private fun parseChroma(element: JsonElement): ChromaKey {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (data.keySet() != chromaKeys) throw invalid()
+    val color = data.get("color").takeIf { it.isJsonArray }?.asJsonArray ?: throw invalid()
+    if (color.size() != 3) throw invalid()
+    val (red, green, blue) = color.map { channel ->
+      val value = number(channel) + 0.0
+      if (value < 0.0 || value > 255.0 || value != Math.floor(value)) throw invalid()
+      value.toInt()
+    }
+    val (similarity, smoothness, spill) = listOf("similarity", "smoothness", "spill").map { key ->
+      (number(data.get(key)) + 0.0).also { if (it < 0.0 || it > 100.0) throw invalid() }
+    }
+    return ChromaKey(red, green, blue, similarity, smoothness, spill)
   }
 
   private val eqKeys = setOf("lowDb", "midDb", "highDb")

@@ -228,10 +228,10 @@ class PlanV2TransitionTest {
 
   @Test fun TF_AND_10_capabilitiesExact() {
     assertEquals(
-      listOf("audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"),
+      listOf("audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"),
       PlanParser.capabilities.sorted()
     )
-    assertEquals("no duplicates and nothing extra", 11, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 12, PlanParser.capabilities.size)
     assertEquals(
       "vector file and parser agree",
       root.getAsJsonArray("capabilities").map { it.asString },

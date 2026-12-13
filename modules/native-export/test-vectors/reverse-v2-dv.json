@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-reverse-spec.md §12",
-  "capabilities": ["audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
+  "capabilities": ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
   "renderFrameVersion": 1,
   "reverseVersion": 1,
   "settings": { "quality": "medium", "fps": 30, "codec": "h264", "previewWidth": 1280 },

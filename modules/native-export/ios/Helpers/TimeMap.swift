@@ -24,7 +24,7 @@ enum TimeMap {
                    sourceOut: sourceOut, speed: segment.speed, gain: segment.gain, geom: segment.geom,
                    look: segment.look, opacity: segment.opacity, freezeAt: segment.freezeAt,
                    transform: segment.transform, transitionIn: segment.transitionIn, eq: segment.eq,
-                   fade: segment.fade)
+                   fade: segment.fade, chroma: segment.chroma)
   }
 
   struct InsertRange: Equatable {

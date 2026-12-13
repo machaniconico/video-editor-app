@@ -5,6 +5,7 @@ import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } 
 import type { SpeedRamp } from "../speed-ramp";
 import { compileAdjustmentLooks } from "./adjustment";
 import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
+import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
@@ -113,7 +114,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -300,6 +301,14 @@ function clipTransition(clip: TimelineClip, start: number, end: number, skip: Re
   return transition;
 }
 
+// §5.2 Chroma sits right after `fit`, before `transitionIn`. Each segment gets its own object.
+function keyChroma(segment: VideoSegment, clip: TimelineClip, skip: ReadonlySet<Feature>): VideoSegment {
+  if (skip.has(CHROMA_FEATURE)) return segment;
+  const chroma = normalizeChroma(clip.chromaKey);
+  if (chroma) segment.chroma = chroma;
+  return segment;
+}
+
 // Geometry and keyframes, in the canonical key order after `transitionIn`.
 function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, skip: ReadonlySet<Feature>): void {
   const geom = clipGeom(clip, skip);
@@ -337,6 +346,7 @@ function freezeRamp(unit: RampUnit, skip: ReadonlySet<Feature>): VideoSegment[] 
       speed: 1,
       fit: "contain",
     };
+    keyChroma(segment, clip, skip);
     if (start === first.start && first.transitionIn) segment.transitionIn = first.transitionIn;
     decorate(segment, clip, offset, skip);
     segment.freeze = { at: start };
@@ -402,7 +412,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
         const transition = clipTransition(clip, window.start, window.end, skip);
         const { cuts, ranges } = rampRanges(window, offset, transition?.durationSec ?? 0);
         if (ranges.length === 0) continue;
-        const pieces = ranges.map((range) => rangeSegment(clip.id, clip.sourceUri, range));
+        const pieces = ranges.map((range) => keyChroma(rangeSegment(clip.id, clip.sourceUri, range), clip, skip));
         if (transition) pieces[0].transitionIn = transition;
         for (const piece of pieces) decorate(piece, clip, offset, skip);
         const unit: RampUnit = { clip, window, offset, pieces, base: window.trimStart };
@@ -419,6 +429,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       }
       const segment = buildVideoSegment(clip, offset, duration);
       if (!segment) continue;
+      keyChroma(segment, clip, skip);
       const transition = clipTransition(clip, segment.start, segment.end, skip);
       if (transition) segment.transitionIn = transition;
       decorate(segment, clip, offset, skip);
@@ -585,6 +596,12 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const { segments, luts } = skip.has("look.lut33")
     ? { segments: videoSegments, luts: undefined }
     : compileAdjustmentLooks(videoSegments, project);
+  // Look splits spread one segment into several, sharing its `chroma` object; give each its own.
+  // Reassigning an existing key keeps its position, so the canonical key order is unchanged.
+  for (const segment of segments) {
+    const { chroma } = segment;
+    if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
+  }
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
     project.aspectRatio,
@@ -599,6 +616,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const audioSegments = audioLayers.flatMap((layer) => layer.segments);
   if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
+  if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {

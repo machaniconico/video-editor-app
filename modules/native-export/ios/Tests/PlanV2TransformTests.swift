@@ -347,8 +347,8 @@ final class PlanV2TransformTests: XCTestCase {
   func test_KT_IOS_10_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities.sorted(),
-                   ["audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"])
-    XCTAssertEqual(PlanParser.capabilities.count, 11, "no duplicates and nothing extra")
+                   ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"])
+    XCTAssertEqual(PlanParser.capabilities.count, 12, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)

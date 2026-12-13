@@ -49,6 +49,8 @@ struct Segment: Equatable {
   // Audio segments of a v2 plan only. See AudioFxMath.
   var eq: AudioEq? = nil
   var fade: AudioFade? = nil
+  // Video segments of a v2 plan only. See ChromaKeyMath.
+  var chroma: ChromaKey? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -142,13 +144,13 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
-    "time.freeze", "trans.fade", "trans.motion"
+    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33",
+    "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
-  private static let reservedSegmentKeys = ["kind", "blend", "chroma"]
+  private static let reservedSegmentKeys = ["kind", "blend"]
 
   // Check order: JSON/root, version, requires shape, unknown feature, everything else, output.
   static func parse(_ json: String) throws -> RenderPlan {
@@ -194,6 +196,7 @@ enum PlanParser {
     var used = Set<String>()
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
+    if video.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
     for geom in video.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
       if geom.flipH || geom.flipV { used.insert("geom.flip") }
@@ -684,6 +687,12 @@ enum PlanParser {
         guard !audio, members.indices.contains(index), let value = members[index]["freeze"] else { throw invalid }
         freezeAt = try parseFreeze(bytes, value)
       }
+      // `chroma` follows the same rules as `look`.
+      var chroma: ChromaKey?
+      if v2, segment.keys.contains("chroma") {
+        guard !audio, members.indices.contains(index), let value = members[index]["chroma"] else { throw invalid }
+        chroma = try parseChroma(bytes, value)
+      }
       if v2, reservedSegmentKeys.contains(where: { segment.keys.contains($0) }) { throw invalid }
       let start = try time(segment["start"])
       let end = try time(segment["end"])
@@ -723,7 +732,7 @@ enum PlanParser {
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
-                     transform: transform, transitionIn: transition, eq: eq, fade: fade)
+                     transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma)
     }
   }
 
@@ -809,6 +818,28 @@ enum PlanParser {
     let members = try lastMembers(bytes, value)
     guard Set(members.keys) == ["at"] else { throw invalid }
     return try number(parseValue(bytes, members["at"]))
+  }
+
+  private static let chromaKeys: Set<String> = ["color", "similarity", "smoothness", "spill"]
+
+  // Exactly the four members. `color` is three integer bytes; the others are percents. -0 reads as +0.
+  private static func parseChroma(_ bytes: [UInt8], _ value: Range<Int>) throws -> ChromaKey {
+    let members = try lastMembers(bytes, value)
+    guard Set(members.keys) == chromaKeys,
+          let color = try parseValue(bytes, members["color"]) as? [Any], color.count == 3 else { throw invalid }
+    let channels = try color.map { element -> Int in
+      let channel = try number(element)
+      guard channel.rounded() == channel, (0...255).contains(channel) else { throw invalid }
+      return Int(channel)
+    }
+    func percent(_ name: String) throws -> Double {
+      let percent = try number(parseValue(bytes, members[name]))
+      guard (0...100).contains(percent) else { throw invalid }
+      return percent + 0
+    }
+    return ChromaKey(red: channels[0], green: channels[1], blue: channels[2],
+                     similarity: try percent("similarity"), smoothness: try percent("smoothness"),
+                     spill: try percent("spill"))
   }
 
   private static func parseLook(_ bytes: [UInt8], _ value: Range<Int>) throws -> Look {

@@ -602,7 +602,7 @@ internal class MediaComposition(
   // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
   private val usesPictureLayout = plan.video.any {
-    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null
+    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null || it.chroma != null
   }
 
   private fun pictureEffects(segment: Segment, fixedTime: Double? = null, applyFade: Boolean = true): List<Effect> {
@@ -613,7 +613,8 @@ internal class MediaComposition(
     }
     val backgroundFade = applyFade && segment.transitionIn?.type == "fade" && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
-      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform
+      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
+      keyed = segment.chroma != null
     ) { timestamp ->
       val alpha = KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
       if (backgroundFade) {
@@ -622,7 +623,11 @@ internal class MediaComposition(
     }) else emptyList()
     // After the full-canvas frame and before the composition-level titles, which neither move nor mix.
     val motion = if (applyFade) motionEffects(segment, fixedTime) else emptyList()
-    return look(segment.look) + geometry + motion
+    // The key reads the source color, the look grades the straight despilled color, and geometry resamples
+    // the premultiplied result. usesPictureLayout is always true here, so geometry is never empty.
+    val chroma = segment.chroma ?: return look(segment.look) + geometry + motion
+    return listOf(ChromaKeyEffect(ChromaKeyMath.uniforms(chroma))) + look(segment.look) +
+      listOf(ChromaPremultiplyEffect()) + geometry + motion
   }
 
   private fun motionEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {

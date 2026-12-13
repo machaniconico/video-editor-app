@@ -24,10 +24,12 @@ internal class GeometryEffect(
   private val outHeight: Int,
   private val background: Int,
   private val transform: ((Long) -> TransformState)? = null,
+  // The input is a premultiplied chroma-keyed picture: composite it over the background with its alpha.
+  private val keyed: Boolean = false,
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity)
+    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed)
 
   companion object {
     // The SDR background is written as is, with no transfer function conversion. The encoder drops
@@ -48,7 +50,8 @@ private class GeometryShaderProgram(
   private val outHeight: Int,
   private val background: FloatArray,
   private val transform: ((Long) -> TransformState)?,
-  private val opacity: (Long) -> Float
+  private val opacity: (Long) -> Float,
+  private val keyed: Boolean
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val program: GlProgram = createProgram()
   private var inputWidth = -1
@@ -126,7 +129,7 @@ private class GeometryShaderProgram(
 
   private fun createProgram(): GlProgram {
     val created = try {
-      GlProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+      GlProgram(VERTEX_SHADER, if (keyed) KEYED_FRAGMENT_SHADER else FRAGMENT_SHADER)
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
     }
@@ -203,5 +206,11 @@ void main() {
   gl_FragColor = uOpacity == 1.0 ? picture : mix(uBackground, picture, uOpacity);
 }
 """
+
+    // FRAGMENT_SHADER with only the final output changed: the premultiplied picture over the opaque background.
+    val KEYED_FRAGMENT_SHADER = FRAGMENT_SHADER.replace(
+      "gl_FragColor = uOpacity == 1.0 ? picture : mix(uBackground, picture, uOpacity);",
+      "gl_FragColor = vec4(picture.rgb * uOpacity + uBackground.rgb * (1.0 - picture.a * uOpacity), 1.0);"
+    ).also { check(it != FRAGMENT_SHADER) }
   }
 }

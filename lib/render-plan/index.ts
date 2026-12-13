@@ -27,6 +27,8 @@ export {
 } from "./transition-motion";
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
+export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
+export type { SegmentChroma } from "./chroma";
 export { PlanError } from "./types";
 export {
   AUDIO_FEATURES,

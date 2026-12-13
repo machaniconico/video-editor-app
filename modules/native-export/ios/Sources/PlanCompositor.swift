@@ -31,6 +31,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let geom: Geom?
   // The segment's colour table as CIColorCube data, also shared with the hold.
   let cube: Data?
+  // The segment's chroma key, applied before the look and shared with the hold (SPEC D5).
+  let chroma: ChromaKey?
   let opacity: [OpacityKey]?
   let transform: [TransformKey]?
   let background: CIImage
@@ -49,7 +51,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     return ids
   }
 
-  init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil,
+  init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil, chroma: ChromaKey? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
        fade: Fade? = nil) {
@@ -59,6 +61,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     self.source = source
     self.geom = geom
     self.cube = cube
+    self.chroma = chroma
     self.opacity = opacity
     self.transform = transform
     self.background = background
@@ -68,7 +71,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
 
   func slice(from start: CMTime, to end: CMTime, fade: Fade? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
-                    opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
+                    chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
                     requiresFrame: requiresFrame, fade: fade)
   }
 }
@@ -128,14 +131,16 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       guard let rendered = Self.picture(for: held.picture, input: CIImage(cvPixelBuffer: buffer),
                                         transform: orientation, bounds: bounds, time: held.at) else {
-        request.finish(with: ExportFailure("E_ENCODER", "Could not apply the held frame's color table"))
+        request.finish(with: ExportFailure("E_ENCODER", held.picture.chroma != nil
+          ? "Could not apply the chroma key" : "Could not apply the held frame's color table"))
         return
       }
       prior = rendered
     }
     guard let frame = Self.image(for: instruction, input: input, transform: transform,
                                  bounds: bounds, time: request.compositionTime, prior: prior) else {
-      request.finish(with: ExportFailure("E_ENCODER", "Could not apply the color table"))
+      request.finish(with: ExportFailure("E_ENCODER", instruction.chroma != nil
+        ? "Could not apply the chroma key" : "Could not apply the color table"))
       return
     }
     context.render(frame, to: buffer, bounds: bounds, colorSpace: nil)
@@ -228,7 +233,12 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       let extent = oriented.extent
       var upright = oriented.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
       // The look touches the source picture only, never the background or titles composited later.
-      if let cube = instruction.cube {
+      if let chroma = instruction.chroma {
+        // Keyed first, then the look on the straight colour. The result is premultiplied (SPEC D5 to D7).
+        let grade: ((CIImage) -> CIImage?)? = instruction.cube.map { cube in { Self.apply(cube, to: $0) } }
+        guard let keyed = ChromaKeyKernel.keyed(upright, key: chroma, grade: grade) else { return nil }
+        upright = keyed
+      } else if let cube = instruction.cube {
         guard let graded = Self.apply(cube, to: upright) else { return nil }
         upright = graded
       }
