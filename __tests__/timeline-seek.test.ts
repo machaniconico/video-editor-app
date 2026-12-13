@@ -436,6 +436,22 @@ describe("timeline and player edge cases", () => {
     })).toEqual({ timelineOffset: 1 });
   });
 
+  it("keeps audio fades only at the original clip edges after a split", () => {
+    const original = videoClip(clip("clip", 0, 10, 0));
+    const faded = { ...original, audioFadeIn: 2, audioFadeOut: 2 };
+    const [left, right] = splitTimelineClip(faded, 5)!;
+
+    expect(left.audioFadeIn).toBe(2);
+    expect(left).not.toHaveProperty("audioFadeOut");
+    expect(right).not.toHaveProperty("audioFadeIn");
+    expect(right.audioFadeOut).toBe(2);
+
+    for (const half of splitTimelineClip(original, 5)!) {
+      expect(half).not.toHaveProperty("audioFadeIn");
+      expect(half).not.toHaveProperty("audioFadeOut");
+    }
+  });
+
   it("lays out a clip with NaN timing at zero and splits it at timeline second 1", () => {
     const broken = videoClip(clip("clip", NaN, 3, NaN));
     expect(sanitizeClipTiming(broken)).toEqual({ timelineOffset: 0, trimStart: 0, trimEnd: 3, speed: 1 });

@@ -962,7 +962,12 @@ export default function EditorScreen() {
                   ]}
                   showsVerticalScrollIndicator={false}
                 >
-                  <View style={[styles.panelContent, activePanel === "adjustment" && { height: 248 }]}>{panel}</View>
+                  <View style={[
+                    styles.panelContent,
+                    (activePanel === "adjustment" || activePanel === "audio-tools") && { height: 248 },
+                  ]}>
+                    {panel}
+                  </View>
                   {toolbar}
                 </ScrollView>
               ) : (

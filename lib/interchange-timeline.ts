@@ -5,6 +5,8 @@ import { safeTimelineDuration, sanitizeClipTiming } from "./timeline-seek";
 
 type ClipInput = Pick<TimelineClip, "sourceUri" | "name" | "duration" | "trimStart" | "trimEnd"
   | "timelineOffset" | "speed" | "transition" | "isReversed">;
+type AttachClip<T> = (normalized: InterchangeClip, clip: T) => void;
+export type ClipAudioEffects = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "audioEq" | "autoDuck" | "autoDuckAmount">;
 
 export interface InterchangeClip {
   uri: string;
@@ -45,6 +47,7 @@ function normalizeClips<T extends ClipInput>(
   clips: readonly T[],
   fps: number,
   gainOf: (clip: T) => number = () => 1,
+  attachClip?: AttachClip<T>,
 ): InterchangeClip[] {
   const sorted = clips.map((clip) => ({ clip, timing: sanitizeClipTiming(clip) }))
     .sort((a, b) => a.timing.timelineOffset - b.timing.timelineOffset);
@@ -97,7 +100,7 @@ function normalizeClips<T extends ClipInput>(
       if (frames >= minTransitionFrames) transition = frames;
     }
     const volume = gainOf(clip);
-    normalized.push({
+    const output: InterchangeClip = {
       uri,
       name: clip.name || uri.split("/").pop() || "Clip",
       offset,
@@ -110,7 +113,9 @@ function normalizeClips<T extends ClipInput>(
       transition,
       audio: volume > 0,
       volume: volume > 0 ? volume : 1,
-    });
+    };
+    attachClip?.(output, clip);
+    normalized.push(output);
     trackEnd = offset + length;
     // Round down so a partial frame at the end of the asset cannot extend a dissolve.
     previousSourceLimit = Math.floor(safeTimelineDuration(clip.duration) * fps);
@@ -125,9 +130,10 @@ function audioSubLanes<T extends ClipInput>(
   clips: readonly T[],
   fps: number,
   gainOf: (clip: T) => number,
+  attachClip?: AttachClip<T>,
 ): InterchangeClip[][] {
   const lanes: InterchangeClip[][] = [];
-  const placed = clips.flatMap((clip) => normalizeClips([clip], fps, gainOf)).sort((a, b) => a.offset - b.offset);
+  const placed = clips.flatMap((clip) => normalizeClips([clip], fps, gainOf, attachClip)).sort((a, b) => a.offset - b.offset);
   for (const clip of placed) {
     const lane = lanes.find((candidate) => {
       const last = candidate[candidate.length - 1];
@@ -159,7 +165,9 @@ function truncateAt(clips: InterchangeClip[], limit: number): InterchangeClip[] 
 
 // Track, solo, mute and volume selection follows lib/render-plan/build.ts so the exported
 // timeline sounds like the rendered video.
-export function interchangeTracks(project: VideoProject, fps: number): InterchangeTrack[] {
+export function interchangeTracks(
+  project: VideoProject, fps: number, audioEffects?: WeakMap<InterchangeClip, ClipAudioEffects>,
+): InterchangeTrack[] {
   const tracks = flattenCompoundClips(project.tracks ?? []);
   const available = tracks.filter((track) => !track.isMuted && !track.isHidden);
   const hasSolo = available.some((track) => track.isSolo);
@@ -177,6 +185,16 @@ export function interchangeTracks(project: VideoProject, fps: number): Interchan
   }
   const mainAudioActive = mainAudioTrack !== undefined && active.includes(mainAudioTrack);
   const clipAudioActive = videoTrack ? active.includes(videoTrack) : !hasSolo;
+  // WAV uses the resolved clip settings out of band so interchange formats keep their existing shape.
+  const attachEffects = audioEffects && ((normalized: InterchangeClip, clip?: ClipAudioEffects, linked?: ClipAudioEffects) => {
+    audioEffects.set(normalized, {
+      audioFadeIn: clip?.audioFadeIn ?? linked?.audioFadeIn,
+      audioFadeOut: clip?.audioFadeOut ?? linked?.audioFadeOut,
+      audioEq: clip?.audioEq ?? linked?.audioEq,
+      autoDuck: clip?.autoDuck ?? linked?.autoDuck,
+      autoDuckAmount: clip?.autoDuckAmount ?? linked?.autoDuckAmount,
+    });
+  });
 
   // Sound of a primary-layer video clip: the linked main-audio clip if any (capped at unity like
   // the render plan), otherwise the clip's own audio on the video track.
@@ -197,7 +215,8 @@ export function interchangeTracks(project: VideoProject, fps: number): Interchan
       trimEnd: project.trimEnd,
       timelineOffset: 0,
       speed: project.speed,
-    }], fps, () => videoGain(project.videoUri, 1, 1)) });
+    }], fps, () => videoGain(project.videoUri, 1, 1),
+    attachEffects && ((normalized) => attachEffects(normalized, undefined, linkedAudio.get(project.videoUri)))) });
   }
   for (const track of tracks) {
     if (track.type === "video") {
@@ -205,13 +224,15 @@ export function interchangeTracks(project: VideoProject, fps: number): Interchan
       result.push({ type: track.type, clips: normalizeClips(track.clips, fps, (clip) => {
         if (track !== videoTrack) return 0;
         return videoGain(clip.sourceUri, clip.volume, track.volume);
-      }) });
+      }, attachEffects && ((normalized, clip) => attachEffects(normalized, clip, linkedAudio.get(clip.sourceUri)))) });
       continue;
     }
     if (!active.includes(track)) continue;
     const clips = track.clips.filter((clip) => !(track === mainAudioTrack && linkedAudio.has(clip.sourceUri))
       && gain(clip.volume, track.volume) > 0);
-    for (const lane of audioSubLanes(clips, fps, (clip) => gain(clip.volume, track.volume))) result.push({ type: track.type, clips: lane });
+    for (const lane of audioSubLanes(clips, fps, (clip) => gain(clip.volume, track.volume), attachEffects)) {
+      result.push({ type: track.type, clips: lane });
+    }
   }
 
   // Legacy project-level BGM and voice-overs.

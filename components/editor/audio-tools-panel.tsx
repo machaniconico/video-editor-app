@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
+import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
+import { useColors } from "@/hooks/use-colors";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
+import { AUDIO_EQ_PRESETS, clampAudioEq, DEFAULT_DUCK_AMOUNT, type AudioEqSettings } from "@/lib/audio-pro";
 import { loadAudioWaveform } from "@/lib/audio-waveform";
 import type { TimelineTrack, TimelineClip, BeatMarker } from "@/lib/editor-context";
 import { sanitizeClipTiming } from "@/lib/timeline-seek";
@@ -16,6 +18,174 @@ const SILENCE_PRESETS = [
 ] as const;
 const MIN_TOUCH_HEIGHT = Platform.OS === "android" ? 48 : 44;
 type AnalysisKind = "beat" | "silence";
+
+type ClipAudioSettings = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "audioEq" | "autoDuck" | "autoDuckAmount">;
+const EQ_PRESETS = [
+  { id: "flat", label: "フラット" },
+  { id: "voice", label: "声強調" },
+  { id: "bass-boost", label: "低音" },
+  { id: "bright", label: "クリア" },
+] as const;
+const EQ_BANDS = [
+  { id: "lowDb", label: "低音" },
+  { id: "midDb", label: "中音" },
+  { id: "highDb", label: "高音" },
+] as const;
+
+function AudioSettingButton({ label, text, onPress, selected, disabled = false }: {
+  label: string;
+  text: string;
+  onPress: () => void;
+  selected?: boolean;
+  disabled?: boolean;
+}) {
+  const colors = useColors();
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected, disabled }}
+      aria-pressed={Platform.OS === "web" ? selected : undefined}
+      disabled={disabled}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => [clipStyles.button, {
+        borderColor: focused || selected ? colors.primary : colors.border,
+        borderWidth: focused ? 2 : 1,
+        backgroundColor: !disabled && (pressed || hovered || selected) ? colors.border : colors.surface,
+        opacity: disabled ? 0.5 : 1,
+      }]}
+    >
+      <Text style={{
+        color: colors.foreground,
+        fontSize: 13,
+        fontWeight: selected ? "700" : "500",
+        textDecorationLine: selected ? "underline" : "none",
+      }}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+
+function AudioStepper({ label, value, min, max, step, unit, onChange }: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit: "s" | "dB";
+  onChange: (value: number) => void;
+}) {
+  const colors = useColors();
+  const formatted = unit === "s" ? value.toFixed(1) : `${value > 0 ? "+" : ""}${value}`;
+  const displayed = `${formatted} ${unit}`;
+  return (
+    <View style={clipStyles.row}>
+      <Text style={[clipStyles.label, { color: colors.foreground }]}>{label}</Text>
+      <View style={clipStyles.controls}>
+        <AudioSettingButton
+          label={`${label}を${step} ${unit}下げる、現在${displayed}`}
+          text="−"
+          disabled={value <= min}
+          onPress={() => onChange(Math.max(min, value - step))}
+        />
+        <Text
+          accessibilityLiveRegion="polite"
+          aria-live="polite"
+          style={[clipStyles.value, { color: colors.foreground }]}
+        >
+          {displayed}
+        </Text>
+        <AudioSettingButton
+          label={`${label}を${step} ${unit}上げる、現在${displayed}`}
+          text="+"
+          disabled={value >= max}
+          onPress={() => onChange(Math.min(max, value + step))}
+        />
+      </View>
+    </View>
+  );
+}
+
+function ClipAudioControls({ clip, onChange }: {
+  clip?: TimelineClip;
+  onChange: (updates: ClipAudioSettings) => void;
+}) {
+  const colors = useColors();
+  const labelStyle = [clipStyles.label, { color: colors.foreground }];
+  if (!clip) {
+    return <Text style={[clipStyles.empty, { color: colors.muted }]}>音声を調整するクリップを選択してください。</Text>;
+  }
+  const eq = clampAudioEq(clip.audioEq);
+  const fade = (seconds: number | undefined) =>
+    Number.isFinite(seconds) ? Math.max(0, Math.min(5, seconds ?? 0)) : 0;
+  const duckEnabled = clip.autoDuck === true;
+  const amount = clip.autoDuckAmount ?? DEFAULT_DUCK_AMOUNT;
+  return (
+    <View style={clipStyles.inspector}>
+      <Text accessibilityRole="header" style={[clipStyles.heading, { color: colors.foreground }]}>クリップ音声</Text>
+      <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13 }}>{clip.name}</Text>
+      <Text style={{ color: colors.muted, fontSize: 13 }}>WAV書き出しに反映されます。</Text>
+      <View style={[clipStyles.section, { borderColor: colors.border }]}>
+        <Text accessibilityRole="header" style={labelStyle}>フェード</Text>
+        <AudioStepper label="フェードイン" value={fade(clip.audioFadeIn)} min={0} max={5} step={0.5} unit="s"
+          onChange={(audioFadeIn) => onChange({ audioFadeIn })} />
+        <AudioStepper label="フェードアウト" value={fade(clip.audioFadeOut)} min={0} max={5} step={0.5} unit="s"
+          onChange={(audioFadeOut) => onChange({ audioFadeOut })} />
+      </View>
+      <View style={[clipStyles.section, { borderColor: colors.border }]}>
+        <Text accessibilityRole="header" style={labelStyle}>3バンドEQ</Text>
+        <View style={clipStyles.choices}>
+          {EQ_PRESETS.map(({ id, label }) => {
+            const preset: AudioEqSettings = AUDIO_EQ_PRESETS[id];
+            return <AudioSettingButton key={id} label={`EQプリセット ${label}`} text={label}
+              selected={EQ_BANDS.every(({ id }) => eq[id] === preset[id])}
+              onPress={() => onChange({ audioEq: { ...preset } })} />;
+          })}
+        </View>
+        {EQ_BANDS.map(({ id, label }) => (
+          <AudioStepper key={id} label={label} value={eq[id]} min={-12} max={12} step={2} unit="dB"
+            onChange={(db) => onChange({ audioEq: { ...eq, [id]: db } })} />
+        ))}
+      </View>
+      <View style={[clipStyles.section, { borderColor: colors.border }]}>
+        <View style={clipStyles.row}>
+          <Text accessibilityRole="header" style={labelStyle}>自動ダッキング</Text>
+          <AudioSettingButton label="自動ダッキング" text={duckEnabled ? "ON" : "OFF"} selected={duckEnabled}
+            onPress={() => onChange({ autoDuck: !duckEnabled })} />
+        </View>
+        <View style={clipStyles.choices}>
+          {[20, 50, 75].map((percent) => (
+            <AudioSettingButton key={percent} label={`自動ダッキングの減衰量 ${percent}%`} text={`${percent}%`}
+              selected={amount === percent} disabled={!duckEnabled} onPress={() => onChange({ autoDuckAmount: percent })} />
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const clipStyles = StyleSheet.create({
+  inspector: { gap: 6, marginBottom: 20 },
+  heading: { fontSize: 16, fontWeight: "700" },
+  empty: { fontSize: 13, lineHeight: 20, marginBottom: 16 },
+  section: { borderTopWidth: 1, paddingTop: 10, marginTop: 6, gap: 6 },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  label: { fontSize: 14, fontWeight: "600" },
+  controls: { flexDirection: "row", alignItems: "center", gap: 6 },
+  value: { minWidth: 54, textAlign: "center", fontSize: 13, fontVariant: ["tabular-nums"] },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  button: {
+    minWidth: MIN_TOUCH_HEIGHT, minHeight: MIN_TOUCH_HEIGHT, paddingHorizontal: 10, paddingVertical: 4,
+    justifyContent: "center", alignItems: "center", borderRadius: 8,
+  },
+});
 
 /** Subset of the editor screen's stylesheet used by the audio tools panel. */
 type AudioToolsPanelStyles = {
@@ -41,6 +211,8 @@ type AudioToolsPanelProps = {
   audioError: string | null;
   onToggleVoiceOver: () => void;
   onExtractAudio: () => void;
+  selectedClip?: TimelineClip;
+  updateSelectedClip: (updates: ClipAudioSettings) => void;
   beatSource?: TimelineClip;
   silenceSource?: TimelineClip;
   onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
@@ -61,6 +233,8 @@ export function AudioToolsPanel({
   audioError,
   onToggleVoiceOver,
   onExtractAudio,
+  selectedClip,
+  updateSelectedClip,
   beatSource,
   silenceSource,
   onAddDetectedBeats,
@@ -182,9 +356,10 @@ export function AudioToolsPanel({
   }, [audioError]);
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>音声ツール</Text>
+        <ClipAudioControls clip={selectedClip} onChange={updateSelectedClip} />
 
         {/* Beat Markers */}
         <Text accessibilityRole="header" style={[styles.subLabel, { color: colors.foreground }]}>ビートマーカー</Text>
@@ -410,8 +585,14 @@ export function AudioToolsPanel({
         )}
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="音声設定を適用"
           onPress={onApply}
-          style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary }, pressed && { opacity: 0.9 }]}
+          style={({ pressed }) => [
+            styles.applyBtn,
+            { minHeight: MIN_TOUCH_HEIGHT, backgroundColor: colors.primary },
+            pressed && { opacity: 0.9 },
+          ]}
         >
           <Text style={styles.applyBtnText}>適用</Text>
         </Pressable>

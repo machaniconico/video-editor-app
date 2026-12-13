@@ -68,16 +68,17 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
   const leftDuration = time - timelineOffset;
   const leftId = `${clip.id}_L`;
   const rightId = `${clip.id}_R`;
-  return [
-    {
-      ...clip, id: leftId, timelineOffset, trimStart, trimEnd: sourceTime,
-      keyframes: sliceKeyframesForSubclip(clip.keyframes, 0, leftDuration, leftId),
-    },
-    {
-      ...clip, id: rightId, timelineOffset: time, trimStart: sourceTime, trimEnd,
-      keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, (trimEnd - trimStart) / speed - leftDuration, rightId),
-    },
-  ];
+  const left = {
+    ...clip, id: leftId, timelineOffset, trimStart, trimEnd: sourceTime,
+    keyframes: sliceKeyframesForSubclip(clip.keyframes, 0, leftDuration, leftId),
+  };
+  const right = {
+    ...clip, id: rightId, timelineOffset: time, trimStart: sourceTime, trimEnd,
+    keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, (trimEnd - trimStart) / speed - leftDuration, rightId),
+  };
+  delete left.audioFadeOut;
+  delete right.audioFadeIn;
+  return [left, right];
 }
 
 /** Playback rate for the active clip; `fallback` when the id matches no clip. */

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useCallback, useEffect, useRef } from "react";
 import { newProjectId, openKey, projectStore, shouldAutosave } from "./autosave";
 import type { Keyframe } from "./keyframes";
+import type { AudioEqSettings } from "./audio-pro";
 
 // Types
 
@@ -806,6 +807,12 @@ export interface TimelineClip {
   speed: number;
   /** Volume (0-1) */
   volume: number;
+  /** Clip-local audio fades, in seconds. */
+  audioFadeIn?: number;
+  audioFadeOut?: number;
+  audioEq?: AudioEqSettings;
+  autoDuck?: boolean;
+  autoDuckAmount?: number;
   /** Transition applied at the start of this clip */
   transition?: ClipTransition;
   /** Keyframe animations for this clip */

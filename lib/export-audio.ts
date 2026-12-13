@@ -1,8 +1,10 @@
 import { AudioServiceError } from "./audio-service";
+import { clampAudioEq, detectSpeechIntervals, processClipAudioChannels } from "./audio-pro";
+import type { TimeRange } from "./audio-analysis";
 import { encodePcm16Wav, pcm16WavByteLength } from "./audio-wav";
 import type { VideoProject } from "./editor-context";
 import { downloadExportBlob, exportFilename } from "./export-interchange";
-import { interchangeTracks as buildInterchangeTimeline } from "./interchange-timeline";
+import { interchangeTracks as buildInterchangeTimeline, type ClipAudioEffects, type InterchangeClip } from "./interchange-timeline";
 
 type AudioClip = {
   uri: string;
@@ -13,6 +15,15 @@ type AudioClip = {
   volume: number;
   reversed: boolean;
   embedded: boolean;
+  effects?: ClipAudioEffects;
+};
+
+type PlayableClip = {
+  clip: AudioClip;
+  buffer: AudioBuffer;
+  when: number;
+  sourceOffset: number;
+  duration: number;
 };
 
 const NO_AUDIO = "書き出せる音声がありません。ミュートや音量設定を確認してください。";
@@ -39,6 +50,64 @@ async function loadAudio(context: AudioContext, uri: string, embedded: boolean):
   }
 }
 
+function playableChannels({ buffer, sourceOffset, duration }: PlayableClip): Float32Array[] {
+  const start = Math.round(sourceOffset * buffer.sampleRate);
+  const end = start + Math.round(duration * buffer.sampleRate);
+  return Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+    buffer.getChannelData(channel).subarray(start, end));
+}
+
+function speechOnTimeline(playable: PlayableClip): TimeRange[] {
+  const channels = playableChannels(playable);
+  const frames = channels[0]?.length ?? 0;
+  if (!frames) return [];
+  const rate = playable.buffer.sampleRate;
+  const buckets = Math.ceil(frames / Math.max(1, Math.round(rate * 0.02)));
+  const peaks = Array<number>(buckets).fill(0);
+  for (const channel of channels) {
+    for (let index = 0; index < frames; index++) {
+      const sample = channel[index];
+      const bucket = Math.floor(index * buckets / frames);
+      if (Number.isFinite(sample)) {
+        peaks[bucket] = Math.min(1, Math.max(peaks[bucket], Math.abs(sample) * playable.clip.volume));
+      }
+    }
+  }
+  return detectSpeechIntervals({ duration: frames / rate, peaks })
+    .map(({ start, end }) => ({ start: start + playable.when, end: end + playable.when }));
+}
+
+function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speech: readonly TimeRange[] = []): boolean {
+  const { clip, when, duration } = playable;
+  let { buffer, sourceOffset } = playable;
+  const { audioEq, audioFadeIn = 0, audioFadeOut = 0, autoDuck, autoDuckAmount } = clip.effects ?? {};
+  const eq = clampAudioEq(audioEq);
+  if (eq.lowDb || eq.midDb || eq.highDb || audioFadeIn > 0 || audioFadeOut > 0 || autoDuck === true) {
+    const channels = processClipAudioChannels(playableChannels(playable), buffer.sampleRate, {
+      eq,
+      fadeInSec: audioFadeIn,
+      fadeOutSec: audioFadeOut,
+      ducking: autoDuck === true ? {
+        duckAmount: autoDuckAmount,
+        speechIntervals: speech.map(({ start, end }) => ({ start: start - when, end: end - when })),
+      } : undefined,
+    });
+    const frames = channels[0]?.length ?? 0;
+    if (!frames) return false;
+    buffer = render.createBuffer(channels.length, frames, buffer.sampleRate);
+    channels.forEach((samples, channel) => buffer.copyToChannel(samples, channel));
+    sourceOffset = 0;
+  }
+  const source = render.createBufferSource();
+  source.buffer = buffer;
+  const gain = render.createGain();
+  gain.gain.value = clip.volume;
+  source.connect(gain);
+  gain.connect(render.destination);
+  source.start(when, sourceOffset, duration);
+  return true;
+}
+
 export async function exportAudioOnly(
   project: VideoProject,
   options?: { sampleRate?: number },
@@ -46,7 +115,8 @@ export async function exportAudioOnly(
   const sampleRate = options?.sampleRate ?? 48000;
   pcm16WavByteLength(CHANNELS, 1, sampleRate);
   // The interchange timeline takes a timebase. Use samples rather than video frames for WAV.
-  const tracks = buildInterchangeTimeline(project, sampleRate);
+  const audioEffects = new WeakMap<InterchangeClip, ClipAudioEffects>();
+  const tracks = buildInterchangeTimeline(project, sampleRate, audioEffects);
   const primaryEnd = tracks.find((track) => track.type === "video")?.clips.at(-1);
   const limit = primaryEnd ? primaryEnd.offset + primaryEnd.length : Infinity;
   let frameCount = primaryEnd ? limit : 0;
@@ -69,6 +139,7 @@ export async function exportAudioOnly(
       volume: clip.volume,
       reversed: clip.reversed,
       embedded: track.type === "video",
+      effects: audioEffects.get(clip),
     }];
   }));
   if (clips.length === 0) throw new AudioServiceError("E_INVALID_INPUT", NO_AUDIO);
@@ -90,6 +161,8 @@ export async function exportAudioOnly(
   const standaloneUris = new Set(clips.filter((clip) => !clip.embedded).map((clip) => clip.uri));
   const decoded = new Map<string, AudioBuffer | null>();
   const reversed = new Map<string, AudioBuffer>();
+  const needsSpeech = clips.some(({ effects }) => effects?.autoDuck === true);
+  const playable: PlayableClip[] = [];
   let scheduled = false;
   try {
     for (const clip of clips) {
@@ -116,19 +189,18 @@ export async function exportAudioOnly(
         }
         buffer = reverseBuffer;
       }
-      const source = render.createBufferSource();
-      source.buffer = buffer;
-      const gain = render.createGain();
-      gain.gain.value = clip.volume;
-      source.connect(gain);
-      gain.connect(render.destination);
-      source.start(clip.offset + missingStart, sourceOffset, playableDuration);
-      scheduled = true;
+      const next = { clip, buffer, when: clip.offset + missingStart, sourceOffset, duration: playableDuration };
+      if (needsSpeech) playable.push(next);
+      else scheduled = scheduleClip(render, next) || scheduled;
     }
   } finally {
     await decoder.close().catch(() => {});
   }
 
+  if (needsSpeech) {
+    const speech = playable.filter(({ clip }) => clip.effects?.autoDuck !== true).flatMap(speechOnTimeline);
+    for (const clip of playable) scheduled = scheduleClip(render, clip, speech) || scheduled;
+  }
   if (!scheduled) throw new AudioServiceError("E_INVALID_INPUT", NO_AUDIO);
   const mix = await render.startRendering();
   const bytes = encodePcm16Wav([mix.getChannelData(0), mix.getChannelData(1)], mix.sampleRate);

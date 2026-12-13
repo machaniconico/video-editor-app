@@ -53,7 +53,7 @@ type EditorToolPanelProps = {
   color: PanelOptions<typeof ColorPanel>;
   adjustment: PanelOptions<typeof AdjustmentLayersPanel>;
   sticker: PanelOptions<typeof StickerPanel>;
-  audio: PanelOptions<typeof AudioToolsPanel> & { revision: string };
+  audio: Omit<PanelOptions<typeof AudioToolsPanel>, "selectedClip" | "updateSelectedClip"> & { revision: string };
   markers: PanelOptions<typeof MarkersPanel>;
   loudness: PanelOptions<typeof LoudnessPanel>;
 };
@@ -100,6 +100,21 @@ export function renderEditorToolPanel({
       return <FramePanel {...apply} {...frame} formatTime={formatTime} />;
     case "markers":
       return <MarkersPanel {...apply} {...markers} currentPlaybackTime={currentPlaybackTime} />;
+    case "audio-tools": {
+      const { revision, ...audioProps } = audio;
+      return (
+        <AudioToolsPanel
+          key={revision}
+          {...apply}
+          {...audioProps}
+          selectedClip={compound ? undefined : clip}
+          updateSelectedClip={updateSelectedClip}
+          currentPlaybackTime={currentPlaybackTime}
+          tracks={tracks}
+          setTracks={setTracks}
+        />
+      );
+    }
   }
 
   if (compound && (activePanel === "clip-tools" || activePanel === "keyframe" || activePanel === "mask")) {
@@ -134,19 +149,6 @@ export function renderEditorToolPanel({
       );
     case "sticker":
       return <StickerPanel {...apply} {...sticker} />;
-    case "audio-tools": {
-      const { revision, ...audioProps } = audio;
-      return (
-        <AudioToolsPanel
-          key={revision}
-          {...apply}
-          {...audioProps}
-          currentPlaybackTime={currentPlaybackTime}
-          tracks={tracks}
-          setTracks={setTracks}
-        />
-      );
-    }
     case "mixer":
       return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
     case "mask":
