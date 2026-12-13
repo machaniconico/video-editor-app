@@ -9,7 +9,7 @@ import type { ExportSettings } from "@/lib/export-service";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { buildRenderPlan, PlanError, type ReverseRequest } from "@/lib/render-plan";
 import { reverseRequestKey } from "@/lib/render-plan/reverse";
-import type { AudioSegment, RenderPlan, TextLayer, VideoSegment } from "@/lib/render-plan/types";
+import type { AudioSegment, RenderPlan, StickerLayer, TextLayer, VideoSegment } from "@/lib/render-plan/types";
 import NativeExport from "@/modules/native-export";
 import geomVectors from "@/modules/native-export/test-vectors/geom-v2-dv.json";
 import lookVectors from "@/modules/native-export/test-vectors/look-v2-dv.json";
@@ -23,7 +23,71 @@ const transformVectors: Pick<TransformVectors, "cases" | "frameCases"> =
 type TransitionVectors = typeof import("@/modules/native-export/test-vectors/transition-v2-dv.json");
 const transitionVectors: Pick<TransitionVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/transition-v2-dv.json") : { cases: [], frameCases: [] };
-const planVectors = { transform: transformVectors, transition: transitionVectors };
+
+function stickerCases() {
+  const duration = 3;
+  const block = (id: string, overrides: Partial<StickerLayer> = {}): StickerLayer => ({
+    id, emoji: "█", start: 0, end: duration, x: 112, y: 84, sizePx: 64, scale: 1, rotationDeg: 0,
+    ...overrides,
+  });
+  const text = (layer: StickerLayer, overrides: Partial<TextLayer> = {}): TextLayer => ({
+    id: layer.id, text: layer.emoji, start: layer.start, end: layer.end, x: layer.x, y: layer.y,
+    fontSizePx: layer.sizePx, rotationDeg: 0, fontFamily: null, bold: false, italic: false,
+    align: "left", letterSpacingPx: 0, lineHeight: 1, color: [0, 0, 0, 1],
+    ...overrides,
+  });
+  const fixture = (id: string, suffix: string, stickers: StickerLayer[], texts: TextLayer[] = []) => {
+    const plan: RenderPlan = {
+      version: 2, requires: ["overlay.sticker"],
+      output: {
+        width: 1280, height: 720, fps: 30, videoCodec: "h264", videoBitrate: 8_000_000,
+        audioBitrate: 128_000, audioSampleRate: 48000, audioChannels: 2,
+        durationSec: duration, background: [0, 0, 0, 1],
+      },
+      videoLayers: [{
+        id: "video",
+        segments: [{
+          clipId: "white", uri: "file://{DIR}/white.mp4", start: 0, end: duration,
+          sourceIn: 0, sourceOut: duration, speed: 1, fit: "contain",
+        }],
+      }],
+      audioLayers: [], texts, stickers,
+    };
+    return { id, name: `sticker_${suffix}`, plan };
+  };
+  const flame = block("flame", { emoji: "🔥", end: 1 });
+  return [
+    fixture("ST-DV-01", "pos", [block("position")]),
+    fixture("ST-DV-02", "scale_rot", [
+      block("base", { end: 1 }),
+      block("double", { start: 1, scale: 2 }),
+      block("tall", { emoji: "█\n█", y: 300, end: 2 }),
+      block("turned", { emoji: "█\n█", y: 300, start: 2, rotationDeg: 90 }),
+    ]),
+    fixture("ST-DV-03", "window", [block("timed", { start: 1, end: 2 })]),
+    fixture("ST-DV-04", "order", [
+      // The first second supplies unobscured reference pixels for all three overlaps.
+      block("above-text", { start: 1 }),
+      block("pair-flame", { emoji: "🔥", x: 308, y: 104 }),
+      block("pair-block", { x: 300, y: 96, sizePx: 80, start: 1 }),
+      ...[80, 152, 224].map((x, i) => block(`filler-${i}`, { x, y: 320, sizePx: 48 })),
+      // Android chunks the combined text/sticker list. With one text, these are overlays 8 and 9.
+      block("boundary-block", { x: 480, y: 96, sizePx: 80 }),
+      block("boundary-flame", { emoji: "🔥", x: 488, y: 104, start: 1 }),
+      block("filler-last", { x: 296, y: 320, sizePx: 48 }),
+    ], [text(block("white-text"), {
+      x: 100, y: 72, color: [1, 1, 1, 1],
+      background: { color: [0.4, 0.4, 0.4, 1], padH: 12, padV: 12, radiusPx: 0 },
+    })]),
+    fixture("ST-DV-05", "emoji", [flame], [text(flame, { id: "flame-text", start: 1, end: duration })]),
+  ];
+}
+
+const planVectors = {
+  transform: transformVectors,
+  transition: transitionVectors,
+  sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
+};
 type ReverseDirectCase = {
   id: string;
   name: string;
@@ -937,7 +1001,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
   const [status, setStatus] = useState(planSet
     ? planSet === "reverse"
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
-      : `Documents/dv-${planSet} に quad.mp4 を配置してください。`
+      : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -999,6 +1063,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     key: "透明度キーフレーム検証",
     transform: "変形キーフレーム検証",
     transition: "フェード切替検証",
+    sticker: "ステッカー書き出し検証",
     reverse: "逆再生書き出し検証",
   }[planSet ?? "key"];
   const buttons = planSet === "reverse"
@@ -1047,7 +1112,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
-  if (set === "transform" || set === "transition" || set === "reverse") return <KeyVerifyScreen key={set} planSet={set} />;
+  if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
 
