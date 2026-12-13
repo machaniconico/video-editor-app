@@ -137,6 +137,8 @@ struct RenderPlan {
   // Decoded colour tables by id. Exactly the ones the video segments name.
   var luts: [String: Data] = [:]
   var stickers: [StickerLayer] = []
+  // Video layers 1... above `video` (layer 0), bottom first. Empty for a single-layer plan (layer.multi).
+  var overlays: [[Segment]] = []
 }
 
 enum PlanParser {
@@ -144,8 +146,8 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33",
-    "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
+    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+    "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
@@ -183,12 +185,25 @@ enum PlanParser {
       durationSec: duration, background: color(out["background"])
     )
     let layers = try objects(root["videoLayers"])
-    guard layers.count == 1 else { throw invalid }
-    let video = try segments(layers[0], audio: false, v2: v2, bytes: bytes,
-                             members: v2 ? videoSegmentMembers(bytes) : [])
+    // v1 carries exactly one layer; v2 one to four (layer.multi).
+    guard v2 ? (1...LayerMath.maxLayers).contains(layers.count) : layers.count == 1 else { throw invalid }
+    let members = v2 ? videoSegmentMembers(bytes) : []
+    // Each layer is ordered on its own, from 0.
+    let parsedLayers = try layers.enumerated().map { index, layer in
+      try segments(layer, audio: false, v2: v2, bytes: bytes,
+                   members: members.indices.contains(index) ? members[index] : [])
+    }
+    let video = parsedLayers[0]
+    let overlays = Array(parsedLayers.dropFirst())
     guard video.contains(where: {
       TimeMap.microseconds(min($0.end, duration)) > TimeMap.microseconds($0.start)
     }) else { throw invalid }
+    // Layers above the first need a segment, and only layer 0 may carry `transitionIn` (key presence counts).
+    for layer in layers.dropFirst() {
+      guard let entries = layer["segments"] as? [JSONObject], !entries.isEmpty,
+            !entries.contains(where: { $0.keys.contains("transitionIn") }) else { throw invalid }
+    }
+    let allVideo = parsedLayers.flatMap { $0 }
     let hasStickers = v2 && root.keys.contains("stickers")
     // Audio is parsed before the `requires` check so that its effects count as used features.
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
@@ -196,26 +211,28 @@ enum PlanParser {
     var used = Set<String>()
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
-    if video.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
-    for geom in video.compactMap(\.geom) {
+    if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
+    for geom in allVideo.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
       if geom.flipH || geom.flipV { used.insert("geom.flip") }
     }
-    if video.contains(where: { $0.opacity != nil }) { used.insert("key.opacity") }
-    if video.contains(where: { $0.transform != nil }) { used.insert("key.transform") }
-    if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
+    if allVideo.contains(where: { $0.opacity != nil }) { used.insert("key.opacity") }
+    if allVideo.contains(where: { $0.transform != nil }) { used.insert("key.transform") }
+    if layers.count >= 2 { used.insert(LayerMath.feature) }
+    if allVideo.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
     if hasStickers { used.insert("overlay.sticker") }
-    if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
-    if video.contains(where: { $0.transitionIn?.type == "fade" }) { used.insert("trans.fade") }
-    if video.contains(where: { $0.transitionIn.map { TransitionMotionMath.isMotion($0.type) } ?? false }) {
+    if allVideo.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
+    if allVideo.contains(where: { $0.transitionIn?.type == "fade" }) { used.insert("trans.fade") }
+    if allVideo.contains(where: { $0.transitionIn.map { TransitionMotionMath.isMotion($0.type) } ?? false }) {
       used.insert("trans.motion")
     }
     guard Set(requires) == used else { throw invalid }
     let texts = try objects(root["texts"]).map(text)
     let stickers = hasStickers ? try stickerLayers(stickerBytes, original: bytes) : []
     // v1 ignores `luts`. Decoding is the costliest check, so it comes after all the others.
-    let luts = v2 ? try lookTables(bytes, root, video: video) : [:]
-    return RenderPlan(output: output, video: video, audio: audio, texts: texts, luts: luts, stickers: stickers)
+    let luts = v2 ? try lookTables(bytes, root, video: allVideo) : [:]
+    return RenderPlan(output: output, video: video, audio: audio, texts: texts, luts: luts, stickers: stickers,
+                      overlays: overlays)
   }
 
   private typealias JSONObject = [String: Any]
@@ -802,16 +819,19 @@ enum PlanParser {
     return (opacity.isEmpty ? nil : opacity, transform.isEmpty ? nil : transform)
   }
 
-  // The effective (last) member values of each video segment. `videoLayers` and `segments` are not
-  // LUT keys, so the first occurrence of each is followed, which is the one Foundation read. That
-  // keeps these ranges in step with the parsed segments.
-  private static func videoSegmentMembers(_ bytes: [UInt8]) -> [[String: Range<Int>]] {
+  // The effective (last) member values of each video segment, per layer. `videoLayers` and `segments`
+  // are not LUT keys, so the first occurrence of each is followed, which is the one Foundation read.
+  // That keeps these ranges in step with the parsed segments of every layer.
+  private static func videoSegmentMembers(_ bytes: [UInt8]) -> [[[String: Range<Int>]]] {
     guard let rootStart = bytes.firstIndex(of: 123), // {
           let layers = memberValues(bytes, from: rootStart, keepFirst: true)["videoLayers"],
-          let layer = objectStarts(bytes, from: layers.lowerBound).first,
-          let segments = memberValues(bytes, from: layer, keepFirst: true)["segments"]
+          bytes[layers.lowerBound] == 91 // [
     else { return [] }
-    return objectStarts(bytes, from: segments.lowerBound).map { memberValues(bytes, from: $0) }
+    return objectStarts(bytes, from: layers.lowerBound).map { layer in
+      guard let segments = memberValues(bytes, from: layer, keepFirst: true)["segments"],
+            bytes[segments.lowerBound] == 91 else { return [] }
+      return objectStarts(bytes, from: segments.lowerBound).map { memberValues(bytes, from: $0) }
+    }
   }
 
   private static func parseFreeze(_ bytes: [UInt8], _ value: Range<Int>) throws -> Double {

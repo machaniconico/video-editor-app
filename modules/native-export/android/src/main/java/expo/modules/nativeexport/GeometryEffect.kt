@@ -1,6 +1,7 @@
 package expo.modules.nativeexport
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES20
 import androidx.media3.common.VideoFrameProcessingException
@@ -11,6 +12,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+
+/** What GeometryEffect writes outside the fitted picture and under its translucent pixels (layer.multi SPEC 7.3). */
+internal sealed class LayerBackdrop {
+  /** Layer 0: the plan background. The shaders are the BASE ones. */
+  object Color : LayerBackdrop()
+
+  /** An export layer above layer 0: straight alpha for the compositor, transparent outside the picture. */
+  object Transparent : LayerBackdrop()
+
+  /** A renderFrame layer above layer 0: composited over the output-sized [bitmap] of the layers below. */
+  class Picture(val bitmap: Bitmap) : LayerBackdrop()
+}
 
 /**
  * RenderPlan v2 crop, flip and contain in one pass. Output is always exactly outWidth x outHeight,
@@ -26,10 +39,12 @@ internal class GeometryEffect(
   private val transform: ((Long) -> TransformState)? = null,
   // The input is a premultiplied chroma-keyed picture: composite it over the background with its alpha.
   private val keyed: Boolean = false,
+  // Layer 0 keeps Color. Stays before `opacity` so the trailing-lambda call sites are unchanged.
+  private val backdrop: LayerBackdrop = LayerBackdrop.Color,
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed)
+    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop)
 
   companion object {
     // The SDR background is written as is, with no transfer function conversion. The encoder drops
@@ -51,9 +66,12 @@ private class GeometryShaderProgram(
   private val background: FloatArray,
   private val transform: ((Long) -> TransformState)?,
   private val opacity: (Long) -> Float,
-  private val keyed: Boolean
+  private val keyed: Boolean,
+  private val backdrop: LayerBackdrop
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val program: GlProgram = createProgram()
+  // The backdrop picture of a Picture pass, uploaded once on the GL thread. 0 when there is none.
+  private val backdropTexId: Int = createBackdropTexture()
   private var inputWidth = -1
   private var inputHeight = -1
   private var crop = FloatArray(4)
@@ -89,7 +107,11 @@ private class GeometryShaderProgram(
       program.setFloatsUniform(
         "uFlip", floatArrayOf(if (geom?.flipH == true) 1f else 0f, if (geom?.flipV == true) 1f else 0f)
       )
-      program.setFloatsUniform("uBackground", background)
+      when (backdrop) {
+        LayerBackdrop.Color -> program.setFloatsUniform("uBackground", background)
+        LayerBackdrop.Transparent -> Unit
+        is LayerBackdrop.Picture -> program.setSamplerTexIdUniform("uBackdrop", backdropTexId, 1)
+      }
       program.setFloatUniform("uOpacity", opacity(presentationTimeUs))
       transform?.invoke(presentationTimeUs)?.let { state ->
         val (cosine, sine) = TransformMath.unitRotation(state.rotation)
@@ -124,12 +146,34 @@ private class GeometryShaderProgram(
     } catch (error: GlUtil.GlException) {
       if (failure == null) failure = VideoFrameProcessingException(error) else failure.addSuppressed(error)
     }
+    if (backdropTexId != 0) {
+      try {
+        GlUtil.deleteTexture(backdropTexId)
+      } catch (error: GlUtil.GlException) {
+        if (failure == null) failure = VideoFrameProcessingException(error) else failure.addSuppressed(error)
+      }
+    }
     failure?.let { throw it }
+  }
+
+  private fun createBackdropTexture(): Int {
+    val picture = (backdrop as? LayerBackdrop.Picture)?.bitmap ?: return 0
+    return try {
+      check(picture.width == outWidth && picture.height == outHeight && !picture.isRecycled)
+      GlUtil.createTexture(picture)
+    } catch (failure: Exception) {
+      deleteQuietly(program, failure)
+      throw if (failure is VideoFrameProcessingException) failure else VideoFrameProcessingException(failure)
+    }
   }
 
   private fun createProgram(): GlProgram {
     val created = try {
-      GlProgram(VERTEX_SHADER, if (keyed) KEYED_FRAGMENT_SHADER else FRAGMENT_SHADER)
+      GlProgram(VERTEX_SHADER, when (backdrop) {
+        LayerBackdrop.Color -> if (keyed) KEYED_FRAGMENT_SHADER else FRAGMENT_SHADER
+        LayerBackdrop.Transparent -> TRANSPARENT_FRAGMENT_SHADER
+        is LayerBackdrop.Picture -> PICTURE_FRAGMENT_SHADER
+      })
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
     }
@@ -212,5 +256,43 @@ void main() {
       "gl_FragColor = uOpacity == 1.0 ? picture : mix(uBackground, picture, uOpacity);",
       "gl_FragColor = vec4(picture.rgb * uOpacity + uBackground.rgb * (1.0 - picture.a * uOpacity), 1.0);"
     ).also { check(it != FRAGMENT_SHADER) }
+
+    private const val FINAL_OUTPUT = "gl_FragColor = uOpacity == 1.0 ? picture : mix(uBackground, picture, uOpacity);"
+    private const val BACKGROUND_OUTPUT = "gl_FragColor = uBackground;"
+
+    private fun String.replacing(old: String, new: String): String =
+      replace(old, new).also { check(it != this) }
+
+    // FRAGMENT_SHADER for an export layer above layer 0. The input is premultiplied (or opaque); the output is the straight
+    // form LayerMath.straight that the Media3 compositor blends with SRC_ALPHA / ONE_MINUS_SRC_ALPHA. Transparent outside.
+    val TRANSPARENT_FRAGMENT_SHADER = FRAGMENT_SHADER
+      .replacing("uniform vec4 uBackground;\n", "")
+      .replacing(BACKGROUND_OUTPUT, "gl_FragColor = vec4(0.0);")
+      .replacing(
+        FINAL_OUTPUT,
+        "gl_FragColor = picture.a > 0.0 ? vec4(picture.rgb / picture.a, picture.a * uOpacity) : vec4(0.0);"
+      )
+      .also { check("uBackground" !in it) }
+
+    // FRAGMENT_SHADER for a renderFrame layer above layer 0: the premultiplied (or opaque) picture over the backdrop texel
+    // of the same output pixel. The backdrop is an uploaded bitmap, so its row 0 (the top) is texture t = 0.
+    val PICTURE_FRAGMENT_SHADER = FRAGMENT_SHADER
+      .replacing(
+        "uniform vec4 uBackground;\n",
+        "uniform sampler2D uBackdrop;\n"
+      )
+      .replacing(
+        "void main() {\n",
+        "vec4 backdropTexel() {\n" +
+          "  return texture2D(uBackdrop, vec2(gl_FragCoord.x / uOutputSize.x, 1.0 - gl_FragCoord.y / uOutputSize.y));\n" +
+          "}\n" +
+          "void main() {\n"
+      )
+      .replacing(BACKGROUND_OUTPUT, "gl_FragColor = backdropTexel();")
+      .replacing(
+        FINAL_OUTPUT,
+        "gl_FragColor = vec4(picture.rgb * uOpacity + backdropTexel().rgb * (1.0 - picture.a * uOpacity), 1.0);"
+      )
+      .also { check("uBackground" !in it) }
   }
 }

@@ -23,6 +23,11 @@ struct MediaComposition: @unchecked Sendable {
       let input = try await probe(item.uri, cache: &tracks)
       guard input.video != nil else { throw missingInput(item.uri) }
     }
+    // Video layers 1... (layer.multi) are read the same way. Empty for a single-layer plan.
+    for item in plan.overlays.joined() {
+      let input = try await probe(item.uri, cache: &tracks)
+      guard input.video != nil else { throw missingInput(item.uri) }
+    }
     let audioLayers = (scratch == nil ? [] : plan.audio).map { $0.compactMap { TimeMap.clip($0, to: plan.output.durationSec) } }
     for item in audioLayers.joined() {
       let input = try await probe(item.uri, cache: &tracks)
@@ -68,84 +73,90 @@ struct MediaComposition: @unchecked Sendable {
                       requiresFrame: requiresFrame)
     }
 
-    var cursor = CMTime.zero
-    var instructions: [PlanInstruction] = []
     var lastFrameRanges: [String: CMTimeRange] = [:]
-    let segments = plan.video.compactMap { segment -> Segment? in
-      guard var clipped = TimeMap.clip(segment, to: output.durationSec) else { return nil }
-      clipped.opacity = segment.opacity
-      return clipped
-    }
-    for (index, item) in segments.enumerated() {
-      try Task.checkCancellation()
-      guard let input = tracks[item.uri], let source = input.video else { throw missingInput(item.uri) }
-      // A frozen segment plays up to the freeze point, if that is after its start, then holds one frame.
-      let freeze = FreezeMath.timing(item, output.durationSec)
-      var playing: Segment? = item
-      var holdStartUs: Int64 = 0
-      if let freeze, let at = item.freezeAt {
-        playing = TimeMap.clip(item, to: max(at, item.start))
-        holdStartUs = freeze.holdStartUs
-        // A part with less than 1 µs of source has nothing to play, so the hold covers it.
-        if let part = playing,
-           TimeMap.microseconds(part.sourceOut) <= TimeMap.microseconds(part.sourceIn) {
-          playing = nil
-          holdStartUs = TimeMap.microseconds(item.start)
-        }
+    // One video layer on its own composition track: contiguous instructions from 0 to the duration,
+    // with `source == nil` over its gaps. Transitions are added afterwards, for layer 0 only.
+    func layerInstructions(_ items: [Segment], into videoTrack: AVMutableCompositionTrack) async throws -> [PlanInstruction] {
+      var cursor = CMTime.zero
+      var instructions: [PlanInstruction] = []
+      let segments = items.compactMap { segment -> Segment? in
+        guard var clipped = TimeMap.clip(segment, to: output.durationSec) else { return nil }
+        clipped.opacity = segment.opacity
+        return clipped
       }
-
-      if let part = playing, let inserted = try await insert(part, from: source, into: videoTrack) {
-        let played = outputRange(inserted)
-        if played.start > cursor { instructions.append(instruction(cursor, played.start, nil)) }
-        let transform = try await orientation(of: source, uri: part.uri)
-        instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform),
-                                        segment: part))
-        cursor = played.end
-
-        let nextStart = index + 1 < segments.count ? segments[index + 1].start : nil
-        if let hold = TimeMap.eofHoldRange(part, inserted: inserted, nextStart: nextStart,
-                                           duration: output.durationSec) {
-          let end = CMTime(value: hold.upperBound, timescale: 1_000_000)
-          do {
-            let frame = try await lastFrameRange(of: source, uri: part.uri, cache: &lastFrameRanges)
-            try Task.checkCancellation()
-            try videoTrack.insertTimeRange(frame, of: source, at: cursor)
-            videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: frame.duration), toDuration: end - cursor)
-          } catch let error as CancellationError {
-            throw error
-          } catch {
-            throw missingInput(part.uri)
+      for (index, item) in segments.enumerated() {
+        try Task.checkCancellation()
+        guard let input = tracks[item.uri], let source = input.video else { throw missingInput(item.uri) }
+        // A frozen segment plays up to the freeze point, if that is after its start, then holds one frame.
+        let freeze = FreezeMath.timing(item, output.durationSec)
+        var playing: Segment? = item
+        var holdStartUs: Int64 = 0
+        if let freeze, let at = item.freezeAt {
+          playing = TimeMap.clip(item, to: max(at, item.start))
+          holdStartUs = freeze.holdStartUs
+          // A part with less than 1 µs of source has nothing to play, so the hold covers it.
+          if let part = playing,
+             TimeMap.microseconds(part.sourceOut) <= TimeMap.microseconds(part.sourceIn) {
+            playing = nil
+            holdStartUs = TimeMap.microseconds(item.start)
           }
-          // The hold reuses the segment's orientation, geometry and look.
-          instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform), segment: part))
+        }
+
+        if let part = playing, let inserted = try await insert(part, from: source, into: videoTrack) {
+          let played = outputRange(inserted)
+          if played.start > cursor { instructions.append(instruction(cursor, played.start, nil)) }
+          let transform = try await orientation(of: source, uri: part.uri)
+          instructions.append(instruction(played.start, played.end, .track(videoTrack.trackID, transform),
+                                          segment: part))
+          cursor = played.end
+
+          let nextStart = index + 1 < segments.count ? segments[index + 1].start : nil
+          if let hold = TimeMap.eofHoldRange(part, inserted: inserted, nextStart: nextStart,
+                                             duration: output.durationSec) {
+            let end = CMTime(value: hold.upperBound, timescale: 1_000_000)
+            do {
+              let frame = try await lastFrameRange(of: source, uri: part.uri, cache: &lastFrameRanges)
+              try Task.checkCancellation()
+              try videoTrack.insertTimeRange(frame, of: source, at: cursor)
+              videoTrack.scaleTimeRange(CMTimeRange(start: cursor, duration: frame.duration), toDuration: end - cursor)
+            } catch let error as CancellationError {
+              throw error
+            } catch {
+              throw missingInput(part.uri)
+            }
+            // The hold reuses the segment's orientation, geometry and look.
+            instructions.append(instruction(cursor, end, .track(videoTrack.trackID, transform), segment: part))
+            cursor = end
+          }
+        }
+
+        // Without a held frame (the source had not started at that instant) the hold stays background.
+        if let freeze, let frame = try await heldRange(of: source, uri: item.uri, at: freeze.sourceUs) {
+          let start = max(cursor, CMTime(value: holdStartUs, timescale: 1_000_000))
+          let end = CMTime(value: freeze.holdEndUs, timescale: 1_000_000)
+          guard end > start else { continue }
+          if start > cursor { instructions.append(instruction(cursor, start, nil)) }
+          let transform = try await orientation(of: source, uri: item.uri)
+          try Task.checkCancellation()
+          do {
+            // The same track stretch as the EOF hold, so no still image or temporary file is involved.
+            try videoTrack.insertTimeRange(frame, of: source, at: start)
+            videoTrack.scaleTimeRange(CMTimeRange(start: start, duration: frame.duration), toDuration: end - start)
+          } catch {
+            throw missingInput(item.uri)
+          }
+          instructions.append(instruction(start, end, .track(videoTrack.trackID, transform), segment: item,
+                                          requiresFrame: true))
           cursor = end
         }
       }
-
-      // Without a held frame (the source had not started at that instant) the hold stays background.
-      if let freeze, let frame = try await heldRange(of: source, uri: item.uri, at: freeze.sourceUs) {
-        let start = max(cursor, CMTime(value: holdStartUs, timescale: 1_000_000))
-        let end = CMTime(value: freeze.holdEndUs, timescale: 1_000_000)
-        guard end > start else { continue }
-        if start > cursor { instructions.append(instruction(cursor, start, nil)) }
-        let transform = try await orientation(of: source, uri: item.uri)
-        try Task.checkCancellation()
-        do {
-          // The same track stretch as the EOF hold, so no still image or temporary file is involved.
-          try videoTrack.insertTimeRange(frame, of: source, at: start)
-          videoTrack.scaleTimeRange(CMTimeRange(start: start, duration: frame.duration), toDuration: end - start)
-        } catch {
-          throw missingInput(item.uri)
-        }
-        instructions.append(instruction(start, end, .track(videoTrack.trackID, transform), segment: item,
-                                        requiresFrame: true))
-        cursor = end
+      if cursor < duration {
+        videoTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: duration))
+        instructions.append(instruction(cursor, duration, nil))
       }
+      return instructions
     }
-    if cursor < duration {
-      videoTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: duration))
-      instructions.append(instruction(cursor, duration, nil))
-    }
+    var instructions = try await layerInstructions(plan.video, into: videoTrack)
     if plan.video.contains(where: { $0.transitionIn != nil }) {
       var priorTrack: AVMutableCompositionTrack?
       var fades: [(range: CMTimeRange, fade: PlanInstruction.Fade)] = []
@@ -177,6 +188,16 @@ struct MediaComposition: @unchecked Sendable {
                                                  held: held, type: transition.type)))
       }
       instructions = split(instructions, across: fades)
+    }
+    // Layers 1... each get their own composition track, after layer 0 and its held track (SPEC 7.2).
+    if !plan.overlays.isEmpty {
+      var overlayLayers: [[PlanInstruction]] = []
+      for items in plan.overlays {
+        try Task.checkCancellation()
+        let target = try track(in: asset, type: .video)
+        overlayLayers.append(try await layerInstructions(items, into: target))
+      }
+      instructions = stack(instructions, overlays: overlayLayers)
     }
     video.instructions = instructions
 
@@ -239,6 +260,26 @@ struct MediaComposition: @unchecked Sendable {
       if cursor < end { result.append(instruction.slice(from: cursor, to: end)) }
     }
     return result
+  }
+
+  // Cuts layer 0's instructions at every boundary of every layer. Each piece keeps its fade and carries
+  // the overlay pictures (gaps left out) that cover the same span, bottom first.
+  private static func stack(_ base: [PlanInstruction], overlays: [[PlanInstruction]]) -> [PlanInstruction] {
+    func microseconds(_ time: CMTime) -> Int64 {
+      CMTimeConvertScale(time, timescale: 1_000_000, method: .roundHalfAwayFromZero).value
+    }
+    let layers = ([base] + overlays).map { layer in
+      layer.map { microseconds($0.timeRange.start)..<microseconds($0.timeRange.end) }
+    }
+    return LayerMath.merge(layers).map { slice in
+      let bottom = base[slice.indices[0]]
+      let above = zip(overlays, slice.indices.dropFirst()).compactMap { layer, index -> PlanInstruction? in
+        layer[index].source == nil ? nil : layer[index]
+      }
+      return bottom.slice(from: CMTime(value: slice.range.lowerBound, timescale: 1_000_000),
+                          to: CMTime(value: slice.range.upperBound, timescale: 1_000_000),
+                          fade: bottom.fade, overlays: above)
+    }
   }
 
   private static func probe(_ uri: String, cache: inout [String: Tracks]) async throws -> Tracks {

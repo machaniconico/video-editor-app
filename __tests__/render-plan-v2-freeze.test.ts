@@ -297,8 +297,9 @@ describe("RenderPlan v2 time.freeze (CF)", () => {
     ];
     for (const [label, make] of cases) {
       it(`CF-07 ${label}: bytes equal the project without it`, () => {
-        const plan = build(make({ freezeFrameAt: 1 }), S);
-        expect(JSON.stringify(plan)).toBe(JSON.stringify(build(make({}), S)));
+        const single = label === "a clip on an unselected second video track" ? { omit: ["layer.multi"] } : undefined;
+        const plan = build(make({ freezeFrameAt: 1 }), S, single);
+        expect(JSON.stringify(plan)).toBe(JSON.stringify(build(make({}), S, single)));
         expect(plan.version).toBe(1);
         expectNoFreeze(plan, label);
       });

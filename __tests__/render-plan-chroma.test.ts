@@ -208,8 +208,8 @@ const decodeInput = (value: unknown): unknown => {
 describe("共有ベクタ: capabilities・画素・バイト (CK-01 / CK-09 / CK-10)", () => {
   it("CK-01 capabilities: 12 名・昇順・fx.chroma は index 2・ベクタと一致", () => {
     const vectors = loadVectors();
-    expect(vectors.capabilities).toStrictEqual(TWELVE);
-    expect(vectors.capabilities).toHaveLength(12);
+    expect(vectors.capabilities).toStrictEqual([...TWELVE, "layer.multi"].sort());
+    expect(vectors.capabilities).toHaveLength(13);
     expect([...vectors.capabilities].sort()).toStrictEqual(vectors.capabilities);
     expect(vectors.capabilities[2]).toBe("fx.chroma");
   });
@@ -608,11 +608,12 @@ describe("builder: chroma の出力 (CK-J-01〜14)", () => {
       tracks: [track("video", "h1", [clip("c2", { sourceUri: "file:///b.mp4", chromaKey: CHROMA_ON })], { isHidden: true }), vtrack([clip("c1")])],
     });
     for (const [label, project] of [["2 本目", second], ["hidden", hiddenFirst]] as const) {
-      const plan = build(project);
+      const single = label === "2 本目" ? { omit: ["layer.multi"] } : undefined;
+      const plan = build(project, single);
       expect(plan.videoLayers, label).toHaveLength(1);
       expect(segsOf(plan).map((s) => s.clipId), label).toStrictEqual(["c1"]);
       expect(JSON.stringify(plan), label).not.toContain("chroma");
-      expect(JSON.stringify(plan), `${label}: chromaKey を消した対照と一致`).toBe(json(withoutChroma(project)));
+      expect(JSON.stringify(plan), `${label}: chromaKey を消した対照と一致`).toBe(json(withoutChroma(project), single));
       expect(plan.version, label).toBe(1);
     }
     // 最初の video トラックの chromaKey は出て、上位トラックのそれは出ない
@@ -622,7 +623,7 @@ describe("builder: chroma の出力 (CK-J-01〜14)", () => {
         track("video", "v2", [clip("c2", { sourceUri: "file:///b.mp4", chromaKey: { enabled: true, keyColor: "#0047FF" } })]),
       ],
     });
-    const plan = build(both);
+    const plan = build(both, { omit: ["layer.multi"] });
     expect(plan.videoLayers).toHaveLength(1);
     expect(segsOf(plan).map((s) => s.chroma)).toStrictEqual([CHROMA_WIRE]);
     expect(JSON.stringify(plan)).not.toContain("0,71,255");

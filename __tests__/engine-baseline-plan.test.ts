@@ -191,7 +191,7 @@ const DECORATION = {
 const mig = (raw: unknown): ProjectDocV2 => migrateProject(raw).project;
 
 /** §3 の O。付録 A4 により定数で固定する */
-const omitFor = (geometry: Geometry): "v2" | string[] => (geometry === "omit" ? "v2" : ["look.lut33"]);
+const omitFor = (geometry: Geometry): "v2" | string[] => (geometry === "omit" ? "v2" : ["layer.multi", "look.lut33"]);
 
 /** 現行 builder を生の値に適用する(前提の確認用) */
 const B = (raw: unknown, omit: "v2" | string[] = "v2", settings: ExportSettings = S): RenderPlan =>

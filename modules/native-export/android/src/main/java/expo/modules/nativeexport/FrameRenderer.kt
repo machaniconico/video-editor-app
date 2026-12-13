@@ -89,14 +89,7 @@ internal class FrameRenderer(private val lock: Any) {
         val output = destination(uri)
         val media = MediaComposition(context, plan, request::checkCancelled)
         val source = media.frameAt(time)
-        when (source) {
-          is MediaComposition.FrameSource.Blend -> {
-            request.bitmaps.add(source.prior.bitmap)
-            (source.current as? MediaComposition.FrameSource.Image)?.let { request.bitmaps.add(it.bitmap) }
-          }
-          is MediaComposition.FrameSource.Image -> request.bitmaps.add(source.bitmap)
-          is MediaComposition.FrameSource.Video -> Unit
-        }
+        track(request, source)
         request.checkCancelled()
         val receive: (Result<Bitmap>) -> Unit = { result ->
           try {
@@ -120,12 +113,27 @@ internal class FrameRenderer(private val lock: Any) {
             fail(request, error)
           }
         }
-        if (source is MediaComposition.FrameSource.Blend) {
-          renderBlend(context, request, source, receive)
-        } else render(context, request, source, receive)
+        when (source) {
+          is MediaComposition.FrameSource.Blend -> renderBlend(context, request, source, receive)
+          is MediaComposition.FrameSource.Stack -> renderStack(context, request, source, receive)
+          else -> render(context, request, source, receive)
+        }
       } catch (error: Exception) {
         fail(request, error)
       }
+    }
+  }
+
+  // The request owns every bitmap a source carries, so a failed or cancelled render still recycles them.
+  private fun track(request: Request, source: MediaComposition.FrameSource) {
+    when (source) {
+      is MediaComposition.FrameSource.Blend -> {
+        request.bitmaps.add(source.prior.bitmap)
+        (source.current as? MediaComposition.FrameSource.Image)?.let { request.bitmaps.add(it.bitmap) }
+      }
+      is MediaComposition.FrameSource.Image -> request.bitmaps.add(source.bitmap)
+      is MediaComposition.FrameSource.Video -> Unit
+      is MediaComposition.FrameSource.Stack -> track(request, source.base)
     }
   }
 
@@ -162,6 +170,7 @@ internal class FrameRenderer(private val lock: Any) {
       is MediaComposition.FrameSource.Video -> extract(context, request, source, complete)
       is MediaComposition.FrameSource.Image -> renderBitmap(context, request, source, complete, codeValues)
       is MediaComposition.FrameSource.Blend -> error("A fade can only mix two complete pictures")
+      is MediaComposition.FrameSource.Stack -> error("Layers are drawn one pass at a time")
     }
   }
 
@@ -204,6 +213,64 @@ internal class FrameRenderer(private val lock: Any) {
         receive(Result.failure(error))
       }
     })
+  }
+
+  // Layer 0 first, then one GPU pass per layer above it, bottom first, each drawing its layer over the picture below
+  // it (GeometryEffect with a Picture backdrop), then the titles. Every pass releases its Media3 resources before the
+  // next one starts, and the picture below is recycled once the pass over it has finished.
+  private fun renderStack(context: Context, request: Request, source: MediaComposition.FrameSource.Stack,
+                          receive: (Result<Bitmap>) -> Unit) {
+    fun finish(picture: Bitmap) {
+      if (source.effects.isEmpty()) {
+        receive(Result.success(picture))
+      } else {
+        render(context, request, MediaComposition.FrameSource.Image(picture, source.effects),
+          receive, codeValues = true)
+      }
+    }
+
+    fun layer(index: Int, below: Bitmap) {
+      try {
+        request.checkCancelled()
+        if (index == source.layers.size) {
+          finish(below)
+          return
+        }
+        val pass = source.layers[index](LayerBackdrop.Picture(below))
+        if (pass == null) {
+          layer(index + 1, below)
+          return
+        }
+        track(request, pass)
+        render(context, request, pass, { result ->
+          try {
+            val picture = result.getOrThrow()
+            request.bitmaps.add(picture)
+            if (request.bitmaps.remove(below) && !below.isRecycled) below.recycle()
+            layer(index + 1, picture)
+          } catch (error: Exception) {
+            receive(Result.failure(error))
+          }
+        })
+      } catch (error: Exception) {
+        receive(Result.failure(error))
+      }
+    }
+
+    val first: (Result<Bitmap>) -> Unit = { result ->
+      try {
+        val base = result.getOrThrow()
+        request.bitmaps.add(base)
+        layer(0, base)
+      } catch (error: Exception) {
+        receive(Result.failure(error))
+      }
+    }
+    when (val base = source.base) {
+      is MediaComposition.FrameSource.Blend -> renderBlend(context, request, base, first)
+      is MediaComposition.FrameSource.Stack -> error("Layer 0 is a single picture")
+      else -> render(context, request, base, first)
+    }
   }
 
   // Both inputs are opaque, output-sized pictures in encoded RGB. Reuse the mutable held bitmap.

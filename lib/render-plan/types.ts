@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -47,6 +47,7 @@ export interface RenderPlan {
     durationSec: Sec;
     background: RGBA;
   };
+  /** Bottom first. More than one layer needs "layer.multi" in requires. Layers above the first carry no transitionIn. */
   videoLayers: VideoLayer[];
   audioLayers: AudioLayer[];
   texts: TextLayer[];
@@ -171,7 +172,7 @@ export interface StickerLayer {
 export class PlanError extends Error {
   readonly missing: readonly ReverseRequest[] | undefined;
 
-  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT", missing?: readonly ReverseRequest[]) {
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT" | "LAYER_LIMIT", missing?: readonly ReverseRequest[]) {
     super(code);
     this.name = "PlanError";
     this.missing = code === "DERIVED_MISSING" ? missing : undefined;

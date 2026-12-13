@@ -1,0 +1,1009 @@
+{
+  "capturedAt": "d5b4b57",
+  "cases": [
+    {
+      "id": "visible_two",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "visible_three",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v3",
+            "type": "video",
+            "label": "v3",
+            "clips": [
+              {
+                "id": "c3",
+                "sourceUri": "file:///c.mp4",
+                "name": "c3",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_solo",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": true,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}"
+    },
+    {
+      "id": "upper_mute",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": true,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_uri_in_first_audio_track",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "a1",
+            "type": "audio",
+            "label": "a1",
+            "clips": [
+              {
+                "id": "a1c",
+                "sourceUri": "file:///b.mp4",
+                "name": "a1c",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 0.5
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 0.5,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_reverse",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "isReversed": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_chroma_key",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "chromaKey": {
+                  "enabled": true,
+                  "keyColor": "#00FF00",
+                  "similarity": 35,
+                  "smoothness": 15,
+                  "spillSuppression": 50
+                }
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "visible_five",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///m1.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///m2.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v3",
+            "type": "video",
+            "label": "v3",
+            "clips": [
+              {
+                "id": "c3",
+                "sourceUri": "file:///m3.mp4",
+                "name": "c3",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v4",
+            "type": "video",
+            "label": "v4",
+            "clips": [
+              {
+                "id": "c4",
+                "sourceUri": "file:///m4.mp4",
+                "name": "c4",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v5",
+            "type": "video",
+            "label": "v5",
+            "clips": [
+              {
+                "id": "c5",
+                "sourceUri": "file:///m5.mp4",
+                "name": "c5",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///m1.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///m1.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_transition_and_ramp",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 2,
+                "trimStart": 0,
+                "trimEnd": 2,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              },
+              {
+                "id": "c2",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c2",
+                "duration": 2,
+                "trimStart": 0,
+                "trimEnd": 2,
+                "timelineOffset": 2,
+                "speed": 1,
+                "volume": 1,
+                "transition": {
+                  "type": "fade",
+                  "duration": 0.5
+                }
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c3",
+                "sourceUri": "file:///b.mp4",
+                "name": "c3",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "speedRamp": {
+                  "preset": "custom",
+                  "points": [
+                    {
+                      "position": 0,
+                      "speed": 1
+                    },
+                    {
+                      "position": 1,
+                      "speed": 2
+                    }
+                  ]
+                },
+                "freezeFrameAt": 1.5,
+                "transition": {
+                  "type": "slide-left",
+                  "duration": 0.5
+                }
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":2,\"requires\":[\"trans.fade\"],\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":2,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"fit\":\"contain\"},{\"clipId\":\"c2\",\"uri\":\"file:///tone.mp4\",\"start\":2,\"end\":4,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"fit\":\"contain\",\"transitionIn\":{\"type\":\"fade\",\"durationSec\":0.5}}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":2,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"gain\":1,\"preservePitch\":true},{\"uri\":\"file:///tone.mp4\",\"start\":2,\"end\":4,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "hidden_second_with_audio",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": true
+          },
+          {
+            "id": "a1",
+            "type": "audio",
+            "label": "a1",
+            "clips": [
+              {
+                "id": "a1c",
+                "sourceUri": "file:///music.m4a",
+                "name": "a1c",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]},{\"id\":\"a1\",\"kind\":\"audio\",\"segments\":[{\"uri\":\"file:///music.m4a\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "id": "upper_longer_than_base",
+      "project": {
+        "id": "p1",
+        "title": "t",
+        "videoUri": "file:///a.mp4",
+        "thumbnailUri": null,
+        "duration": 10,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "trimStart": 0,
+        "trimEnd": 10,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "speed": 1,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "v1",
+            "type": "video",
+            "label": "v1",
+            "clips": [
+              {
+                "id": "c1",
+                "sourceUri": "file:///tone.mp4",
+                "name": "c1",
+                "duration": 2,
+                "trimStart": 0,
+                "trimEnd": 2,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          },
+          {
+            "id": "v2",
+            "type": "video",
+            "label": "v2",
+            "clips": [
+              {
+                "id": "c2",
+                "sourceUri": "file:///b.mp4",
+                "name": "c2",
+                "duration": 4,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#000",
+            "isHidden": false
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "json": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":2,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":2,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":2,\"sourceIn\":0,\"sourceOut\":2,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    }
+  ]
+}
