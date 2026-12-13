@@ -9,7 +9,8 @@
     "look.lut33",
     "overlay.sticker",
     "time.freeze",
-    "trans.fade"
+    "trans.fade",
+    "trans.motion"
   ],
   "reverseVersion": 1,
   "limits": { "maxWindowUs": 60000000, "maxSourceUs": 86400000000, "maxLongEdge": 1920, "maxShortEdge": 1080, "ptsToleranceUs": 1000 },

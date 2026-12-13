@@ -6,6 +6,7 @@ import { parseColor } from "./color";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
 import { normalizeTransitionIn } from "./transition";
+import { isMotionTransitionType, normalizeMotionTransitionIn } from "./transition-motion";
 import { resolveOutputSize } from "./size";
 import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
 import { PlanError } from "./types";
@@ -72,7 +73,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"];
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -254,10 +255,11 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const segment = buildVideoSegment(clip, offset, duration);
       if (!segment) continue;
-      if (!skip.has("trans.fade")) {
-        const transition = normalizeTransitionIn(clip.transition, segment.start, segment.end);
-        if (transition) segment.transitionIn = transition;
+      let transition = skip.has("trans.fade") ? undefined : normalizeTransitionIn(clip.transition, segment.start, segment.end);
+      if (!transition && !skip.has("trans.motion")) {
+        transition = normalizeMotionTransitionIn(clip.transition, segment.start, segment.end);
       }
+      if (transition) segment.transitionIn = transition;
       const geom = clipGeom(clip, skip);
       if (geom) segment.geom = geom;
       const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
@@ -407,7 +409,8 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   if (luts) requires.push("look.lut33");
   if (stickers.length > 0) requires.push("overlay.sticker");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
-  if (videoSegments.some((segment) => segment.transitionIn)) requires.push("trans.fade");
+  if (videoSegments.some((segment) => segment.transitionIn?.type === "fade")) requires.push("trans.fade");
+  if (videoSegments.some((segment) => isMotionTransitionType(segment.transitionIn?.type))) requires.push("trans.motion");
 
   const bitrates = { videoBitrate, audioBitrate };
   const encoding: Pick<RenderPlan["output"], "fps" | "videoCodec"> = {

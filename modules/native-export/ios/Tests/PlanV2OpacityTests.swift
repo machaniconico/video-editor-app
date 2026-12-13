@@ -214,8 +214,8 @@ final class PlanV2OpacityTests: XCTestCase {
   func test_KO_NP_10_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities.sorted(),
-                   ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"])
-    XCTAssertEqual(PlanParser.capabilities.count, 8, "no duplicates and nothing extra")
+                   ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"])
+    XCTAssertEqual(PlanParser.capabilities.count, 9, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)

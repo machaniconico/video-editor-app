@@ -21,6 +21,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     let start: Double
     let duration: Double
     let held: (picture: PlanInstruction, at: Double)?
+    var type: String = "fade"
   }
 
   let fade: Fade?
@@ -149,7 +150,11 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
     if let fade = instruction.fade {
       let p = TransitionMath.progress(start: fade.start, durationSec: fade.duration, at: time.seconds)
       let from = prior ?? instruction.background
-      if p == 0 {
+      if fade.type != "fade", TransitionMotionMath.isMotion(fade.type) {
+        guard let moved = Self.motion(type: fade.type, progress: p, from: from, to: frame,
+                                      bounds: bounds) else { return nil }
+        frame = moved
+      } else if p == 0 {
         frame = from
       } else if p < 1 {
         guard let mixed = CIFilter(name: "CIDissolveTransition", parameters: [
@@ -169,6 +174,47 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       frame = sticker.image.composited(over: frame)
     }
     return frame
+  }
+
+  // Motion transitions. TransitionMotionMath is top-left, Y-down; Core Image is Y-up, so every
+  // vertical quantity is flipped exactly once here (dy -> -dy, rect y -> height - y1).
+  private static func motion(type: String, progress p: Double, from: CIImage, to current: CIImage,
+                             bounds: CGRect) -> CIImage? {
+    if p <= 0 { return from.cropped(to: bounds) }
+    if p >= 1 { return current.cropped(to: bounds) }
+    let width = Int(bounds.width), height = Int(bounds.height)
+    guard let f = TransitionMotionMath.frame(type: type, progress: p, width: width, height: height) else {
+      return nil
+    }
+    let reveal = CGRect(x: bounds.minX + CGFloat(f.revealX0),
+                        y: bounds.minY + CGFloat(height - f.revealY1),
+                        width: CGFloat(f.revealX1 - f.revealX0),
+                        height: CGFloat(f.revealY1 - f.revealY0))
+    let prior = from.cropped(to: bounds)
+    let next = current.cropped(to: bounds)
+    if type.hasPrefix("wipe-") {
+      return next.cropped(to: reveal).composited(over: prior).cropped(to: bounds)
+    }
+    if type.hasPrefix("slide-") {
+      let movedPrior = prior.transformed(by: CGAffineTransform(translationX: CGFloat(f.priorDx),
+                                                               y: CGFloat(-f.priorDy)))
+      let movedNext = next.transformed(by: CGAffineTransform(translationX: CGFloat(f.currentDx),
+                                                             y: CGFloat(-f.currentDy)))
+      return movedNext.cropped(to: reveal).composited(over: movedPrior).cropped(to: bounds)
+    }
+    // zoom-in scales the prior layer, zoom-out the current one, about the canvas centre.
+    func scaled(_ image: CIImage, _ scale: Double) -> CIImage {
+      if scale == 1 { return image }
+      let s = CGFloat(scale)
+      return image.transformed(by: CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY)
+        .concatenating(CGAffineTransform(scaleX: s, y: s))
+        .concatenating(CGAffineTransform(translationX: bounds.midX, y: bounds.midY))).cropped(to: bounds)
+    }
+    return CIFilter(name: "CIDissolveTransition", parameters: [
+      kCIInputImageKey: scaled(prior, f.priorScale),
+      kCIInputTargetImageKey: scaled(next, f.currentScale),
+      kCIInputTimeKey: f.mix
+    ])?.outputImage?.cropped(to: bounds)
   }
 
   private static func picture(for instruction: PlanInstruction, input: CIImage?,

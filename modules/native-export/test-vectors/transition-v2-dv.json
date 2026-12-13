@@ -14,7 +14,8 @@
     "look.lut33",
     "overlay.sticker",
     "time.freeze",
-    "trans.fade"
+    "trans.fade",
+    "trans.motion"
   ],
   "renderFrameVersion": 1,
   "thresholds": {

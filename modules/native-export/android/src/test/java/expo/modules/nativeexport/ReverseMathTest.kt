@@ -92,7 +92,7 @@ class ReverseMathTest {
     }
 
   private val eightCapabilities = listOf(
-    "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"
+    "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
   private val wireOutput =
@@ -289,7 +289,7 @@ class ReverseMathTest {
 
   @Test fun RV_AND_14_capabilitiesAreUnchanged() {
     assertEquals(eightCapabilities, PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 8, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 9, PlanParser.capabilities.size)
     assertFalse(PlanParser.capabilities.contains("time.reverse"))
     assertEquals("vector file and parser agree", root.getAsJsonArray("capabilities").map { it.asString }, PlanParser.capabilities.sorted())
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())

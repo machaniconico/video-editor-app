@@ -171,7 +171,7 @@ struct MediaComposition: @unchecked Sendable {
           }
         }
         fades.append((range, PlanInstruction.Fade(start: item.start, duration: transition.durationSec,
-                                                 held: held)))
+                                                 held: held, type: transition.type)))
       }
       instructions = split(instructions, across: fades)
     }

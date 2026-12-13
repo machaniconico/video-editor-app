@@ -417,6 +417,9 @@ class NativeExportModule : Module() {
         it.message?.contains("No space left on device") == true
     }
     if (diskFull) return ExportFailure("E_OUTPUT_UNWRITABLE", "Export storage is full", error)
+    // Only TransitionMotionEffect raises this inside Media3: its Prior picture could not be read.
+    generateSequence<Throwable>(error) { it.cause }.filterIsInstance<ExportFailure>()
+      .firstOrNull { it.code == "E_INPUT_UNREADABLE" }?.let { return it }
     val code = when (error.errorCode) {
       ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
       ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED -> "E_CODEC_UNSUPPORTED"

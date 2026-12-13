@@ -66,7 +66,7 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade")
+  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion")
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
@@ -124,7 +124,8 @@ internal object PlanParser {
         if (video.any { it.look != null }) add("look.lut33")
         if (hasStickers) add("overlay.sticker")
         if (video.any { it.freezeAt != null }) add("time.freeze")
-        if (video.any { it.transitionIn != null }) add("trans.fade")
+        if (video.any { it.transitionIn?.type == "fade" }) add("trans.fade")
+        if (video.any { segment -> segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true }) add("trans.motion")
       }
       if (requires != used) throw invalid()
       val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
@@ -331,10 +332,12 @@ internal object PlanParser {
       val transition = if (v2 && segment.has("transitionIn")) {
         require(!audio)
         val value = segment.get("transitionIn").asJsonObject
-        require(value.keySet() == setOf("type", "durationSec") && value.string("type") == "fade")
+        require(value.keySet() == setOf("type", "durationSec"))
+        val type = value.string("type")
+        require(type == "fade" || TransitionMotionMath.isMotion(type))
         val duration = value.number("durationSec")
         require(duration > 0 && duration <= end - start)
-        TransitionIn("fade", duration)
+        TransitionIn(type, duration)
       } else null
       previousEnd = end
       Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition)

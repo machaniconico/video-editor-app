@@ -524,9 +524,9 @@ function runCapabilities() {
   let want;
   try {
     want = JSON.parse(fs.readFileSync(capabilityVectorsPath, "utf8")).capabilities;
-    const expected = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"];
+    const expected = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
     if (!Array.isArray(want) || want.length !== expected.length || JSON.stringify([...want].sort()) !== JSON.stringify(expected)) {
-      throw new Error(`capabilities is not the eight-name array ${JSON.stringify(expected)}`);
+      throw new Error(`capabilities is not the nine-name array ${JSON.stringify(expected)}`);
     }
   } catch (e) {
     fail("RF-17", `freeze-v2.json: ${e.message}`);

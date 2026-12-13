@@ -46,6 +46,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "time.reverse": "逆再生",
   "time.freeze": "フリーズフレーム",
   "trans.fade": "トランジション（フェード）",
+  "trans.motion": "トランジション（ワイプ・スライド・ズーム）",
 };
 
 const REVERSE_REASON_NOTES = {

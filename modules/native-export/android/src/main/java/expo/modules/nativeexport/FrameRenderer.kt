@@ -188,7 +188,9 @@ internal class FrameRenderer(private val lock: Any) {
             try {
               val current = second.getOrThrow()
               try {
-                mixPictures(prior, current, source.progress, request::checkCancelled)
+                if (source.type == "fade") {
+                  mixPictures(prior, current, source.progress, request::checkCancelled)
+                } else movePictures(prior, current, source.type, source.progress, request::checkCancelled)
               } finally {
                 current.recycle()
               }
@@ -222,6 +224,20 @@ internal class FrameRenderer(private val lock: Any) {
       }
       prior.setPixels(from, 0, from.size, 0, y, from.size, 1)
     }
+  }
+
+  // SPEC §4.7 on the two full-canvas pictures, written back into the mutable Prior bitmap.
+  private fun movePictures(prior: Bitmap, current: Bitmap, type: String, progress: Double,
+                           checkCancelled: () -> Unit) {
+    check(prior.width == current.width && prior.height == current.height)
+    val width = prior.width
+    val height = prior.height
+    val from = IntArray(Math.multiplyExact(width, height))
+    val to = IntArray(from.size)
+    prior.getPixels(from, 0, width, 0, 0, width, height)
+    current.getPixels(to, 0, width, 0, 0, width, height)
+    val out = TransitionMotionPixels.composite(from, to, width, height, type, progress, checkCancelled)
+    prior.setPixels(out, 0, width, 0, 0, width, height)
   }
 
   private fun extract(context: Context, request: Request, source: MediaComposition.FrameSource.Video,
