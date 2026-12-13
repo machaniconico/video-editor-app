@@ -197,7 +197,9 @@ internal class MediaComposition(
       )
       if (segments.isEmpty()) continue
       val audio = EditedMediaItemSequence.Builder().experimentalSetForceAudioTrack(true)
-      appendSegments(audio, segments, ::audioItem)
+      val effects = audioFx(segments)
+      var index = 0
+      appendSegments(audio, segments) { audioItem(it, effects[index++]) }
       sequences.add(audio.build())
     }
 
@@ -600,7 +602,7 @@ internal class MediaComposition(
   // v1 plans keep the Presentation-only path. The composition-level Presentation stays; it is an
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
   private val usesPictureLayout = plan.video.any {
-    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null
+    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null || it.chroma != null
   }
 
   private fun pictureEffects(segment: Segment, fixedTime: Double? = null, applyFade: Boolean = true): List<Effect> {
@@ -611,7 +613,8 @@ internal class MediaComposition(
     }
     val backgroundFade = applyFade && segment.transitionIn?.type == "fade" && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
-      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform
+      segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
+      keyed = segment.chroma != null
     ) { timestamp ->
       val alpha = KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
       if (backgroundFade) {
@@ -620,7 +623,11 @@ internal class MediaComposition(
     }) else emptyList()
     // After the full-canvas frame and before the composition-level titles, which neither move nor mix.
     val motion = if (applyFade) motionEffects(segment, fixedTime) else emptyList()
-    return look(segment.look) + geometry + motion
+    // The key reads the source color, the look grades the straight despilled color, and geometry resamples
+    // the premultiplied result. usesPictureLayout is always true here, so geometry is never empty.
+    val chroma = segment.chroma ?: return look(segment.look) + geometry + motion
+    return listOf(ChromaKeyEffect(ChromaKeyMath.uniforms(chroma))) + look(segment.look) +
+      listOf(ChromaPremultiplyEffect()) + geometry + motion
   }
 
   private fun motionEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
@@ -743,11 +750,26 @@ internal class MediaComposition(
     return FrameSource.Image(gapPlaceholder(), gapEffects() + titles)
   }
 
-  private fun audioItem(segment: Segment): EditedMediaItem {
+  // One AudioFxProcessor per segment with `eq` or `fade`, null for the others. Contiguous segments with the same EQ
+  // share one EQ state, which only the first of them resets (SPEC 4.4).
+  private fun audioFx(segments: List<Segment>): List<AudioFxProcessor?> {
+    var run = AudioFxRun()
+    var previous: Segment? = null
+    return segments.map { segment ->
+      val continues = AudioFxMath.continuesRun(previous, segment)
+      if (!continues) run = AudioFxRun()
+      previous = segment
+      if (segment.eq == null && segment.fade == null) null
+      else AudioFxProcessor(segment, run, startsRun = !continues)
+    }
+  }
+
+  private fun audioItem(segment: Segment, fx: AudioFxProcessor? = null): EditedMediaItem {
     val (startUs, endUs) = TimeMap.sourceRangeUs(segment)
+    val processors = listOf(stereo(segment.gain), resample(segment.speed)) + listOfNotNull(fx)
     return EditedMediaItem.Builder(clippedItem(segment.uri, startUs, endUs))
       .setRemoveVideo(true)
-      .setEffects(Effects(listOf(stereo(segment.gain), resample(segment.speed)), emptyList()))
+      .setEffects(Effects(processors, emptyList()))
       .build()
   }
 

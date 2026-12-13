@@ -6,6 +6,9 @@
     "geom.flip"
   ],
   "capabilities": [
+    "audio.eq",
+    "audio.fade",
+    "fx.chroma",
     "geom.crop",
     "geom.flip",
     "key.opacity",

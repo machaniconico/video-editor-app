@@ -1,6 +1,6 @@
 import type { VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
-import { checkPlanSupport, PlanError, type RenderPlan } from "../render-plan";
+import { AUDIO_FEATURES, checkPlanSupport, PlanError, type RenderPlan } from "../render-plan";
 
 export const PREVIEW_SETTINGS = { quality: "low", fps: 30, codec: "h264" } as const;
 export const PREVIEW_OMIT = ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] as const;
@@ -165,7 +165,12 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
     try {
       if (cached?.project !== project) {
         cached = undefined;
-        const plan = deps.buildPlan(project, PREVIEW_SETTINGS, { omit: PREVIEW_OMIT });
+        const built = deps.buildPlan(project, PREVIEW_SETTINGS, { omit: PREVIEW_OMIT });
+        // The frame is sent without audio, so it must not require the audio features.
+        const audio: readonly string[] = AUDIO_FEATURES;
+        const plan = built.requires?.some((feature) => audio.includes(feature))
+          ? { ...built, requires: built.requires.filter((feature) => !audio.includes(feature)) }
+          : built;
         cached = { project, plan, json: JSON.stringify({ ...plan, texts: [], audioLayers: [] }) };
       }
     } catch (error) {
@@ -175,7 +180,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
       return;
     }
     const { plan, json } = cached;
-    if (!plan.requires?.some((feature) => feature === "key.opacity" || feature === "key.transform" || feature === "trans.fade" || feature === "trans.motion")) {
+    if (!plan.requires?.some((feature) => feature === "fx.chroma" || feature === "key.opacity" || feature === "key.transform" || feature === "trans.fade" || feature === "trans.motion")) {
       reset(inactive);
       return;
     }

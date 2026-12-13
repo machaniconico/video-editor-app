@@ -1,7 +1,11 @@
 import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
+import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } from "../speed-ramp";
+import type { SpeedRamp } from "../speed-ramp";
 import { compileAdjustmentLooks } from "./adjustment";
+import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
+import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
@@ -9,6 +13,7 @@ import { normalizeTransitionIn } from "./transition";
 import { isMotionTransitionType, normalizeMotionTransitionIn } from "./transition-motion";
 import { resolveOutputSize } from "./size";
 import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
+import { speedRampCuts, speedRampRanges, type SpeedRampCut, type SpeedRampRange } from "./speed-ramp";
 import { PlanError } from "./types";
 import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
 
@@ -68,12 +73,48 @@ function buildVideoSegment(clip: ClipInput, offset: number, minimumStart = 0): V
   return { clipId: clip.id, uri: clip.sourceUri, start, end, sourceIn, sourceOut, speed, fit: "contain" };
 }
 
+/** Visible interval of a ramped clip. The ramp replaces `clip.speed`. */
+interface RampWindow {
+  ramp: SpeedRamp;
+  trimStart: number;
+  span: number;
+  sourceOut: number;
+  start: number;
+  end: number;
+}
+
+function rampWindow(clip: ClipInput, ramp: SpeedRamp, offset: number, minimumStart = 0): RampWindow | null {
+  if (typeof clip.sourceUri !== "string" || !clip.sourceUri.trim()) return null;
+  const trimStart = Math.max(0, finite(clip.trimStart, 0));
+  // Only real numbers reach the plan: a non-number duration (e.g. "8") counts as missing.
+  const duration = finite(clip.duration, Number.NaN);
+  const trimEnd = finite(clip.trimEnd, duration);
+  const sourceOut = Number.isFinite(duration) ? Math.min(trimEnd, duration) : trimEnd;
+  const span = sourceOut - trimStart;
+  if (!Number.isFinite(span) || !(span > 0)) return null;
+  const end = offset + computeSpeedRampDuration(span, ramp);
+  const start = Math.max(offset, minimumStart);
+  if (!Number.isFinite(end) || !(end > start)) return null;
+  return { ramp, trimStart, span, sourceOut, start, end };
+}
+
+/** Constant-speed ranges of a ramped clip, from the trim start. */
+function rampRanges(window: RampWindow, offset: number, transitionSec: number) {
+  const cuts = speedRampCuts(window.span, window.ramp, offset, window.start, window.end, transitionSec);
+  return { cuts, ranges: speedRampRanges(cuts, window.end, window.trimStart, window.sourceOut) };
+}
+
+function rangeSegment(clipId: string, uri: string, range: SpeedRampRange): VideoSegment {
+  const { start, end, sourceIn, sourceOut, speed } = range;
+  return { clipId, uri, start, end, sourceIn, sourceOut, speed, fit: "contain" };
+}
+
 // Percent in [0, 45] to a fraction. Anything that is not a finite number, including -0, becomes +0.
 function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -131,6 +172,26 @@ function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number
     gain,
     preservePitch: true,
   };
+}
+
+type AudioFxSource = Partial<Pick<TimelineClip, "audioEq" | "audioFadeIn" | "audioFadeOut">>;
+
+// One clip's audible segments share its EQ and one fade window from the first start to the last end.
+function attachAudioFx(
+  group: readonly AudioSegment[], source: AudioFxSource, skip: ReadonlySet<Feature>, fallback?: AudioFxSource,
+): void {
+  if (group.length === 0 || !(group[0].gain > 0)) return;
+  const eq = skip.has("audio.eq") ? undefined : normalizeAudioEq(source.audioEq ?? fallback?.audioEq);
+  const fade = skip.has("audio.fade") ? undefined : normalizeAudioFade(
+    source.audioFadeIn ?? fallback?.audioFadeIn,
+    source.audioFadeOut ?? fallback?.audioFadeOut,
+    group[0].start,
+    group[group.length - 1].end,
+  );
+  for (const segment of group) {
+    if (eq) segment.eq = { ...eq };
+    if (fade) segment.fade = { ...fade };
+  }
 }
 
 function textColor(value: string | undefined, fallback: RGBA): RGBA {
@@ -232,6 +293,76 @@ function buildStickers(input: unknown, width: number, height: number, duration: 
   return stickers;
 }
 
+function clipTransition(clip: TimelineClip, start: number, end: number, skip: ReadonlySet<Feature>) {
+  let transition = skip.has("trans.fade") ? undefined : normalizeTransitionIn(clip.transition, start, end);
+  if (!transition && !skip.has("trans.motion")) {
+    transition = normalizeMotionTransitionIn(clip.transition, start, end);
+  }
+  return transition;
+}
+
+// §5.2 Chroma sits right after `fit`, before `transitionIn`. Each segment gets its own object.
+function keyChroma(segment: VideoSegment, clip: TimelineClip, skip: ReadonlySet<Feature>): VideoSegment {
+  if (skip.has(CHROMA_FEATURE)) return segment;
+  const chroma = normalizeChroma(clip.chromaKey);
+  if (chroma) segment.chroma = chroma;
+  return segment;
+}
+
+// Geometry and keyframes, in the canonical key order after `transitionIn`.
+function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, skip: ReadonlySet<Feature>): void {
+  const geom = clipGeom(clip, skip);
+  if (geom) segment.geom = geom;
+  const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
+  const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
+  const keys = [...opacity, ...transform];
+  if (keys.length > 0) segment.keyframes = keys;
+}
+
+/** The pieces of one ramped video clip. `base` becomes 0 once a reverse request resolves. */
+interface RampUnit {
+  clip: TimelineClip;
+  window: RampWindow;
+  offset: number;
+  pieces: VideoSegment[];
+  base: number;
+}
+
+// §4.6 freeze on a ramped clip: the pieces before the freeze point, the piece holding it, then one still.
+function freezeRamp(unit: RampUnit, skip: ReadonlySet<Feature>): VideoSegment[] {
+  const { clip, window, offset, pieces } = unit;
+  const at = freezeTime(clip, window.end);
+  if (at === undefined) return pieces;
+  const first = pieces[0];
+  const last = pieces[pieces.length - 1];
+  const still = (start: number, sourceIn: number): VideoSegment => {
+    const segment: VideoSegment = {
+      clipId: first.clipId,
+      uri: first.uri,
+      start,
+      end: window.end,
+      sourceIn,
+      sourceOut: last.sourceOut,
+      speed: 1,
+      fit: "contain",
+    };
+    keyChroma(segment, clip, skip);
+    if (start === first.start && first.transitionIn) segment.transitionIn = first.transitionIn;
+    decorate(segment, clip, offset, skip);
+    segment.freeze = { at: start };
+    return segment;
+  };
+  if (at <= first.start) {
+    return [still(first.start, unit.base + mapTimelineToSourceTime(at - offset, window.span, window.ramp))];
+  }
+  const j = pieces.findIndex((piece) => at < piece.end);
+  const held = pieces[j];
+  if (at === held.start) return [...pieces.slice(0, j), still(held.start, held.sourceIn)];
+  held.freeze = { at };
+  if (j === pieces.length - 1) return pieces.slice(0, j + 1);
+  return [...pieces.slice(0, j + 1), still(held.end, held.sourceIn + (at - held.start) * held.speed)];
+}
+
 function byOffset(a: TimelineClip, b: TimelineClip): number {
   return finite(a.timelineOffset, 0) - finite(b.timelineOffset, 0);
 }
@@ -245,27 +376,63 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
   const videoTrack = videoTracks.find((track) => !track.isHidden);
 
-  const videoSegments: VideoSegment[] = [];
+  let videoSegments: VideoSegment[] = [];
   const reverseOmitted = options?.omit === "v2" || options?.omit?.includes(REVERSE_FEATURE);
-  const reverseRequests = new Map<string, { request: ReverseRequest; ranges: { segment: VideoSegment; sourceIn: number }[] }>();
+  type ReverseRange = { segment: VideoSegment; sourceIn: number; sourceOut?: number; unit?: RampUnit };
+  const reverseRequests = new Map<string, { request: ReverseRequest; ranges: ReverseRange[] }>();
   const videoClips = new Map<VideoSegment, TimelineClip>();
+  const rampUnits = new Map<VideoSegment, RampUnit>();
+
+  // Same single request per clip as without a ramp. Resolved, every piece plays the derived file from its start
+  // with the ramp in playback order, so piece k reads from the curve offset of its own start.
+  function registerRampReverse(unit: RampUnit, cuts: readonly SpeedRampCut[]): void {
+    const { clip, window, pieces } = unit;
+    const inUs = Math.round(window.trimStart * 1_000_000);
+    const outUs = Math.round(window.sourceOut * 1_000_000);
+    const length = (outUs - inUs) / 1_000_000;
+    if (!(length > cuts[0].source)) return;
+    const request = { uri: clip.sourceUri, inUs, outUs };
+    const key = reverseRequestKey(request);
+    const entry = reverseRequests.get(key) ?? { request, ranges: [] };
+    pieces.forEach((segment, index) => {
+      const next = index + 1 < pieces.length ? cuts[index + 1] : undefined;
+      entry.ranges.push({ segment, sourceIn: cuts[index].source, sourceOut: next?.source, unit });
+    });
+    reverseRequests.set(key, entry);
+  }
+
   let duration = 0;
   if (videoTrack) {
     for (const clip of [...videoTrack.clips].sort(byOffset)) {
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
+      const ramp = sanitizeSpeedRamp(clip.speedRamp);
+      if (ramp) {
+        const window = rampWindow(clip, ramp, offset, duration);
+        if (!window) continue;
+        const transition = clipTransition(clip, window.start, window.end, skip);
+        const { cuts, ranges } = rampRanges(window, offset, transition?.durationSec ?? 0);
+        if (ranges.length === 0) continue;
+        const pieces = ranges.map((range) => keyChroma(rangeSegment(clip.id, clip.sourceUri, range), clip, skip));
+        if (transition) pieces[0].transitionIn = transition;
+        for (const piece of pieces) decorate(piece, clip, offset, skip);
+        const unit: RampUnit = { clip, window, offset, pieces, base: window.trimStart };
+        if (!reverseOmitted && clip.isReversed === true) {
+          registerRampReverse(unit, cuts);
+        }
+        rampUnits.set(pieces[0], unit);
+        for (const piece of pieces) {
+          videoSegments.push(piece);
+          videoClips.set(piece, clip);
+        }
+        duration = window.end;
+        continue;
+      }
       const segment = buildVideoSegment(clip, offset, duration);
       if (!segment) continue;
-      let transition = skip.has("trans.fade") ? undefined : normalizeTransitionIn(clip.transition, segment.start, segment.end);
-      if (!transition && !skip.has("trans.motion")) {
-        transition = normalizeMotionTransitionIn(clip.transition, segment.start, segment.end);
-      }
+      keyChroma(segment, clip, skip);
+      const transition = clipTransition(clip, segment.start, segment.end, skip);
       if (transition) segment.transitionIn = transition;
-      const geom = clipGeom(clip, skip);
-      if (geom) segment.geom = geom;
-      const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
-      const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
-      const keys = [...opacity, ...transform];
-      if (keys.length > 0) segment.keyframes = keys;
+      decorate(segment, clip, offset, skip);
       if (!reverseOmitted && clip.isReversed === true) {
         const inUs = Math.round(Math.max(0, finite(clip.trimStart, 0)) * 1_000_000);
         const outUs = Math.round(segment.sourceOut * 1_000_000);
@@ -298,10 +465,11 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       missing.push(request);
       continue;
     }
-    for (const { segment, sourceIn } of ranges) {
+    for (const { segment, sourceIn, sourceOut, unit } of ranges) {
       segment.uri = uri;
       segment.sourceIn = sourceIn;
-      segment.sourceOut = (request.outUs - request.inUs) / 1_000_000;
+      segment.sourceOut = sourceOut ?? (request.outUs - request.inUs) / 1_000_000;
+      if (unit) unit.base = 0;
     }
   }
   if (missing.length) throw new PlanError("DERIVED_MISSING", missing);
@@ -321,16 +489,34 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const clipAudioActive = videoTrack ? activeTracks.includes(videoTrack) : !hasSolo;
   const audioLayers: AudioLayer[] = [];
-  const clipAudio = videoSegments.flatMap((segment) => {
+  const clipAudio: AudioSegment[] = [];
+  // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
+  let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
+  const closeGroup = () => {
+    if (group) attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
+    group = undefined;
+  };
+  for (const segment of videoSegments) {
     const clip = videoClips.get(segment);
     const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+    let audio: AudioSegment[];
     if (linkedClip && mainAudioTrack) {
-      if (!mainAudioActive) return [];
-      const audio = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
-      return audio && audio.gain > 0 ? [{ ...audio, gain: Math.min(1, audio.gain) }] : [];
+      if (!mainAudioActive) continue;
+      const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
+      audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
+    } else {
+      const own = clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) : null;
+      audio = own ? [own] : [];
     }
-    return clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) ?? [] : [];
-  });
+    if (audio.length === 0) continue;
+    if (!group || !clip || group.clip !== clip) {
+      closeGroup();
+      group = { clip, linked: linkedClip && mainAudioTrack ? linkedClip : undefined, segments: [] };
+    }
+    group.segments.push(...audio);
+    clipAudio.push(...audio);
+  }
+  closeGroup();
   if (clipAudio.length > 0) audioLayers.push({ id: videoId, kind: "clip", segments: clipAudio });
 
   for (const track of activeTracks) {
@@ -338,15 +524,28 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     const layers: AudioSegment[][] = [];
     for (const clip of [...track.clips].sort(byOffset)) {
       if (track === mainAudioTrack && linkedAudioByUri.has(clip.sourceUri)) continue;
-      const range = buildVideoSegment(clip, Math.max(0, finite(clip.timelineOffset, 0)));
-      const segment = range && audioSegment(range, clip.volume, track.volume, duration);
-      if (!segment) continue;
-
-      const layer = layers.find((segments) => segments[segments.length - 1].end <= segment.start);
-      if (layer) {
-        layer.push(segment);
+      const offset = Math.max(0, finite(clip.timelineOffset, 0));
+      const ramp = sanitizeSpeedRamp(clip.speedRamp);
+      let pieces: AudioSegment[];
+      if (ramp) {
+        const window = rampWindow(clip, ramp, offset);
+        const ranges = window ? rampRanges(window, offset, 0).ranges : [];
+        pieces = ranges.flatMap((range) =>
+          audioSegment({ ...range, uri: clip.sourceUri }, clip.volume, track.volume, duration) ?? []);
       } else {
-        layers.push([segment]);
+        const range = buildVideoSegment(clip, offset);
+        const segment = range && audioSegment(range, clip.volume, track.volume, duration);
+        pieces = segment ? [segment] : [];
+      }
+      if (pieces.length === 0) continue;
+      attachAudioFx(pieces, clip, skip);
+
+      // A ramped clip's pieces stay together on the layer chosen for the first one.
+      const layer = layers.find((segments) => segments[segments.length - 1].end <= pieces[0].start);
+      if (layer) {
+        layer.push(...pieces);
+      } else {
+        layers.push(pieces);
       }
     }
     for (const [index, segments] of layers.entries()) {
@@ -377,16 +576,32 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
 
   // Legacy projects have no clips to read.
   if (!skip.has("time.freeze")) {
-    for (const segment of videoSegments) {
+    const frozen: VideoSegment[] = [];
+    for (let index = 0; index < videoSegments.length; index++) {
+      const segment = videoSegments[index];
+      const unit = rampUnits.get(segment);
+      if (unit) {
+        frozen.push(...freezeRamp(unit, skip));
+        index += unit.pieces.length - 1;
+        continue;
+      }
       const clip = videoClips.get(segment);
       const at = clip && freezeTime(clip, segment.end);
       if (at !== undefined) segment.freeze = { at };
+      frozen.push(segment);
     }
+    videoSegments = frozen;
   }
 
   const { segments, luts } = skip.has("look.lut33")
     ? { segments: videoSegments, luts: undefined }
     : compileAdjustmentLooks(videoSegments, project);
+  // Look splits spread one segment into several, sharing its `chroma` object; give each its own.
+  // Reassigning an existing key keeps its position, so the canonical key order is unchanged.
+  for (const segment of segments) {
+    const { chroma } = segment;
+    if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
+  }
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
     project.aspectRatio,
@@ -398,6 +613,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
 
   // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
   const requires: Feature[] = [];
+  const audioSegments = audioLayers.flatMap((layer) => layer.segments);
+  if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
+  if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
+  if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {

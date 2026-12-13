@@ -27,8 +27,27 @@ export {
 } from "./transition-motion";
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
+export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
+export type { SegmentChroma } from "./chroma";
 export { PlanError } from "./types";
+export {
+  AUDIO_FEATURES,
+  AUDIO_EQ_FREQUENCIES,
+  AUDIO_EQ_MAX_DB,
+  normalizeAudioEq,
+  normalizeAudioFade,
+  audioEqCoefficients,
+  createAudioEqState,
+  audioEqProcess,
+  audioFadeGain,
+  audioFadeRamps,
+  audioEqContinues,
+  audioPcm16,
+} from "./audio-fx";
+export type { AudioEqBand, AudioEqState } from "./audio-fx";
 export type {
+  AudioEq,
+  AudioFade,
   AudioLayer,
   AudioSegment,
   Feature,
@@ -49,3 +68,11 @@ export type {
 } from "./types";
 export { REVERSE_FEATURE, REVERSE_MAX_WINDOW_US, REVERSE_MAX_SOURCE_US, reverseLimitExceeded, omitReverse } from "./reverse";
 export type { ReverseRequest, ReverseResolver } from "./reverse";
+export {
+  SPEED_RAMP_MIN_PIECE_SEC,
+  SPEED_RAMP_MAX_PIECES,
+  speedRampNominalCuts,
+  speedRampCuts,
+  speedRampRanges,
+} from "./speed-ramp";
+export type { SpeedRampCut, SpeedRampRange } from "./speed-ramp";

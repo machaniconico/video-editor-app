@@ -47,7 +47,7 @@ const [dir, vectorsPath, scriptsDir] = process.argv.slice(-3);
 const V = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
 const { width: W, height: H } = V.frame;
 const { high: HI, low: LO, copy, blend, overlayDelta, overlayStableFraction, greenStep } = V.thresholds;
-const capabilities = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const capabilities = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 const tempPatterns = V.forbiddenTempPatterns.map((pattern) => new RegExp(pattern));
 let failed = false;
 

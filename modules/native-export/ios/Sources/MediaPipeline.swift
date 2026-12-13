@@ -10,12 +10,15 @@ final class MediaPipeline {
   private let videoInput: AVAssetWriterInput
   private let audioInput: AVAssetWriterInput
   private let duration: CMTime
+  // Audio effect taps of the composition. A tap that could not process its format fails the export.
+  private let audioFx: [AudioFxTap]
   private let pulls = SamplePullCancellation()
   private let writerLock = NSLock()
   private(set) var ownsPartial = false
 
   init(composition: MediaComposition, output: Output, partial: URL, scratch: URL) throws {
     duration = composition.duration
+    audioFx = composition.audioFx
     reader = try AVAssetReader(asset: composition.asset)
     reader.timeRange = CMTimeRange(start: .zero, duration: duration)
     videoOutput = AVAssetReaderVideoCompositionOutput(
@@ -149,6 +152,9 @@ final class MediaPipeline {
     if writer.status == .failed { return Self.failure(writer.error) }
     if reader.status == .failed { return Self.failure(reader.error, defaultCode: "E_INPUT_UNREADABLE") }
     if writer.status == .cancelled || reader.status == .cancelled { return .cancelled }
+    if audioFx.contains(where: \.failed) {
+      return ExportFailure("E_ENCODER", "The audio effects cannot process this audio format")
+    }
     return nil
   }
 

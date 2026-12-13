@@ -1,0 +1,2691 @@
+{
+  "schema": 1,
+  "source": "RenderPlan v2 audio.eq / audio.fade SPEC 13.2. Every fx case has a control plan without eq/fade; the checker compares outputs as paired ratios.",
+  "launch": "manus20260214001357://dv-export?set=audio-fx&run=<name> (Documents/dv-audio-fx)",
+  "fixture": {
+    "name": "tones.mp4",
+    "recipe": "6 s, 48 kHz stereo AAC, 100 Hz + 1 kHz + 10 kHz at -20 dBFS each (amplitude 0.1), still colour-bar video. See the header of scripts/dv-audio-fx-check.sh."
+  },
+  "frame": {
+    "width": 1280,
+    "height": 720
+  },
+  "fps": 30,
+  "sampleRate": 48000,
+  "tones": [
+    100,
+    1000,
+    10000
+  ],
+  "capabilities": [
+    "audio.eq",
+    "audio.fade",
+    "fx.chroma",
+    "geom.crop",
+    "geom.flip",
+    "key.opacity",
+    "key.transform",
+    "look.lut33",
+    "overlay.sticker",
+    "time.freeze",
+    "trans.fade",
+    "trans.motion"
+  ],
+  "renderFrameVersion": 1,
+  "logContract": {
+    "everyLog": "capabilities: NativeExport.capabilities; renderFrameVersion: NativeExport.renderFrameVersion; tempAfter: names of entries in the native temporary directory after settlement",
+    "exportCase": "result?: {uri, durationSec}; error?: {code, message}; filesAfter: names of out_<name>.mp4 and out_<name>.partial.* present after the run"
+  },
+  "forbiddenTempPatterns": [
+    "^NativeExport-",
+    "^native-export-frame-",
+    "\\.partial"
+  ],
+  "ptsToleranceSec": 0.01766666666666667,
+  "regressionSets": [
+    "geom",
+    "look",
+    "key",
+    "transform",
+    "freeze",
+    "freeze-boundary",
+    "transition",
+    "trans-motion",
+    "reverse",
+    "sticker",
+    "adjust"
+  ],
+  "cases": [
+    {
+      "id": "AF-DV-01",
+      "name": "af01_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_low_p6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 6,
+                  "midDb": 0,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": 5.62363,
+          "1000": 0.010305,
+          "10000": 0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_low_m6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -6,
+                  "midDb": 0,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": -5.62363,
+          "1000": -0.010305,
+          "10000": -0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_mid_p6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 0,
+                  "midDb": 6,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": 0.065187,
+          "1000": 6,
+          "10000": 0.047602
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_mid_m6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 0,
+                  "midDb": -6,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": -0.065187,
+          "1000": -6,
+          "10000": -0.047602
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_high_p6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 0,
+                  "midDb": 0,
+                  "highDb": 6
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": 0,
+          "1000": 0.004065,
+          "10000": 5.501279
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-01",
+      "name": "af01_high_m6",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 3,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 3,
+                "sourceIn": 0,
+                "sourceOut": 3,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 0,
+                  "midDb": 0,
+                  "highDb": -6
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af01_ctl",
+        "eqDb": {
+          "100": 0,
+          "1000": -0.004065,
+          "10000": -5.501279
+        },
+        "eqTolDb": 1,
+        "window": [
+          0.5,
+          2.5
+        ]
+      }
+    },
+    {
+      "id": "AF-DV-02",
+      "name": "af02_fast_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 2,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-02",
+      "name": "af02_slow_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 0.5,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-02",
+      "name": "af02_fast",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 2,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -4,
+                  "midDb": 4,
+                  "highDb": 2
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af02_fast_ctl",
+        "eqDb": {
+          "100": -3.716135,
+          "1000": 3.994683,
+          "10000": 1.872813
+        },
+        "eqTolDb": 1.5,
+        "window": [
+          0.4,
+          1.6
+        ],
+        "pitch": true
+      }
+    },
+    {
+      "id": "AF-DV-02",
+      "name": "af02_slow",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 0.5,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -4,
+                  "midDb": 4,
+                  "highDb": 2
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af02_slow_ctl",
+        "eqDb": {
+          "100": -3.716135,
+          "1000": 3.994683,
+          "10000": 1.872813
+        },
+        "eqTolDb": 1.5,
+        "window": [
+          0.4,
+          3.6
+        ],
+        "pitch": true
+      }
+    },
+    {
+      "id": "AF-DV-03",
+      "name": "af03_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-03",
+      "name": "af03",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 1,
+                  "outSec": 1
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af03_ctl",
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        }
+      }
+    },
+    {
+      "id": "AF-DV-04",
+      "name": "af04_ctl",
+      "role": "control",
+      "build": {
+        "project": {
+          "id": "af04_ctl",
+          "title": "af04_ctl",
+          "videoUri": "file://{DIR}/tones.mp4",
+          "thumbnailUri": null,
+          "duration": 2,
+          "createdAt": "",
+          "updatedAt": "",
+          "trimStart": 0,
+          "trimEnd": 2,
+          "speed": 1,
+          "filter": null,
+          "bgmTrack": null,
+          "textOverlay": null,
+          "textOverlays": [],
+          "aspectRatio": "16:9",
+          "frameLayout": "single",
+          "frameSlots": [],
+          "adjustmentLayers": [],
+          "tracks": [
+            {
+              "id": "video",
+              "type": "video",
+              "label": "video",
+              "clips": [
+                {
+                  "id": "A",
+                  "name": "A",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 2,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            }
+          ]
+        },
+        "settings": {
+          "quality": "medium",
+          "fps": 30,
+          "codec": "h264"
+        }
+      },
+      "expect": {
+        "plan": {
+          "kind": "clip",
+          "eq": null,
+          "fade": null
+        }
+      }
+    },
+    {
+      "id": "AF-DV-04",
+      "name": "af04",
+      "role": "fx",
+      "build": {
+        "project": {
+          "id": "af04",
+          "title": "af04",
+          "videoUri": "file://{DIR}/tones.mp4",
+          "thumbnailUri": null,
+          "duration": 2,
+          "createdAt": "",
+          "updatedAt": "",
+          "trimStart": 0,
+          "trimEnd": 2,
+          "speed": 1,
+          "filter": null,
+          "bgmTrack": null,
+          "textOverlay": null,
+          "textOverlays": [],
+          "aspectRatio": "16:9",
+          "frameLayout": "single",
+          "frameSlots": [],
+          "adjustmentLayers": [],
+          "tracks": [
+            {
+              "id": "video",
+              "type": "video",
+              "label": "video",
+              "clips": [
+                {
+                  "id": "A",
+                  "name": "A",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 2,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1,
+                  "audioFadeIn": 5,
+                  "audioFadeOut": 5
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            }
+          ]
+        },
+        "settings": {
+          "quality": "medium",
+          "fps": 30,
+          "codec": "h264"
+        }
+      },
+      "expect": {
+        "vs": "af04_ctl",
+        "fade": {
+          "start": 0,
+          "end": 2,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.5,
+          1,
+          1.5
+        ],
+        "fadeTol": 0.07,
+        "note": "editor values 5 + 5 normalise to wire 1 + 1 (SPEC 4.7)",
+        "plan": {
+          "kind": "clip",
+          "eq": null,
+          "fade": {
+            "start": 0,
+            "end": 2,
+            "inSec": 1,
+            "outSec": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "AF-DV-05",
+      "name": "af05_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2.5,
+                "speed": 1.5,
+                "gain": 1,
+                "preservePitch": true
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 2,
+                "end": 3,
+                "sourceIn": 2.5,
+                "sourceOut": 4.5,
+                "speed": 2,
+                "gain": 1,
+                "preservePitch": true
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 3,
+                "end": 4,
+                "sourceIn": 4.5,
+                "sourceOut": 5.75,
+                "speed": 1.25,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-05",
+      "name": "af05",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 2,
+                  "outSec": 2
+                }
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2.5,
+                "speed": 1.5,
+                "gain": 1,
+                "preservePitch": true,
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 2,
+                  "outSec": 2
+                }
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 2,
+                "end": 3,
+                "sourceIn": 2.5,
+                "sourceOut": 4.5,
+                "speed": 2,
+                "gain": 1,
+                "preservePitch": true,
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 2,
+                  "outSec": 2
+                }
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 3,
+                "end": 4,
+                "sourceIn": 4.5,
+                "sourceOut": 5.75,
+                "speed": 1.25,
+                "gain": 1,
+                "preservePitch": true,
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 2,
+                  "outSec": 2
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af05_ctl",
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 2,
+          "outSec": 2
+        },
+        "ramp": {
+          "boundaries": [
+            1,
+            2,
+            3
+          ],
+          "halfWidth": 0.05,
+          "tol": 0.07,
+          "stepWindow": 0.01,
+          "stepDb": 1.5
+        }
+      }
+    },
+    {
+      "id": "AF-DV-06",
+      "name": "af06_ctl_gain1",
+      "role": "control",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq",
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -4,
+                  "midDb": 4,
+                  "highDb": 2
+                },
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 1,
+                  "outSec": 1
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-06",
+      "name": "af06_ctl_nofade",
+      "role": "control",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1.5,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -4,
+                  "midDb": 4,
+                  "highDb": 2
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-06",
+      "name": "af06_dry",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1.5,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-06",
+      "name": "af06_dry_gain1",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-06",
+      "name": "af06",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq",
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1.5,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": -4,
+                  "midDb": 4,
+                  "highDb": 2
+                },
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 1,
+                  "outSec": 1
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af06_ctl_gain1",
+        "steady": {
+          "ratio": 1.5,
+          "tol": 0.1,
+          "window": [
+            1.5,
+            2.5
+          ]
+        },
+        "fadeVs": "af06_ctl_nofade",
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        },
+        "dry": {
+          "vs": "af06_dry",
+          "gainVs": "af06_dry_gain1",
+          "eqDb": {
+            "100": -3.716135,
+            "1000": 3.994683,
+            "10000": 1.872813
+          },
+          "eqTolDb": 1
+        }
+      }
+    },
+    {
+      "id": "AF-DV-07",
+      "name": "af07_ctl",
+      "role": "control",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 12,
+                  "midDb": 0,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-07",
+      "name": "af07",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "clip",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 12,
+                  "midDb": 0,
+                  "highDb": 0
+                }
+              },
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 2,
+                "end": 4,
+                "sourceIn": 2,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 12,
+                  "midDb": 0,
+                  "highDb": 0
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af07_ctl",
+        "run": {
+          "boundary": 2,
+          "span": 0.02,
+          "windowSec": 0.01,
+          "tolDb": 1
+        }
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_clip_ctl",
+      "role": "control",
+      "build": {
+        "project": {
+          "id": "af08_clip_ctl",
+          "title": "af08_clip_ctl",
+          "videoUri": "file://{DIR}/tones.mp4",
+          "thumbnailUri": null,
+          "duration": 4,
+          "createdAt": "",
+          "updatedAt": "",
+          "trimStart": 0,
+          "trimEnd": 4,
+          "speed": 1,
+          "filter": null,
+          "bgmTrack": null,
+          "textOverlay": null,
+          "textOverlays": [],
+          "aspectRatio": "16:9",
+          "frameLayout": "single",
+          "frameSlots": [],
+          "adjustmentLayers": [],
+          "tracks": [
+            {
+              "id": "video",
+              "type": "video",
+              "label": "video",
+              "clips": [
+                {
+                  "id": "v",
+                  "name": "v",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            },
+            {
+              "id": "audio",
+              "type": "audio",
+              "label": "audio",
+              "clips": [
+                {
+                  "id": "lk",
+                  "name": "lk",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            }
+          ]
+        },
+        "settings": {
+          "quality": "medium",
+          "fps": 30,
+          "codec": "h264"
+        }
+      },
+      "expect": {
+        "plan": {
+          "kind": "clip",
+          "eq": null,
+          "fade": null
+        }
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_clip",
+      "role": "fx",
+      "build": {
+        "project": {
+          "id": "af08_clip",
+          "title": "af08_clip",
+          "videoUri": "file://{DIR}/tones.mp4",
+          "thumbnailUri": null,
+          "duration": 4,
+          "createdAt": "",
+          "updatedAt": "",
+          "trimStart": 0,
+          "trimEnd": 4,
+          "speed": 1,
+          "filter": null,
+          "bgmTrack": null,
+          "textOverlay": null,
+          "textOverlays": [],
+          "aspectRatio": "16:9",
+          "frameLayout": "single",
+          "frameSlots": [],
+          "adjustmentLayers": [],
+          "tracks": [
+            {
+              "id": "video",
+              "type": "video",
+              "label": "video",
+              "clips": [
+                {
+                  "id": "v",
+                  "name": "v",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            },
+            {
+              "id": "audio",
+              "type": "audio",
+              "label": "audio",
+              "clips": [
+                {
+                  "id": "lk",
+                  "name": "lk",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1,
+                  "audioEq": {
+                    "lowDb": 6,
+                    "midDb": 0,
+                    "highDb": 0
+                  },
+                  "audioFadeIn": 1,
+                  "audioFadeOut": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            }
+          ]
+        },
+        "settings": {
+          "quality": "medium",
+          "fps": 30,
+          "codec": "h264"
+        }
+      },
+      "expect": {
+        "vs": "af08_clip_ctl",
+        "eqDb": {
+          "100": 5.62363,
+          "1000": 0.010305,
+          "10000": 0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          1.5,
+          2.5
+        ],
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        },
+        "fadeNormalize1k": true,
+        "plan": {
+          "kind": "clip",
+          "eq": {
+            "lowDb": 6,
+            "midDb": 0,
+            "highDb": 0
+          },
+          "fade": {
+            "start": 0,
+            "end": 4,
+            "inSec": 1,
+            "outSec": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_clip_mixed",
+      "role": "fx",
+      "build": {
+        "project": {
+          "id": "af08_clip_mixed",
+          "title": "af08_clip_mixed",
+          "videoUri": "file://{DIR}/tones.mp4",
+          "thumbnailUri": null,
+          "duration": 4,
+          "createdAt": "",
+          "updatedAt": "",
+          "trimStart": 0,
+          "trimEnd": 4,
+          "speed": 1,
+          "filter": null,
+          "bgmTrack": null,
+          "textOverlay": null,
+          "textOverlays": [],
+          "aspectRatio": "16:9",
+          "frameLayout": "single",
+          "frameSlots": [],
+          "adjustmentLayers": [],
+          "tracks": [
+            {
+              "id": "video",
+              "type": "video",
+              "label": "video",
+              "clips": [
+                {
+                  "id": "v",
+                  "name": "v",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1,
+                  "audioFadeIn": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            },
+            {
+              "id": "audio",
+              "type": "audio",
+              "label": "audio",
+              "clips": [
+                {
+                  "id": "lk",
+                  "name": "lk",
+                  "sourceUri": "file://{DIR}/tones.mp4",
+                  "duration": 6,
+                  "trimStart": 0,
+                  "trimEnd": 4,
+                  "timelineOffset": 0,
+                  "speed": 1,
+                  "volume": 1,
+                  "audioEq": {
+                    "lowDb": 6,
+                    "midDb": 0,
+                    "highDb": 0
+                  },
+                  "audioFadeIn": 3,
+                  "audioFadeOut": 1
+                }
+              ],
+              "isMuted": false,
+              "isSolo": false,
+              "volume": 1,
+              "color": ""
+            }
+          ]
+        },
+        "settings": {
+          "quality": "medium",
+          "fps": 30,
+          "codec": "h264"
+        }
+      },
+      "expect": {
+        "vs": "af08_clip_ctl",
+        "eqDb": {
+          "100": 5.62363,
+          "1000": 0.010305,
+          "10000": 0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          1.5,
+          2.5
+        ],
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        },
+        "fadeNormalize1k": true,
+        "plan": {
+          "kind": "clip",
+          "eq": {
+            "lowDb": 6,
+            "midDb": 0,
+            "highDb": 0
+          },
+          "fade": {
+            "start": 0,
+            "end": 4,
+            "inSec": 1,
+            "outSec": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_audio_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "audio-0",
+            "kind": "audio",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_audio",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq",
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "audio-0",
+            "kind": "audio",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 6,
+                  "midDb": 0,
+                  "highDb": 0
+                },
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 1,
+                  "outSec": 1
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af08_audio_ctl",
+        "eqDb": {
+          "100": 5.62363,
+          "1000": 0.010305,
+          "10000": 0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          1.5,
+          2.5
+        ],
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        },
+        "fadeNormalize1k": true
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_bgm_ctl",
+      "role": "control",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "bgm-0",
+            "kind": "bgm",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      }
+    },
+    {
+      "id": "AF-DV-08",
+      "name": "af08_bgm",
+      "role": "fx",
+      "plan": {
+        "version": 2,
+        "requires": [
+          "audio.eq",
+          "audio.fade"
+        ],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 4,
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "bgm-0",
+            "kind": "bgm",
+            "segments": [
+              {
+                "uri": "file://{DIR}/tones.mp4",
+                "start": 0,
+                "end": 4,
+                "sourceIn": 0,
+                "sourceOut": 4,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true,
+                "eq": {
+                  "lowDb": 6,
+                  "midDb": 0,
+                  "highDb": 0
+                },
+                "fade": {
+                  "start": 0,
+                  "end": 4,
+                  "inSec": 1,
+                  "outSec": 1
+                }
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "expect": {
+        "vs": "af08_bgm_ctl",
+        "eqDb": {
+          "100": 5.62363,
+          "1000": 0.010305,
+          "10000": 0.000001
+        },
+        "eqTolDb": 1,
+        "window": [
+          1.5,
+          2.5
+        ],
+        "fade": {
+          "start": 0,
+          "end": 4,
+          "inSec": 1,
+          "outSec": 1
+        },
+        "fadeAt": [
+          0.25,
+          0.5,
+          0.75,
+          2,
+          3.25,
+          3.5,
+          3.75
+        ],
+        "fadeTol": 0.05,
+        "fadeEdge": {
+          "ts": [
+            0.02,
+            3.98
+          ],
+          "max": 0.08
+        },
+        "fadeNormalize1k": true
+      }
+    }
+  ],
+  "frameCases": []
+}

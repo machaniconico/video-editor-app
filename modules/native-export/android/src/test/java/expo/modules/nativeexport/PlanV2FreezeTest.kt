@@ -146,9 +146,9 @@ class PlanV2FreezeTest {
   }
 
   @Test fun capabilities_freeze() {
-    val eight = listOf("geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion")
+    val eight = listOf("audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion")
     assertEquals(eight, PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 9, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 12, PlanParser.capabilities.size)
     assertEquals("vector file", eight, root.getAsJsonArray("capabilities").map { it.asString })
     assertEquals("the geometry list does not grow", 2, PlanParser.supportedFeatures.size)
   }

@@ -45,7 +45,7 @@ function defect(message) {
 // Contract constants (SPEC 4.1, 8.3, 10)
 // ---------------------------------------------------------------------------------------------------------------------
 const CAPABILITIES = [
-  "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
+  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const SUPPORTED = ["geom.crop", "geom.flip"];
 const LIMITS = { maxCount: 64, maxEmojiUnits: 64, maxIdUnits: 128, minScale: 0.1, maxScale: 10, maxSizePx: 4096, maxRasterSide: 1024 };
