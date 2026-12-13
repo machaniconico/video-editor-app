@@ -2,6 +2,7 @@ import React, { createContext, useContext, useReducer, useCallback, useEffect, u
 import { newProjectId, openKey, projectStore, shouldAutosave } from "./autosave";
 import type { Keyframe } from "./keyframes";
 import type { AudioEqSettings } from "./audio-pro";
+import type { SpeedRamp } from "./speed-ramp";
 
 // Types
 
@@ -819,6 +820,8 @@ export interface TimelineClip {
   keyframes?: Keyframe[];
   /** Speed curve for variable speed playback */
   speedCurve?: SpeedCurve;
+  /** Speed over normalized source progress within the current trim. */
+  speedRamp?: SpeedRamp;
   /** Reverse playback */
   isReversed?: boolean;
   /** Freeze frame at this time (seconds from clip start, undefined = no freeze) */
