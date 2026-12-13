@@ -4,6 +4,8 @@
  * Timeline positions are timeline seconds; trimStart / trimEnd are source seconds.
  */
 import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { sanitizeSpeedRamp } from "./speed-ramp";
+import { clipEndTimeForEdit as timelineEnd } from "./timeline-seek";
 import { collectSnapAnchors, type SnapPatch } from "./timeline-snap";
 
 const SNAP_DISTANCE_PX = 8;
@@ -16,8 +18,8 @@ const MAX_ROUNDOFF_SECONDS = 1e-9;
 
 export type RippleTrimMode = "trim-left" | "trim-right";
 
-/** Why a ripple trim cannot start. Nothing is written in either case. */
-export type RippleTrimBlock = "overlap" | "invalid";
+/** Why a ripple trim cannot start. Nothing is written when blocked. */
+export type RippleTrimBlock = "overlap" | "invalid" | "unsupported";
 
 /** New geometry for every clip the gesture changes, keyed by clip id within the track. */
 export type RippleTrimPatches = ReadonlyMap<string, SnapPatch>;
@@ -47,8 +49,6 @@ function stepSourceTime(time: number, direction: 1n | -1n): number {
   bits[0] += direction;
   return value[0];
 }
-
-const timelineEnd = (clip: TimelineClip) => clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed;
 
 const hasValidSpan = (clip: TimelineClip) =>
   Number.isFinite(clip.timelineOffset) &&
@@ -84,6 +84,7 @@ const boundaryRoundoff = (first: TimelineClip, second: TimelineClip) =>
  * that without loosening the bound for any other pair.
  */
 const isSplitBoundary = (first: TimelineClip, second: TimelineClip) =>
+  !sanitizeSpeedRamp(first.speedRamp) &&
   first.sourceUri === second.sourceUri &&
   first.speed === second.speed &&
   first.trimEnd === second.trimStart &&
@@ -133,6 +134,7 @@ export function beginRippleTrim({
   const target = clips.find((c) => c.id === clipId);
   // A trim past the end of the source is invalid however slightly; it is not repaired here.
   if (!target || !Number.isFinite(target.duration) || target.trimEnd > target.duration) return invalid;
+  if (sanitizeSpeedRamp(target.speedRamp)) return { ok: false, reason: "unsupported" };
 
   const others = clips.filter((c) => c !== target);
   if (others.some((c) => !endsBefore(target, c) && !endsBefore(c, target))) {
@@ -288,7 +290,9 @@ export function isRippleTrimCurrent(tracks: TimelineTrack[], session: RippleTrim
       clip.timelineOffset !== was.timelineOffset ||
       clip.trimStart !== was.trimStart ||
       clip.trimEnd !== was.trimEnd ||
-      clip.speed !== was.speed
+      clip.speed !== was.speed ||
+      timelineEnd(clip) !== timelineEnd(was) ||
+      Boolean(sanitizeSpeedRamp(clip.speedRamp)) !== Boolean(sanitizeSpeedRamp(was.speedRamp))
     ) {
       return false;
     }

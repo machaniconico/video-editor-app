@@ -136,6 +136,7 @@ const RIPPLE_NOTICE_MS = 2500;
 const RIPPLE_BLOCK_MESSAGES: Record<RippleTrimBlock, string> = {
   overlap: "クリップが重なっているためリップルできません",
   invalid: "クリップ情報が不正なためリップルできません",
+  unsupported: "速度ランプが設定されたクリップはリップルトリムできません",
 };
 const RIPPLE_STALE_MESSAGE = "タイムラインが変わったためリップルを中止しました";
 const ROLL_REJECTION_MESSAGES: Record<RollRejection, string> = {
@@ -1755,8 +1756,8 @@ export function MultiTrackTimeline({
     const isTrimLeft = (isDragging && activeDrag?.mode === "trim-left") || rippleMode === "trim-left";
     const isTrimRight = (isDragging && activeDrag?.mode === "trim-right") || rippleMode === "trim-right";
 
-    const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(clip);
-    let visualTiming = { trimStart, trimEnd, timelineOffset, speed };
+    let visualTiming = sanitizeClipTiming(clip);
+    const { trimStart, trimEnd, timelineOffset, speed } = visualTiming;
 
     if (isTrimLeft) {
       const newTrimStart = Math.max(0, Math.min(trimEnd - 0.5, trimStart + trimLeftDelta));
@@ -1772,7 +1773,7 @@ export function MultiTrackTimeline({
     if (ripple) {
       // All ripple geometry, target and followers alike, comes from the shared preview
       const patch = ripple.session.trackId === track.id ? ripple.patches?.get(clip.id) : undefined;
-      visualTiming = { trimStart, trimEnd, timelineOffset, speed, ...patch };
+      visualTiming = { ...visualTiming, ...patch };
     }
     // Roll moves the shared cut: the left clip's Out and the right clip's In and start
     const rollPair = rollPreview?.pair.trackId === track.id ? rollPreview.pair : null;

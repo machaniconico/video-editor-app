@@ -1,5 +1,6 @@
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { clipSpeed } from "./timeline-seek";
+import { sanitizeSpeedRamp } from "./speed-ramp";
 
 /**
  * Timeline timecode, frame stepping and seeking for the editor preview (pure, no React).
@@ -53,6 +54,7 @@ const unavailable = (reason: string): Timing => ({ map: null, reason });
 
 /** A persisted curve may be malformed: anything but an array of 1x points counts as a ramp. */
 function hasSpeedRamp(clip: TimelineClip): boolean {
+  if (sanitizeSpeedRamp(clip.speedRamp)) return true;
   if (clip.speedCurve == null) return false;
   const points: unknown = clip.speedCurve.points;
   return !Array.isArray(points) || !points.every((p) => p != null && typeof p === "object" && p.speed === 1);

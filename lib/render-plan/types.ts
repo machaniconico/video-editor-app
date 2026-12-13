@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade";
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -61,8 +61,13 @@ export interface VideoLayer {
   segments: VideoSegment[];
 }
 
+export type MotionTransitionType =
+  | "slide-left" | "slide-right" | "slide-up" | "slide-down"
+  | "zoom-in" | "zoom-out"
+  | "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down";
+
 export interface TransitionIn {
-  type: "fade";
+  type: "fade" | MotionTransitionType;
   durationSec: Sec;
 }
 

@@ -15,6 +15,17 @@ export {
   heldSourceUs,
 } from "./transition";
 export type { TransitionPrior } from "./transition";
+export {
+  MOTION_TRANSITION_TYPES,
+  TRANSITION_ZOOM_GAIN,
+  isMotionTransitionType,
+  normalizeMotionTransitionIn,
+  motionEdgePx,
+  motionFrame,
+  motionReveals,
+  motionSourcePoint,
+} from "./transition-motion";
+export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
 export { PlanError } from "./types";
 export type {
@@ -22,6 +33,7 @@ export type {
   AudioSegment,
   Feature,
   KeyEase,
+  MotionTransitionType,
   OpacityKey,
   SegmentKey,
   TransformKey,

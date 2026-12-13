@@ -4,6 +4,10 @@
  */
 import type { TimelineClip } from "./editor-context";
 import { sliceKeyframesForSubclip } from "./keyframe-split";
+import {
+  computeSpeedRampDuration, mapSourceToTimelineTime, mapTimelineToSourceTime,
+  sanitizeSpeedRamp, splitSpeedRamp,
+} from "./speed-ramp";
 
 /** Safe clip speed range; contains the UI range (0.25x-10x) so valid speeds are never changed. */
 export const MIN_CLIP_SPEED = 0.0625;
@@ -13,7 +17,7 @@ export const MAX_TIMELINE_SECONDS = 10_000_000;
 /** Upper bound for ruler ticks, so a tiny interval can never build a huge array. */
 export const MAX_RULER_MARKS = 10_000;
 
-type ClipTiming = Pick<TimelineClip, "trimStart" | "trimEnd" | "timelineOffset" | "speed">;
+type ClipTiming = Pick<TimelineClip, "trimStart" | "trimEnd" | "timelineOffset" | "speed" | "speedRamp">;
 
 /** Clip speed clamped to the safe range; non-finite or non-positive speed plays at 1x. */
 export function clipSpeed(clip: Pick<TimelineClip, "speed">): number {
@@ -40,14 +44,34 @@ export function sanitizeClipTiming(clip: ClipTiming): ClipTiming {
   const timelineOffset = Number.isFinite(clip.timelineOffset) && clip.timelineOffset > 0 ? clip.timelineOffset : 0;
   const trimStart = sanitizeSourceTime(clip.trimStart);
   const trimEnd = Number.isFinite(clip.trimEnd) && clip.trimEnd >= trimStart ? clip.trimEnd : trimStart;
-  return { timelineOffset, trimStart, trimEnd, speed: clipSpeed(clip) };
+  return { timelineOffset, trimStart, trimEnd, speed: clipSpeed(clip), ...(
+    clip.speedRamp ? { speedRamp: sanitizeSpeedRamp(clip.speedRamp) } : {}
+  ) };
+}
+
+function outputDuration(clip: ClipTiming): number {
+  const span = clip.trimEnd - clip.trimStart;
+  return clip.speedRamp ? computeSpeedRampDuration(span, clip.speedRamp) : span / clip.speed;
+}
+
+function sourceOffsetAt(clip: ClipTiming, timelineOffset: number): number {
+  return clip.speedRamp
+    ? mapTimelineToSourceTime(timelineOffset, clip.trimEnd - clip.trimStart, clip.speedRamp)
+    : timelineOffset * clip.speed;
 }
 
 /** Timeline second where the clip ends; always finite. */
 export function clipEndTime(clip: ClipTiming): number {
   const c = sanitizeClipTiming(clip);
-  const length = (c.trimEnd - c.trimStart) / c.speed;
+  const length = outputDuration(c);
   return Math.min(MAX_TIMELINE_SECONDS, Number.isFinite(length) ? c.timelineOffset + Math.max(0, length) : c.timelineOffset);
+}
+
+/** End used by trim gestures, which validate raw constant-speed geometry themselves. */
+export function clipEndTimeForEdit(clip: ClipTiming): number {
+  return sanitizeSpeedRamp(clip.speedRamp)
+    ? clipEndTime(clip)
+    : clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed;
 }
 
 /**
@@ -57,15 +81,17 @@ export function clipEndTime(clip: ClipTiming): number {
 export function splitSourceTime(clip: ClipTiming, time: number): number | undefined {
   const c = sanitizeClipTiming(clip);
   if (!Number.isFinite(time) || time <= c.timelineOffset || time >= clipEndTime(clip)) return undefined;
-  const source = c.trimStart + (time - c.timelineOffset) * c.speed;
+  const source = c.trimStart + sourceOffsetAt(c, time - c.timelineOffset);
   return Number.isFinite(source) && source > c.trimStart && source < c.trimEnd ? source : undefined;
 }
 
 export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineClip, TimelineClip] | undefined {
   const sourceTime = splitSourceTime(clip, time);
   if (sourceTime === undefined) return undefined;
-  const { timelineOffset, trimStart, trimEnd, speed } = sanitizeClipTiming(clip);
+  const timing = sanitizeClipTiming(clip);
+  const { timelineOffset, trimStart, trimEnd, speedRamp } = timing;
   const leftDuration = time - timelineOffset;
+  const ramps = speedRamp && splitSpeedRamp(speedRamp, (sourceTime - trimStart) / (trimEnd - trimStart));
   const leftId = `${clip.id}_L`;
   const rightId = `${clip.id}_R`;
   const left = {
@@ -74,8 +100,14 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
   };
   const right = {
     ...clip, id: rightId, timelineOffset: time, trimStart: sourceTime, trimEnd,
-    keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, (trimEnd - trimStart) / speed - leftDuration, rightId),
+    keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, outputDuration(timing) - leftDuration, rightId),
   };
+  if (ramps) {
+    [left.speedRamp, right.speedRamp] = ramps;
+  } else {
+    delete left.speedRamp;
+    delete right.speedRamp;
+  }
   delete left.audioFadeOut;
   delete right.audioFadeIn;
   return [left, right];
@@ -127,7 +159,7 @@ export function timelineToSourceTime<C extends ClipTiming>(
   const clip = clipAtTimelineTime(clips, t);
   if (!clip) return { clip, sourceTime: t };
   const c = sanitizeClipTiming(clip);
-  const raw = c.trimStart + (t - c.timelineOffset) * c.speed;
+  const raw = c.trimStart + sourceOffsetAt(c, t - c.timelineOffset);
   return { clip, sourceTime: Number.isFinite(raw) ? Math.max(c.trimStart, Math.min(c.trimEnd, raw)) : c.trimStart };
 }
 
@@ -142,7 +174,10 @@ export interface PlaybackPosition<C> {
 
 function toTimeline(clip: ClipTiming, sourceTime: number): number {
   const c = sanitizeClipTiming(clip);
-  const t = c.timelineOffset + (sourceTime - c.trimStart) / c.speed;
+  const sourceOffset = sourceTime - c.trimStart;
+  const t = c.timelineOffset + (c.speedRamp
+    ? mapSourceToTimelineTime(sourceOffset, c.trimEnd - c.trimStart, c.speedRamp)
+    : sourceOffset / c.speed);
   return Number.isFinite(t) ? Math.min(MAX_TIMELINE_SECONDS, Math.max(0, t)) : c.timelineOffset;
 }
 

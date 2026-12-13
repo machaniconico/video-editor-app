@@ -3,8 +3,9 @@
  * neighbours, when touching, absorb the same timeline delta at their inside edges.
  */
 import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { sanitizeSpeedRamp } from "./speed-ramp";
 import { rollClipsMeet, stepTimelineTime, timelineUlp } from "./timeline-roll";
-import { MAX_TIMELINE_SECONDS } from "./timeline-seek";
+import { clipEndTimeForEdit as endOf, MAX_TIMELINE_SECONDS } from "./timeline-seek";
 import { collectSnapAnchors, type SnapPatch } from "./timeline-snap";
 
 const MIN_TRIM_SECONDS = 0.5;
@@ -12,7 +13,7 @@ const MIN_NORMAL = 2 ** -1022;
 const SNAP_DISTANCE_PX = 8;
 const SNAP_MAX_SECONDS = 0.25;
 
-type SlideClip = Readonly<Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed" | "timelineOffset">>;
+type SlideClip = Readonly<Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed" | "timelineOffset" | "speedRamp">>;
 
 export type SlideBlockReason = "invalid" | "locked" | "overlap" | "unsupported";
 
@@ -40,11 +41,10 @@ export interface SlideCommand {
 
 const isTime = (time: number) => Number.isFinite(time) && (time === 0 || time >= MIN_NORMAL);
 const lengthOf = (clip: SlideClip) => (clip.trimEnd - clip.trimStart) / clip.speed;
-const endOf = (clip: SlideClip) => clip.timelineOffset + lengthOf(clip);
 const roundoff = (time: number) => Math.min(1e-9, 4 * timelineUlp(time));
 const hasSpan = (clip: SlideClip) => {
   const length = lengthOf(clip);
-  const end = clip.timelineOffset + length;
+  const end = endOf(clip);
   return length >= MIN_NORMAL && isTime(clip.timelineOffset) && Number.isFinite(end) && end > clip.timelineOffset;
 };
 
@@ -53,7 +53,7 @@ const validClip = (clip: SlideClip) =>
   clip.speed > 0 && clip.trimEnd <= clip.duration && hasSpan(clip);
 
 function supportsSlide(clip: TimelineClip): boolean {
-  if (clip.isReversed || clip.freezeFrameAt != null) return false;
+  if (clip.isReversed || clip.freezeFrameAt != null || sanitizeSpeedRamp(clip.speedRamp)) return false;
   const curve: unknown = clip.speedCurve;
   if (curve == null) return true;
   if (typeof curve !== "object" || !("points" in curve) || !Array.isArray(curve.points)) return false;
@@ -64,8 +64,8 @@ function supportsSlide(clip: TimelineClip): boolean {
   });
 }
 
-function freezeClip({ id, sourceUri, duration, trimStart, trimEnd, speed, timelineOffset }: TimelineClip): SlideClip {
-  return { id, sourceUri, duration, trimStart, trimEnd, speed, timelineOffset };
+function freezeClip({ id, sourceUri, duration, trimStart, trimEnd, speed, timelineOffset, speedRamp }: TimelineClip): SlideClip {
+  return { id, sourceUri, duration, trimStart, trimEnd, speed, timelineOffset, speedRamp };
 }
 
 /**

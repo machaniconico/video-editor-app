@@ -525,7 +525,7 @@ describe("buildRenderPlan と trans.fade (TF-B-14〜25)", () => {
     loadTransition();
     const plain = plainJson();
     const dropped: [string, unknown][] = [
-      ...NON_FADE.map((type): [string, unknown] => [`type ${type}`, { type, duration: 0.5 }]),
+      ...NON_FADE.filter((type) => !/^(slide|zoom|wipe)-/.test(type)).map((type): [string, unknown] => [`type ${type}`, { type, duration: 0.5 }]),
       ["duration NaN", FADE(Number.NaN)],
       ["duration 0", FADE(0)],
       ["duration -1", FADE(-1)],
@@ -667,7 +667,7 @@ describe("共有ベクタ (TF-B-26) と定数 (TF-B-27)", () => {
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
     const { transitionProgress, fadeMix, transitionPrior, transitionWindowUs, heldSourceUs } = loadTransition();
 
-    expect(vectors.capabilities).toStrictEqual([...SEVEN, "overlay.sticker"].sort());
+    expect(vectors.capabilities).toStrictEqual([...SEVEN, "overlay.sticker", "trans.motion"].sort());
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
 
     expect(vectors.progress.exact.length).toBeGreaterThanOrEqual(200);

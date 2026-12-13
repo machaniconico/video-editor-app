@@ -123,7 +123,7 @@ enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"]
+  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
@@ -178,7 +178,10 @@ enum PlanParser {
     if video.contains(where: { $0.look != nil }) { used.insert("look.lut33") }
     if hasStickers { used.insert("overlay.sticker") }
     if video.contains(where: { $0.freezeAt != nil }) { used.insert("time.freeze") }
-    if video.contains(where: { $0.transitionIn != nil }) { used.insert("trans.fade") }
+    if video.contains(where: { $0.transitionIn?.type == "fade" }) { used.insert("trans.fade") }
+    if video.contains(where: { $0.transitionIn.map { TransitionMotionMath.isMotion($0.type) } ?? false }) {
+      used.insert("trans.motion")
+    }
     guard Set(requires) == used else { throw invalid }
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     let texts = try objects(root["texts"]).map(text)
@@ -676,10 +679,11 @@ enum PlanParser {
       var transition: TransitionIn?
       if v2, let raw = segment["transitionIn"] {
         guard !audio, let value = raw as? JSONObject, Set(value.keys) == ["type", "durationSec"],
-              value["type"] as? String == "fade" else { throw invalid }
+              let type = value["type"] as? String,
+              type == "fade" || TransitionMotionMath.isMotion(type) else { throw invalid }
         let duration = try number(value["durationSec"])
         guard duration > 0, duration <= end - start else { throw invalid }
-        transition = TransitionIn(type: "fade", durationSec: duration)
+        transition = TransitionIn(type: type, durationSec: duration)
       }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,

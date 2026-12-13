@@ -1,9 +1,10 @@
-import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
+import { Platform, Text, View, Pressable, ScrollView, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import type { TimelineTrack, ClipMask } from "@/lib/editor-context";
+import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey, type ChromaKeySettings } from "@/lib/chroma-key";
+import type { TimelineClip, ClipMask } from "@/lib/editor-context";
 import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
@@ -24,21 +25,159 @@ type MaskFxPanelStyles = {
 type ClipPanelProps = {
   colors: ThemeColorPalette;
   styles: MaskFxPanelStyles;
-  tracks: TimelineTrack[];
   selectedClipId: string | null;
+  clip: TimelineClip | undefined;
 };
 
 type MaskPanelProps = ClipPanelProps & {
   onApply: () => void;
-  updateSelectedClip: (updates: Partial<TimelineTrack["clips"][0]>) => void;
+  updateSelectedClip: (updates: Partial<TimelineClip>) => void;
 };
 
-type FxControlPanelProps = Omit<ClipPanelProps, "tracks"> & {
-  /** Selected clip, with keyframes already sorted by time by the editor render. */
-  clip: TimelineTrack["clips"][0] | undefined;
+const CHROMA_KEY_STEPPERS = [
+  { field: "similarity", label: "類似度" },
+  { field: "smoothness", label: "境界の滑らかさ" },
+  { field: "spillSuppression", label: "スピル抑制" },
+] as const;
+
+const LEGACY_KEY_COLOR_PRESETS = [
+  { label: "青（原色）", color: "#0000FF" },
+  { label: "レッド", color: "#FF0000" },
+  { label: "シアン", color: "#00FFFF" },
+  { label: "ブラック", color: "#000000" },
+] as const;
+
+type ChromaKeyControlsProps = {
+  colors: ThemeColorPalette;
+  settings: ChromaKeySettings | undefined;
+  onChange: (settings: ChromaKeySettings) => void;
+  showAdditionalPresets?: boolean;
 };
 
-export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, updateSelectedClip }: MaskPanelProps) {
+export function ChromaKeyControls({ colors, settings, onChange, showAdditionalPresets }: ChromaKeyControlsProps) {
+  const enabled = settings?.enabled === true;
+  const values = sanitizeChromaKey({ ...settings, enabled: true }) ?? DEFAULT_CHROMA_KEY;
+  const hasStandardPreset = CHROMA_KEY_COLOR_PRESETS.some(({ color }) => color === values.keyColor);
+  const extraPresets = showAdditionalPresets ? LEGACY_KEY_COLOR_PRESETS : hasStandardPreset ? [] : [
+    LEGACY_KEY_COLOR_PRESETS.find(({ color }) => color === values.keyColor)
+      ?? { label: values.keyColor, color: values.keyColor },
+  ];
+  const onPrimary = readableTextOn(colors.primary);
+  const neutral = { backgroundColor: colors.surface, borderColor: colors.muted };
+  const selected = { backgroundColor: colors.primary, borderColor: colors.primary };
+
+  return (
+    <View style={[chromaStyles.section, { borderTopColor: colors.border }]}>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityLabel="クロマキー（背景透過）"
+        accessibilityState={{ checked: enabled }}
+        onPress={() => onChange({ ...values, enabled: !enabled })}
+        style={({ pressed }) => [chromaStyles.control, chromaStyles.switchRow, enabled ? selected : neutral,
+          pressed && { borderColor: enabled ? onPrimary : colors.foreground }]}
+      >
+        <Text style={[chromaStyles.switchTitle, { color: enabled ? onPrimary : colors.foreground }]}>クロマキー（背景透過）</Text>
+        <Text style={[chromaStyles.label, { color: enabled ? onPrimary : colors.foreground }]}>{enabled ? "ON" : "OFF"}</Text>
+      </Pressable>
+
+      {enabled && (
+        <>
+          <Text style={[chromaStyles.label, { color: colors.foreground }]}>キー色</Text>
+          <View style={chromaStyles.presets}>
+            {[...CHROMA_KEY_COLOR_PRESETS, ...extraPresets].map(({ color, label }) => {
+              const active = values.keyColor === color;
+              return (
+                <Pressable
+                  key={color}
+                  accessibilityRole="button"
+                  accessibilityLabel={`キー色 ${label}`}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => onChange({ ...values, enabled, keyColor: color })}
+                  style={({ pressed }) => [chromaStyles.control, chromaStyles.chip, active ? selected : neutral,
+                    pressed && { borderColor: active ? onPrimary : colors.foreground }]}
+                >
+                  <View accessible={false} style={[chromaStyles.swatch, { backgroundColor: color, borderColor: active ? onPrimary : colors.muted }]} />
+                  <Text style={[chromaStyles.label, { color: active ? onPrimary : colors.foreground }]}>{active ? `✓ ${label}` : label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {CHROMA_KEY_STEPPERS.map(({ field, label }) => {
+            const value = values[field];
+            return (
+              <View key={field} style={chromaStyles.stepper}>
+                <Text style={[chromaStyles.label, chromaStyles.stepperLabel, { color: colors.foreground }]}>{label}</Text>
+                <View style={chromaStyles.stepperControls}>
+                  {([-5, 5] as const).map((step) => {
+                    const next = Math.min(100, Math.max(0, value + step));
+                    const disabled = next === value;
+                    return (
+                      <Pressable
+                        key={step}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${label}を${step < 0 ? "5%下げる" : "5%上げる"}`}
+                        accessibilityState={{ disabled }}
+                        disabled={disabled}
+                        onPress={() => onChange({ ...values, enabled, [field]: next })}
+                        style={({ pressed }) => [chromaStyles.control, neutral,
+                          pressed && { borderColor: colors.foreground }, disabled && { opacity: 0.45 }]}
+                      >
+                        <Text style={[chromaStyles.step, { color: colors.foreground }]}>{step < 0 ? "−" : "+"}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  <Text
+                    accessibilityLabel={`${label} ${value}%`}
+                    accessibilityLiveRegion="polite"
+                    style={[chromaStyles.label, chromaStyles.stepperValue, { color: colors.foreground }]}
+                  >{Number(value.toFixed(2))}%</Text>
+                </View>
+              </View>
+            );
+          })}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="クロマキー設定をリセット"
+            onPress={() => onChange({ ...DEFAULT_CHROMA_KEY, enabled })}
+            style={({ pressed }) => [chromaStyles.control, chromaStyles.reset, neutral,
+              pressed && { borderColor: colors.foreground }]}
+          >
+            <Text style={[chromaStyles.label, { color: colors.foreground }]}>リセット</Text>
+          </Pressable>
+          <Text style={[chromaStyles.note, { color: colors.foreground }]}>
+            設定はプロジェクトに保存されます。プレビューへの反映とネイティブ書き出しへの適用は未対応です。
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+const chromaStyles = StyleSheet.create({
+  section: { borderTopWidth: 1, marginTop: 4, paddingTop: 12, marginBottom: 12, gap: 8 },
+  control: {
+    minWidth: Platform.OS === "android" ? 48 : 44,
+    minHeight: Platform.OS === "android" ? 48 : 44,
+    borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center",
+  },
+  switchRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 4, gap: 8 },
+  switchTitle: { flex: 1, fontSize: 14, fontWeight: "700" },
+  label: { fontSize: 13, fontWeight: "600" },
+  presets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { flexDirection: "row", gap: 8, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "100%" },
+  swatch: { width: 14, height: 14, borderRadius: 4, borderWidth: 1 },
+  stepper: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  stepperLabel: { flexGrow: 1 },
+  stepperControls: { flexDirection: "row", alignItems: "center", gap: 8 },
+  step: { fontSize: 18, fontWeight: "700" },
+  stepperValue: { minWidth: 48, textAlign: "right", fontVariant: ["tabular-nums"] },
+  reset: { alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 4 },
+  note: { fontSize: 12, lineHeight: 18 },
+});
+
+export function MaskPanel({ colors, styles, onApply, clip, selectedClipId, updateSelectedClip }: MaskPanelProps) {
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
@@ -48,13 +187,12 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
       </View>
     );
   }
-  const clip = tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId);
   if (!clip) return null;
   const clipMasks = clip.masks ?? [];
 
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-      <View style={styles.panelInner}>
+      <View style={[styles.panelInner, { flex: undefined }]}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>マスク</Text>
 
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
@@ -141,6 +279,8 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
           </View>
         ))}
 
+        <ChromaKeyControls colors={colors} settings={clip.chromaKey} onChange={(chromaKey) => updateSelectedClip({ chromaKey })} />
+
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 4 }, pressed && { opacity: 0.9 }]}>
           <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
@@ -149,7 +289,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
   );
 }
 
-export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxControlPanelProps) {
+export function FxControlPanel({ colors, styles, clip, selectedClipId }: ClipPanelProps) {
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
@@ -160,6 +300,7 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxContr
     );
   }
   if (!clip) return null;
+  const chromaKey = sanitizeChromaKey(clip.chromaKey);
 
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
@@ -208,11 +349,11 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxContr
         )}
 
         {/* Chroma Key */}
-        {clip.chromaKey?.enabled && (
+        {chromaKey && (
           <>
             <Text style={[styles.subLabel, { color: colors.foreground, fontWeight: "700" }]}>クロマキー</Text>
             <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 8 }}>
-              カラー: {clip.chromaKey.color} | 許容: {clip.chromaKey.similarity}% | 滑らか: {clip.chromaKey.smoothness}%
+              キー色 {chromaKey.keyColor}・類似度 {chromaKey.similarity}%・境界 {chromaKey.smoothness}%・スピル抑制 {chromaKey.spillSuppression}%
             </Text>
           </>
         )}

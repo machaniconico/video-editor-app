@@ -4,6 +4,8 @@
  * "Cut" values are timeline seconds; trimStart / trimEnd / duration are source seconds.
  */
 import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { sanitizeSpeedRamp } from "./speed-ramp";
+import { clipEndTimeForEdit as timelineEnd } from "./timeline-seek";
 import { collectSnapAnchors } from "./timeline-snap";
 
 const SNAP_DISTANCE_PX = 8;
@@ -105,9 +107,7 @@ function isNextTo(a: number, b: number, direction: number): boolean {
   return middle === a || middle === b;
 }
 
-type RollTiming = Pick<TimelineClip, "timelineOffset" | "trimStart" | "trimEnd" | "speed" | "sourceUri" | "duration">;
-
-const timelineEnd = (clip: RollTiming) => clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed;
+type RollTiming = Pick<TimelineClip, "timelineOffset" | "trimStart" | "trimEnd" | "speed" | "sourceUri" | "duration" | "speedRamp">;
 
 /**
  * The exact end of the stored values as `high + low`, with `high` the nearest
@@ -133,6 +133,7 @@ function exactEnd(clip: RollTiming): { high: number; low: number } | null {
  */
 function endsAt(clip: RollTiming, time: number): boolean {
   if (time === timelineEnd(clip)) return true;
+  if (sanitizeSpeedRamp(clip.speedRamp)) return false;
   const exact = exactEnd(clip);
   if (!exact) return false;
   return time === exact.high || (exact.low !== 0 && isNextTo(exact.high, time, Math.sign(exact.low)));
@@ -161,10 +162,14 @@ function meets(prev: RollTiming, next: RollTiming): boolean {
   if (!(next.timelineOffset > prev.timelineOffset)) return false;
   if (endsAt(prev, next.timelineOffset)) return true;
   if (!isSourceContinuation(prev, next)) return false;
+  const gap = Math.abs(next.timelineOffset - timelineEnd(prev));
+  if (sanitizeSpeedRamp(prev.speedRamp)) {
+    // Reintegrating a split ramp can shift its end by a few ulps.
+    return !!sanitizeSpeedRamp(next.speedRamp) && gap <= Math.min(1e-9, 4 * ulp(next.timelineOffset));
+  }
   if (prev.trimStart + (next.timelineOffset - prev.timelineOffset) * prev.speed !== prev.trimEnd) return false;
   // Coarse source times must not hide a real gap or overlap of a microsecond.
   // One step at the start allows for how a start entered as end ± 0.000001 was rounded.
-  const gap = Math.abs(next.timelineOffset - timelineEnd(prev));
   return gap + ulp(next.timelineOffset) < SPLIT_GAP_LIMIT_SECONDS;
 }
 
@@ -200,7 +205,7 @@ function memberRejection(clip: TimelineClip): RollRejection | null {
         return speed === 1 && typeof position === "number" && position >= 0 && position <= 1;
       })
     );
-  if (hasRamp || clip.isReversed || clip.freezeFrameAt != null) return "unsupported";
+  if (hasRamp || sanitizeSpeedRamp(clip.speedRamp) || clip.isReversed || clip.freezeFrameAt != null) return "unsupported";
   return null;
 }
 

@@ -1,9 +1,10 @@
 import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { ChromaKeyControls } from "@/components/editor/mask-fx-panels";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import { BLEND_MODE_LABELS, DEFAULT_CHROMA_KEY, type TimelineTrack } from "@/lib/editor-context";
+import { BLEND_MODE_LABELS, type TimelineTrack } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the clip tools panel. */
@@ -14,8 +15,6 @@ type ClipToolsPanelStyles = {
   subLabel: TextStyle;
   miniChip: ViewStyle;
   animChip: ViewStyle;
-  colorRow: ViewStyle;
-  colorDotSmall: ViewStyle;
   sliderRow: ViewStyle;
   sliderLabel: TextStyle;
   sliderTrack: ViewStyle;
@@ -193,85 +192,12 @@ export function ClipToolsPanel({
           </View>
         </ScrollView>
 
-        {/* Chroma Key */}
-        <Text style={[styles.subLabel, { color: colors.muted }]}>クロマキー（グリーンスクリーン）</Text>
-        <Pressable
-          onPress={() => {
-            const current = clip.chromaKey;
-            if (current?.enabled) {
-              updateSelectedClip({ chromaKey: { ...current, enabled: false } });
-            } else {
-              updateSelectedClip({ chromaKey: { ...(current ?? DEFAULT_CHROMA_KEY), enabled: true } });
-            }
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          }}
-          style={({ pressed }) => [
-            styles.effectRow,
-            { borderColor: clip.chromaKey?.enabled ? colors.success : colors.border, backgroundColor: clip.chromaKey?.enabled ? `${colors.success}10` : "transparent", marginBottom: 8 },
-            pressed && { opacity: 0.7 },
-          ]}
-        >
-          <IconSymbol name="square.on.square.dashed" size={20} color={clip.chromaKey?.enabled ? colors.success : colors.muted} />
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ color: clip.chromaKey?.enabled ? colors.success : colors.foreground, fontSize: 14, fontWeight: "600" }}>クロマキー</Text>
-            <Text style={{ color: colors.muted, fontSize: 11 }}>背景色を透過</Text>
-          </View>
-          <Text style={{ color: clip.chromaKey?.enabled ? colors.success : colors.muted, fontSize: 12, fontWeight: "600" }}>
-            {clip.chromaKey?.enabled ? "ON" : "OFF"}
-          </Text>
-        </Pressable>
-
-        {clip.chromaKey?.enabled && (
-          <>
-            {/* Key color selection */}
-            <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 4 }}>キーカラー</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-              <View style={styles.colorRow}>
-                {["#00FF00", "#0000FF", "#FF0000", "#00FFFF", "#FF00FF", "#FFFFFF", "#000000"].map((c) => (
-                  <Pressable
-                    key={c}
-                    onPress={() => updateSelectedClip({ chromaKey: { ...clip.chromaKey!, color: c } })}
-                    style={[
-                      styles.colorDotSmall,
-                      { backgroundColor: c },
-                      clip.chromaKey?.color === c && { borderColor: colors.primary, borderWidth: 2 },
-                    ]}
-                  />
-                ))}
-              </View>
-            </ScrollView>
-
-            {/* Similarity */}
-            <View style={styles.sliderRow}>
-              <Text style={[styles.sliderLabel, { color: colors.muted }]}>許容</Text>
-              <Pressable onPress={() => updateSelectedClip({ chromaKey: { ...clip.chromaKey!, similarity: Math.max(0, (clip.chromaKey?.similarity ?? 40) - 5) } })} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
-              </Pressable>
-              <View style={styles.sliderTrack}>
-                <View style={[styles.sliderFill, { width: `${clip.chromaKey?.similarity ?? 40}%`, backgroundColor: colors.success }]} />
-              </View>
-              <Pressable onPress={() => updateSelectedClip({ chromaKey: { ...clip.chromaKey!, similarity: Math.min(100, (clip.chromaKey?.similarity ?? 40) + 5) } })} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-              </Pressable>
-              <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600", width: 36, textAlign: "center" }}>{clip.chromaKey?.similarity ?? 40}%</Text>
-            </View>
-
-            {/* Smoothness */}
-            <View style={styles.sliderRow}>
-              <Text style={[styles.sliderLabel, { color: colors.muted }]}>滑らか</Text>
-              <Pressable onPress={() => updateSelectedClip({ chromaKey: { ...clip.chromaKey!, smoothness: Math.max(0, (clip.chromaKey?.smoothness ?? 10) - 5) } })} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
-              </Pressable>
-              <View style={styles.sliderTrack}>
-                <View style={[styles.sliderFill, { width: `${clip.chromaKey?.smoothness ?? 10}%`, backgroundColor: colors.success }]} />
-              </View>
-              <Pressable onPress={() => updateSelectedClip({ chromaKey: { ...clip.chromaKey!, smoothness: Math.min(100, (clip.chromaKey?.smoothness ?? 10) + 5) } })} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-              </Pressable>
-              <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600", width: 36, textAlign: "center" }}>{clip.chromaKey?.smoothness ?? 10}%</Text>
-            </View>
-          </>
-        )}
+        <ChromaKeyControls
+          colors={colors}
+          settings={clip.chromaKey}
+          onChange={(chromaKey) => updateSelectedClip({ chromaKey })}
+          showAdditionalPresets
+        />
 
         {/* Crop */}
         <Text style={[styles.subLabel, { color: colors.muted, marginTop: 4 }]}>クロップ</Text>

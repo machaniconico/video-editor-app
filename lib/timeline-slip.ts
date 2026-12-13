@@ -3,6 +3,7 @@
  * trimStart / trimEnd / duration are source seconds; timelineOffset is timeline seconds.
  */
 import type { TimelineClip, TimelineTrack, TrackType } from "./editor-context";
+import { sanitizeSpeedRamp } from "./speed-ramp";
 
 /** Source seconds moved by one press of the earlier / later controls. */
 export const SLIP_STEP_SECONDS = 0.5;
@@ -169,7 +170,9 @@ export function getSlipBlockReason(
   // 0 is a real freeze position, so test for presence rather than truthiness.
   if (clip.freezeFrameAt != null) return "freeze";
   // Only an absent or well-formed constant curve is inactive; anything else, including malformed data, counts as a ramp.
-  if (clip.speedCurve != null && !isInactiveConstantCurve(clip.speedCurve)) return "speed-ramp";
+  if (sanitizeSpeedRamp(clip.speedRamp) || (clip.speedCurve != null && !isInactiveConstantCurve(clip.speedCurve))) {
+    return "speed-ramp";
+  }
   const { duration, trimStart, trimEnd, speed, timelineOffset } = clip;
   if (
     ![duration, trimStart, trimEnd, speed, timelineOffset].every(Number.isFinite) ||

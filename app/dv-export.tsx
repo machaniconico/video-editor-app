@@ -23,6 +23,9 @@ const transformVectors: Pick<TransformVectors, "cases" | "frameCases"> =
 type TransitionVectors = typeof import("@/modules/native-export/test-vectors/transition-v2-dv.json");
 const transitionVectors: Pick<TransitionVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/transition-v2-dv.json") : { cases: [], frameCases: [] };
+type MotionVectors = typeof import("@/modules/native-export/test-vectors/transition-motion-v2-dv.json");
+const motionVectors: Pick<MotionVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/transition-motion-v2-dv.json") : { cases: [], frameCases: [] };
 
 function stickerCases() {
   const duration = 3;
@@ -131,6 +134,7 @@ function adjustCases() {
 const planVectors = {
   transform: transformVectors,
   transition: transitionVectors,
+  "trans-motion": motionVectors,
   sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
   adjust: { cases: __DEV__ ? adjustCases() : [], frameCases: [] },
 };
@@ -1118,6 +1122,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     key: "透明度キーフレーム検証",
     transform: "変形キーフレーム検証",
     transition: "フェード切替検証",
+    "trans-motion": "ワイプ・スライド・ズーム切替検証",
     sticker: "ステッカー書き出し検証",
     adjust: "調整レイヤー書き出し検証",
     reverse: "逆再生書き出し検証",
@@ -1168,6 +1173,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
+  if (set === "trans-motion" || set === "transition-motion") return <KeyVerifyScreen key="trans-motion" planSet="trans-motion" />;
   if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;

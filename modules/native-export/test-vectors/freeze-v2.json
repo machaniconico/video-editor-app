@@ -2,7 +2,7 @@
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-freeze-spec.md section 6.3 as amended by render-plan-v2-freeze-acceptance-amendment.md B.1 (hand transcribed; never produced by running an implementation)",
   "expansion": "Plan texts are templates. {{<blob>.id}} and {{<blob>.data}} are replaced by the values of blobs.<blob> in look-v2.json. Only FV-01 uses them.",
-  "capabilities": ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"],
+  "capabilities": ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
   "parse": [
     {
       "id": "FV-01",

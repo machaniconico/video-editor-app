@@ -27,7 +27,7 @@ import {
   removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
   updateAdjustmentLayer, type AdjustmentLayer, type AdjustmentLayerPatch,
 } from "@/lib/adjustment-layers";
-import { compoundSpeedRange, flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
+import { flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
@@ -38,7 +38,7 @@ import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
-import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
+import { buildApplyUpdates, buildSyncPayload, deriveForKey, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
@@ -95,13 +95,13 @@ export default function EditorScreen() {
   const [tracks, setTracks] = useState<TimelineTrack[]>(initial?.tracks ?? []);
   const [adjustmentLayers, setAdjustmentLayers] = useState(initial?.adjustmentLayers);
   const playbackTracks = useMemo(() => flattenCompoundClips(tracks), [tracks]);
-  // Speed/trim panels show the values stored on the clip they edit (first clip of the first
-  // video track, same definition as syncToVideoTrack and the saved project.speed/trim).
+  // Legacy project timing mirrors the first clip of the first video track.
   const panelClip = legacyFromTracks(tracks);
   const speed = panelClip.speed ?? project?.speed ?? 1;
   const trimStart = panelClip.trimStart ?? project?.trimStart ?? 0;
   const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [, setSelectedTransition] = useState<TransitionType>("none");
   const [transitionDuration, setTransitionDuration] = useState(0.5);
   const [activeKeyframeProperty, setActiveKeyframeProperty] = useState<KeyframeProperty>("x");
@@ -129,16 +129,6 @@ export default function EditorScreen() {
 
   // Current playback position for timeline playhead
   const [currentPlaybackTime, setCurrentPlaybackTime] = useState(0);
-
-  // Helper: speed/trim panels edit the first clip of the first video track (clamped; see lib/editor-sync.ts)
-  const syncToVideoTrack = useCallback((updates: { speed?: number; trimStart?: number; trimEnd?: number }) => {
-    setTracks((prev) => {
-      const first = prev.find((track) => track.type === "video")?.clips[0];
-      if (updates.speed === undefined || !isCompoundClip(first)) return editFirstVideoClip(prev, updates);
-      const { min, max } = compoundSpeedRange(first);
-      return editFirstVideoClip(prev, { ...updates, speed: Math.max(min, Math.min(max, updates.speed)) });
-    });
-  }, []);
 
   // Directly-manipulated model state (timeline clips, keyframes, clip tools, "apply to all",
   // overlays, stickers, markers) lives in local state; commit the fields the user changed since
@@ -380,8 +370,9 @@ export default function EditorScreen() {
     if (edit.beatMarkers) setBeatMarkers(edit.beatMarkers);
   }, [dispatch]);
 
-  const selectClip = useCallback((clipId: string | null, nextTracks: TimelineTrack[]) => {
+  const selectClip = useCallback((clipId: string | null, nextTracks: TimelineTrack[], trackId: string | null) => {
     setSelectedClipId(clipId);
+    setSelectedTrackId(trackId);
     const transition = transitionPanelState(nextTracks, clipId);
     setSelectedTransition(transition.type);
     setTransitionDuration(transition.duration);
@@ -393,7 +384,7 @@ export default function EditorScreen() {
     const result = nestClips(current.tracks, trackId, clipIds, { id });
     if (!result.ok) return;
     commitLiveEdit(current, { tracks: result.tracks });
-    selectClip(result.clipId, result.tracks);
+    selectClip(result.clipId, result.tracks, trackId);
   }, [commitLiveEdit, selectClip]);
 
   const commitUnnest = useCallback((trackId: string, clipId: string) => {
@@ -402,7 +393,7 @@ export default function EditorScreen() {
     const result = unnestClip(current.tracks, clipId, trackId);
     if (!result.ok) return;
     commitLiveEdit(current, { tracks: result.tracks });
-    selectClip(result.clipIds[0] ?? null, result.tracks);
+    selectClip(result.clipIds[0] ?? null, result.tracks, trackId);
   }, [commitLiveEdit, selectClip]);
 
   const commitAdjustment = useCallback((change: (layers: readonly AdjustmentLayer[]) => AdjustmentLayer[]) => {
@@ -950,7 +941,7 @@ export default function EditorScreen() {
       onTracksChange={(newTracks) => {
         setTracks(newTracks);
       }}
-      onClipSelect={(_trackId, clipId) => selectClip(clipId || null, tracks)}
+      onClipSelect={(trackId, clipId) => selectClip(clipId || null, tracks, trackId || null)}
       selectedClipId={selectedClipId}
       isLandscape={isLandscape}
       textOverlays={textOverlays}
@@ -978,8 +969,8 @@ export default function EditorScreen() {
   };
 
   const panel = !isFullscreenPreview && renderEditorToolPanel({
-    activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId,
-    currentPlaybackTime, trimStart, trimEnd, speed, formatTime, syncToVideoTrack, updateSelectedClip,
+    activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
+    currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     filter: { selectedFilter, setSelectedFilter },
     text: {
       textOverlays, setTextOverlays, selectedTextId, setSelectedTextId, selectedOverlay,

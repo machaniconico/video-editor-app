@@ -104,7 +104,7 @@ describe("reverse-v2.json (RV-B-49〜51)", () => {
   it("RV-B-49 ファイルの骨格・定数・必須 id(§10.2・§10.3)", () => {
     const v = load();
     expect(v.schema).toBe(1);
-    expect(v.capabilities).toStrictEqual([...SEVEN, "overlay.sticker"].sort());
+    expect(v.capabilities).toStrictEqual([...SEVEN, "overlay.sticker", "trans.motion"].sort());
     expect(v.reverseVersion).toBe(1);
     expect(v.limits).toStrictEqual({ maxWindowUs: 60_000_000, maxSourceUs: 86_400_000_000, maxLongEdge: 1920, maxShortEdge: 1080, ptsToleranceUs: 1000 });
 

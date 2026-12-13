@@ -175,7 +175,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
       return;
     }
     const { plan, json } = cached;
-    if (!plan.requires?.some((feature) => feature === "key.opacity" || feature === "key.transform" || feature === "trans.fade")) {
+    if (!plan.requires?.some((feature) => feature === "key.opacity" || feature === "key.transform" || feature === "trans.fade" || feature === "trans.motion")) {
       reset(inactive);
       return;
     }

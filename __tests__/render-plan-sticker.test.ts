@@ -434,7 +434,7 @@ describe("共有ベクタ (ST-B-15)", () => {
     expect(existsSync(path), "sticker-v2.json がありません。`node scripts/gen-sticker-vectors.mjs` で生成してください").toBe(true);
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
 
-    expect(vectors.capabilities).toStrictEqual(EIGHT);
+    expect(vectors.capabilities).toStrictEqual([...EIGHT, "trans.motion"]);
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
     expect(vectors.limits).toStrictEqual({
       maxCount: 64, maxEmojiUnits: 64, maxIdUnits: 128, minScale: 0.1, maxScale: 10, maxSizePx: 4096, maxRasterSide: 1024,

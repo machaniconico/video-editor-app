@@ -18,7 +18,7 @@ import { AudioToolsPanel } from "@/components/editor/audio-tools-panel";
 import { MarkersPanel } from "@/components/editor/markers-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
-import { isCompoundClip } from "@/lib/compound-clips";
+import { compoundSpeedRange, isCompoundClip } from "@/lib/compound-clips";
 import type { TimelineTrack } from "@/lib/editor-context";
 import { BGM_TRACKS, FILTERS, type PanelType } from "./editor-options";
 import { editorStyles as styles } from "./editor-styles";
@@ -36,12 +36,11 @@ type EditorToolPanelProps = {
   tracks: TimelineTrack[];
   setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
   selectedClipId: string | null;
+  selectedTrackId: string | null;
   currentPlaybackTime: number;
   trimStart: number;
   trimEnd: number;
-  speed: number;
   formatTime: (seconds: number) => string;
-  syncToVideoTrack: ComponentProps<typeof SpeedPanel>["syncToVideoTrack"];
   updateSelectedClip: ComponentProps<typeof ClipToolsPanel>["updateSelectedClip"];
   filter: Omit<PanelOptions<typeof FilterPanel>, "filters">;
   text: PanelOptions<typeof TextPanel>;
@@ -61,8 +60,8 @@ type EditorToolPanelProps = {
 // Called while the screen builds its tree: the audio and FX panels sort arrays shared
 // with the timeline, which must see the sorted order on its very next render.
 export function renderEditorToolPanel({
-  activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId,
-  currentPlaybackTime, trimStart, trimEnd, speed, formatTime, syncToVideoTrack, updateSelectedClip,
+  activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
+  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness,
 }: EditorToolPanelProps) {
   const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
@@ -82,20 +81,28 @@ export function renderEditorToolPanel({
       return <TextPanel {...apply} {...text} />;
     case "music":
       return <BgmPanel {...apply} bgmTracks={BGM_TRACKS} {...bgm} />;
-    case "speed":
+    case "speed": {
+      const selectedTrack = tracks.find((track) => track.id === selectedTrackId && track.type === "video");
+      const selected = selectedTrack?.clips.find((item) => item.id === selectedClipId);
+      const track = selected ? selectedTrack : tracks.find((item) => item.type === "video");
+      const target = selected ?? track?.clips[0];
       return (
         <SpeedPanel
+          key={JSON.stringify([track?.id, target?.id])}
           {...apply}
-          tracks={tracks}
-          setTracks={setTracks}
-          selectedClipId={compound ? null : selectedClipId}
-          syncToVideoTrack={syncToVideoTrack}
-          speed={speed}
-          trimStart={trimStart}
-          trimEnd={trimEnd}
+          clip={target}
+          speedRange={isCompoundClip(target) ? compoundSpeedRange(target) : undefined}
+          editClip={(update) => {
+            if (!track || !target) return;
+            setTracks((prev) => prev.map((item) => item.id === track.id ? {
+              ...item,
+              clips: item.clips.map((current) => current.id === target.id ? update(current) : current),
+            } : item));
+          }}
           formatTime={formatTime}
         />
       );
+    }
     case "frame":
       return <FramePanel {...apply} {...frame} formatTime={formatTime} />;
     case "markers":
@@ -152,7 +159,7 @@ export function renderEditorToolPanel({
     case "mixer":
       return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
     case "mask":
-      return <MaskPanel {...apply} tracks={tracks} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip} />;
+      return <MaskPanel {...apply} clip={clip} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip} />;
     case "loudness":
       return <LoudnessPanel {...apply} {...loudness} />;
     case "fx-control":

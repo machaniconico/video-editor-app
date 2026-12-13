@@ -60,12 +60,22 @@ internal class MediaComposition(
   private data class HeldWindow(val window: LongRange, val current: Segment, val previous: Segment, val at: Double)
 
   private val heldWindows = plan.video.mapIndexedNotNull { index, segment ->
+    if (segment.transitionIn?.type != "fade") return@mapIndexedNotNull null
     val window = TransitionMath.windowUs(segment, plan.output.duration) ?: return@mapIndexedNotNull null
     val prior = TransitionMath.prior(plan.video, index) as? TransitionMath.Prior.Held
       ?: return@mapIndexedNotNull null
     HeldWindow(window, segment, plan.video[prior.index], prior.at)
   }
   private var compositedStarts: Set<Double> = emptySet()
+  // The Prior picture of each motion window in the export, by the start of its segment. Null is the
+  // plan background. Filled by build(), so renderFrame never adds TransitionMotionEffect.
+  private var motionPriors: Map<Double, File?> = emptyMap()
+  // The motion windows of the export with their segments, in timeline order.
+  private var motionWindows: List<Pair<Segment, LongRange>> = emptyList()
+  // A carrier for a motion window's background when the plan background is black, which needs no image.
+  private val motionGap by lazy {
+    saveImage(gapPlaceholder()) ?: throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot write a transition frame")
+  }
 
   private val tracks = mutableMapOf<String, Tracks>()
   private val images = mutableListOf<File>()
@@ -154,6 +164,10 @@ internal class MediaComposition(
       throw ExportFailure("E_INPUT_UNREADABLE", "No readable video range inside the output timeline")
     }
     val held = heldSequence()
+    motionPriors = motionPriors()
+    motionWindows = plan.video.filter { motionPriors.containsKey(it.start) }.mapNotNull { segment ->
+      TransitionMath.windowUs(segment, plan.output.duration)?.let { segment to it }
+    }
     val video = EditedMediaItemSequence.Builder()
       .experimentalSetForceVideoTrack(true)
       .experimentalSetForceAudioTrack(true)
@@ -166,12 +180,12 @@ internal class MediaComposition(
       if (part.freeze != null) {
         videoEnd = appendFrozen(video, segment, range, part.freeze, nextStart, videoEnd)
       } else if (range != null) {
-        appendBackground(video, range.startUs - videoEnd)
+        appendBackground(video, videoEnd, range.startUs)
         video.addItem(videoItem(segment, range))
         videoEnd = appendEofHold(video, segment, range, nextStart)
       }
     }
-    appendBackground(video, TimeMap.us(plan.output.duration) - videoEnd)
+    appendBackground(video, videoEnd, TimeMap.us(plan.output.duration))
     sequences.add(video.build())
     if (held != null) sequences.add(held.first)
 
@@ -235,6 +249,36 @@ internal class MediaComposition(
     return sequence.build() to settings
   }
 
+  // One window at a time: each Prior is drawn, written and recycled before the next.
+  private fun motionPriors(): Map<Double, File?> {
+    val priors = mutableMapOf<Double, File?>()
+    plan.video.forEachIndexed { index, segment ->
+      val type = segment.transitionIn?.type ?: return@forEachIndexed
+      if (!TransitionMotionMath.isMotion(type) || TransitionMath.windowUs(segment, plan.output.duration) == null) {
+        return@forEachIndexed
+      }
+      checkCancelled()
+      val prior = TransitionMath.prior(plan.video, index) as? TransitionMath.Prior.Held
+      priors[segment.start] = prior?.let { priorImage(plan.video[it.index], it.at) }
+    }
+    return priors
+  }
+
+  // A's held frame with A's look and geometry, keys pinned at A.end, over the background at the output
+  // size, as the same still pass renderFrame uses. Null when A's source had not started (M4).
+  private fun priorImage(previous: Segment, at: Double): File? {
+    val picture = transitionBitmap(previous) ?: return null
+    val rendered = try {
+      TransitionPriorPicture.render(context, picture, pictureEffects(previous, at, applyFade = false), checkCancelled)
+    } catch (failure: Exception) {
+      checkCancelled()
+      throw failure
+    } finally {
+      picture.recycle()
+    }
+    return saveImage(rendered) ?: throw FreezeFrameDecoder.unreadable(previous.uri)
+  }
+
   private fun transitionBitmap(segment: Segment): Bitmap? {
     val input = probe(segment.uri)
     requireTrack(segment.uri, input.video)
@@ -271,7 +315,7 @@ internal class MediaComposition(
     // own layout. The look sees the frame after the color correction in lastFrame.
     if (image != null) {
       sequence.addItem(imageItem(image, end - range.endUs, plan.output.fps, pictureEffects(segment)))
-    } else appendBackground(sequence, end - range.endUs)
+    } else appendBackground(sequence, range.endUs, end)
     return end
   }
 
@@ -296,7 +340,7 @@ internal class MediaComposition(
     }
     if (freeze.holdStartUs >= range.endUs) {
       // The video is over when the freeze begins, so what it holds is what is already on screen.
-      appendBackground(sequence, range.startUs - videoEnd)
+      appendBackground(sequence, videoEnd, range.startUs)
       sequence.addItem(videoItem(segment, range))
       val end = appendEofHold(sequence, segment, range, nextStart, held.still)
       return appendStill(sequence, segment, held, freeze.holdStartUs, freeze.holdEndUs, end)
@@ -315,7 +359,7 @@ internal class MediaComposition(
     val startsFile = videoEnd == 0L && range.startUs == 0L
     val opening = openingFrameTime.takeIf { startsFile }
     val hold = HoldFrameEffect(held.frame, switchUs, slots, opening, firstUs < held.times.heldUs, heldPtsUs)
-    appendBackground(sequence, range.startUs - videoEnd)
+    appendBackground(sequence, videoEnd, range.startUs)
     sequence.addItem(videoItem(segment, range, hold))
     if (range.endUs >= freeze.holdEndUs) return range.endUs
     // The source ran out inside the hold. Timed like an EOF hold, so a rounding sliver adds no frame.
@@ -333,7 +377,7 @@ internal class MediaComposition(
     val startUs = maxOf(videoEnd, fromUs)
     val durationUs = endUs - startUs
     if (durationUs <= 0) return videoEnd
-    appendBackground(sequence, startUs - videoEnd)
+    appendBackground(sequence, videoEnd, startUs)
     // A hold shorter than one output frame still needs a frame of its own.
     val fps = maxOf(plan.output.fps, ((durationUs + 999_999) / durationUs).toInt())
     sequence.addItem(imageItem(held.still, durationUs, fps, pictureEffects(segment)))
@@ -379,6 +423,24 @@ internal class MediaComposition(
       sequence.addItem(makeItem(segment))
     }
     return segments.lastOrNull()?.let { TimeMap.us(it.end) } ?: 0L
+  }
+
+  // Background over [startUs, endUs). Inside a motion window the background is B's frame, so that part
+  // is an item of its own that carries B's transition, as renderFrame draws it.
+  private fun appendBackground(sequence: EditedMediaItemSequence.Builder, startUs: Long, endUs: Long) {
+    var fromUs = startUs
+    for ((segment, window) in motionWindows) {
+      val from = maxOf(fromUs, window.first)
+      val to = minOf(endUs, window.last + 1)
+      if (from >= to) continue
+      appendBackground(sequence, from - fromUs)
+      val durationUs = to - from
+      val fps = maxOf(plan.output.fps, ((durationUs + 999_999) / durationUs).toInt())
+      val image = background ?: motionGap
+      sequence.addItem(imageItem(image, durationUs, fps, gapEffects() + motionEffects(segment)))
+      fromUs = to
+    }
+    appendBackground(sequence, endUs - fromUs)
   }
 
   private fun appendBackground(sequence: EditedMediaItemSequence.Builder, durationUs: Long) {
@@ -547,7 +609,7 @@ internal class MediaComposition(
     val transform = segment.transform?.let { keys ->
       { timestamp: Long -> KeyMath.frameTransform(keys, timestamp, openingFrameTime, fixedTime) }
     }
-    val backgroundFade = applyFade && segment.transitionIn != null && segment.start !in compositedStarts
+    val backgroundFade = applyFade && segment.transitionIn?.type == "fade" && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform
     ) { timestamp ->
@@ -556,7 +618,17 @@ internal class MediaComposition(
         (alpha * TransitionMath.frameProgress(segment, timestamp, openingFrameTime, fixedTime)).toFloat()
       } else alpha
     }) else emptyList()
-    return look(segment.look) + geometry
+    // After the full-canvas frame and before the composition-level titles, which neither move nor mix.
+    val motion = if (applyFade) motionEffects(segment, fixedTime) else emptyList()
+    return look(segment.look) + geometry + motion
+  }
+
+  private fun motionEffects(segment: Segment, fixedTime: Double? = null): List<Effect> {
+    if (!motionPriors.containsKey(segment.start)) return emptyList()
+    val type = segment.transitionIn?.type ?: return emptyList()
+    return listOf(TransitionMotionEffect(
+      type, plan.output.width, plan.output.height, plan.output.background, motionPriors[segment.start]
+    ) { timestamp -> TransitionMath.frameProgress(segment, timestamp, openingFrameTime, fixedTime) })
   }
 
   private fun presentation(): List<Effect> = listOf(Presentation.createForWidthAndHeight(
@@ -576,8 +648,9 @@ internal class MediaComposition(
 
     data class Video(val item: MediaItem, val positionMs: Long, override val effects: List<Effect>) : FrameSource
     data class Image(val bitmap: Bitmap, override val effects: List<Effect>) : FrameSource
+    // `type` is the transition: "fade" mixes, a motion type composites by SPEC §4.7.
     data class Blend(val prior: Image, val current: FrameSource, val progress: Double,
-                     override val effects: List<Effect>) : FrameSource
+                     override val effects: List<Effect>, val type: String = "fade") : FrameSource
   }
 
   fun frameAt(time: Double): FrameSource {
@@ -587,6 +660,31 @@ internal class MediaComposition(
       plan.texts.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) },
       plan.stickers.filter { it.window.contains(timestamp) }.map { it.copy(window = alwaysVisible) }
     )
+    val motion = plan.video.indices.firstOrNull { index ->
+      val segment = plan.video[index]
+      segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true &&
+        segment.start <= time && time < segment.end &&
+        TransitionMath.frameProgress(segment, timestamp, openingFrameTime, time) < 1.0
+    }
+    if (motion != null) {
+      val segment = plan.video[motion]
+      val held = TransitionMath.prior(plan.video, motion) as? TransitionMath.Prior.Held
+      val previous = held?.let { plan.video[it.index] }
+      val picture = previous?.let(::transitionBitmap)
+      // A background Prior is the plan background drawn by the same pass as a gap.
+      val prior = if (previous != null && picture != null) {
+        FrameSource.Image(picture, pictureEffects(previous, checkNotNull(held).at, applyFade = false))
+      } else FrameSource.Image(gapPlaceholder(), gapEffects())
+      try {
+        val current = framePicture(time, timestamp, emptyList(), applyFade = false)
+        return FrameSource.Blend(prior, current,
+          TransitionMath.frameProgress(segment, timestamp, openingFrameTime, time), titles,
+          checkNotNull(segment.transitionIn).type)
+      } catch (failure: Throwable) {
+        prior.bitmap.recycle()
+        throw failure
+      }
+    }
     val held = heldWindows.firstOrNull { it.current.start <= time && time < it.current.end &&
       TransitionMath.frameProgress(it.current, timestamp, openingFrameTime, time) < 1.0 }
     if (held != null) {

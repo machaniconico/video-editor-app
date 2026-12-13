@@ -13,7 +13,8 @@
     "look.lut33",
     "overlay.sticker",
     "time.freeze",
-    "trans.fade"
+    "trans.fade",
+    "trans.motion"
   ],
   "lut": {
     "size": 33,
