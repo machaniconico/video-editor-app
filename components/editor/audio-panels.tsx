@@ -6,6 +6,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { TimelineTrack, LoudnessTarget } from "@/lib/editor-context";
 import { LOUDNESS_PRESETS } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the audio panels. */
 type AudioPanelStyles = {
@@ -34,9 +35,10 @@ type AudioMixerPanelProps = AudioPanelProps & {
 };
 
 export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks }: AudioMixerPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const allTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>オーディオミキサー</Text>
 
@@ -92,7 +94,7 @@ export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks }: 
               pressed && { opacity: 0.7 },
             ]}
           >
-            <IconSymbol name="speaker.wave.2" size={18} color={bgmTrack.volume <= 0.5 ? colors.primary : colors.muted} />
+            <IconSymbol name="speaker.wave.2" size={18} color={bgmTrack.volume <= 0.5 ? accent : colors.muted} />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>{bgmTrack.label}</Text>
               <Text style={{ color: colors.muted, fontSize: 11 }}>{bgmTrack.volume <= 0.5 ? "ダッキング有効" : "通常"}</Text>
@@ -101,7 +103,7 @@ export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks }: 
         ))}
 
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 8 }, pressed && { opacity: 0.9 }]}>
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -114,8 +116,9 @@ type LoudnessPanelProps = AudioPanelProps & {
 };
 
 export function LoudnessPanel({ colors, styles, onApply, loudnessTarget, setLoudnessTarget }: LoudnessPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>ラウドネス正規化</Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>音量を基準値に自動調整します</Text>
@@ -136,16 +139,16 @@ export function LoudnessPanel({ colors, styles, onApply, loudnessTarget, setLoud
               ]}
             >
               <View style={{ flex: 1 }}>
-                <Text style={{ color: isActive ? colors.primary : colors.foreground, fontSize: 14, fontWeight: "600" }}>{preset.label}</Text>
+                <Text style={{ color: isActive ? accent : colors.foreground, fontSize: 14, fontWeight: "600" }}>{preset.label}</Text>
                 <Text style={{ color: colors.muted, fontSize: 11 }}>True Peak: {preset.truePeak} dBTP</Text>
               </View>
-              {isActive && <IconSymbol name="checkmark" size={18} color={colors.primary} />}
+              {isActive && <IconSymbol name="checkmark" size={18} color={accent} />}
             </Pressable>
           );
         })}
 
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 8 }, pressed && { opacity: 0.9 }]}>
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

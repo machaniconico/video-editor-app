@@ -5,6 +5,11 @@ import * as Haptics from "expo-haptics";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { SPEED_CURVE_PRESETS, type TimelineTrack } from "@/lib/editor-context";
 import { nudgeFirstClipTrim, presetFirstClipTrim, trimSteps } from "@/lib/editor-sync";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+
+// Panels live in a fixed-height container (as low as 140px on 375x667); scroll so every control stays reachable.
+const PANEL_SCROLL_STYLE = { flex: 1 } as const;
+const PANEL_SCROLL_CONTENT = { padding: 16 } as const;
 
 // Speed presets
 const SPEED_PRESETS = [
@@ -51,17 +56,24 @@ type TrimPanelProps = {
 };
 
 export function TrimPanel({ colors, styles, onApply, tracks, setTracks, trimStart, trimEnd, formatTime }: TrimPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const { small: stepSmall, large: stepLarge } = trimSteps(tracks);
 
   return (
-    <View style={styles.panelInner}>
+    <ScrollView
+      style={PANEL_SCROLL_STYLE}
+      contentContainerStyle={PANEL_SCROLL_CONTENT}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>トリミング</Text>
       <View style={styles.trimControls}>
         {/* Start time control */}
         <View style={styles.trimField}>
           <Text style={[styles.trimLabel, { color: colors.muted }]}>開始位置</Text>
           <View style={[styles.trimInput, { borderColor: colors.border, backgroundColor: colors.background }]}>
-            <Text style={[styles.trimValue, { color: colors.primary }]}>
+            <Text style={[styles.trimValue, { color: accent }]}>
               {formatTime(trimStart)}
             </Text>
           </View>
@@ -122,7 +134,7 @@ export function TrimPanel({ colors, styles, onApply, tracks, setTracks, trimStar
         <View style={styles.trimField}>
           <Text style={[styles.trimLabel, { color: colors.muted }]}>終了位置</Text>
           <View style={[styles.trimInput, { borderColor: colors.border, backgroundColor: colors.background }]}>
-            <Text style={[styles.trimValue, { color: colors.primary }]}>
+            <Text style={[styles.trimValue, { color: accent }]}>
               {formatTime(trimEnd)}
             </Text>
           </View>
@@ -227,9 +239,9 @@ export function TrimPanel({ colors, styles, onApply, tracks, setTracks, trimStar
           pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
         ]}
       >
-        <Text style={styles.applyBtnText}>適用</Text>
+        <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -267,15 +279,22 @@ type SpeedPanelProps = {
 };
 
 export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selectedClipId, syncToVideoTrack, speed, trimStart, trimEnd, formatTime }: SpeedPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const trimDuration = trimEnd - trimStart;
   const outputDuration = trimDuration / speed;
   const isHighSpeed = speed >= 4;
 
   return (
-    <View style={styles.panelInner}>
+    <ScrollView
+      style={PANEL_SCROLL_STYLE}
+      contentContainerStyle={PANEL_SCROLL_CONTENT}
+      showsVerticalScrollIndicator={false}
+      nestedScrollEnabled
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>再生速度</Text>
       <View style={styles.speedDisplay}>
-        <Text style={[styles.speedValue, { color: colors.primary }]}>
+        <Text style={[styles.speedValue, { color: accent }]}>
           {speed >= 1 ? `${speed}` : speed.toFixed(2)}x
         </Text>
         <Text style={[styles.speedOutputInfo, { color: colors.muted }]}>
@@ -309,7 +328,7 @@ export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selecte
           >
             <Text
               style={{
-                color: speed === preset.value ? "#FFFFFF" : colors.muted,
+                color: speed === preset.value ? readableTextOn(colors.primary) : colors.muted,
                 fontWeight: "700",
                 fontSize: 14,
               }}
@@ -341,7 +360,7 @@ export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selecte
           >
             <Text
               style={{
-                color: speed === preset.value ? "#FFFFFF" : colors.muted,
+                color: speed === preset.value ? readableTextOn(colors.primary) : colors.muted,
                 fontWeight: "700",
                 fontSize: 14,
               }}
@@ -375,7 +394,7 @@ export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selecte
           >
             <Text
               style={{
-                color: speed === preset.value ? "#FFFFFF" : colors.warning,
+                color: speed === preset.value ? readableTextOn(colors.warning) : colors.warning,
                 fontWeight: "700",
                 fontSize: 14,
               }}
@@ -465,7 +484,7 @@ export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selecte
                     <Text
                       style={{
                         fontSize: 10,
-                        color: isActive ? colors.primary : colors.foreground,
+                        color: isActive ? accent : colors.foreground,
                         fontWeight: isActive ? "700" : "500",
                         textAlign: "center",
                       }}
@@ -489,8 +508,8 @@ export function SpeedPanel({ colors, styles, onApply, tracks, setTracks, selecte
           pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
         ]}
       >
-        <Text style={styles.applyBtnText}>適用</Text>
+        <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }

@@ -3,6 +3,7 @@ import { Text, View, Pressable, ScrollView, Platform, type TextStyle, type ViewS
 import * as Haptics from "expo-haptics";
 
 import type { ThemeColorPalette } from "@/constants/theme";
+import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the filter panel. */
 type FilterPanelStyles = {
@@ -27,7 +28,9 @@ type FilterPanelProps = {
 };
 
 export function FilterPanel({ colors, styles, onApply, filters, selectedFilter, setSelectedFilter }: FilterPanelProps) {
+  const accent = readableAccentOn(colors.surface, colors.primary);
   return (
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
     <View style={styles.panelInner}>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>フィルター</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
@@ -58,7 +61,8 @@ export function FilterPanel({ colors, styles, onApply, filters, selectedFilter, 
               style={[
                 styles.filterName,
                 {
-                  color: selectedFilter === f.id ? colors.primary : colors.muted,
+                  color: selectedFilter === f.id ? accent : colors.muted,
+                  fontWeight: selectedFilter === f.id ? "700" : "600",
                 },
               ]}
             >
@@ -75,8 +79,9 @@ export function FilterPanel({ colors, styles, onApply, filters, selectedFilter, 
           pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
         ]}
       >
-        <Text style={styles.applyBtnText}>適用</Text>
+        <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
       </Pressable>
     </View>
+    </ScrollView>
   );
 }

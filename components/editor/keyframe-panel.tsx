@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { KEYFRAME_PROPERTY_LABELS, type Keyframe, type KeyframeProperty, type TimelineTrack } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the keyframe panel. */
 type KeyframePanelStyles = {
@@ -50,6 +51,7 @@ export function KeyframePanel({
   removeKeyframe,
   updateClipKeyframes,
 }: KeyframePanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -69,7 +71,7 @@ export function KeyframePanel({
   const clipDuration = (clip.trimEnd - clip.trimStart) / clip.speed;
 
   return (
-    <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>キーフレーム</Text>
 
       {/* Property selector */}
@@ -91,13 +93,13 @@ export function KeyframePanel({
                 pressed && { opacity: 0.7 },
               ]}
             >
-              <IconSymbol name={config.icon as any} size={20} color={isActive ? colors.primary : colors.muted} />
-              <Text style={{ fontSize: 9, marginTop: 2, color: isActive ? colors.primary : colors.foreground, fontWeight: isActive ? "600" : "400" }} numberOfLines={1}>
+              <IconSymbol name={config.icon as any} size={20} color={isActive ? accent : colors.muted} />
+              <Text style={{ fontSize: 9, marginTop: 2, color: isActive ? accent : colors.foreground, fontWeight: isActive ? "600" : "400" }} numberOfLines={1}>
                 {config.label}
               </Text>
               {count > 0 && (
                 <View style={[styles.keyframeBadge, { backgroundColor: colors.primary }]}>
-                  <Text style={{ fontSize: 8, color: "#fff", fontWeight: "700" }}>{count}</Text>
+                  <Text style={{ fontSize: 8, color: readableTextOn(colors.primary), fontWeight: "700" }}>{count}</Text>
                 </View>
               )}
             </Pressable>
@@ -122,7 +124,7 @@ export function KeyframePanel({
                 pressed && { opacity: 0.7 },
               ]}
             >
-              <Text style={{ fontSize: 11, color: keyframeEasing === e ? "#fff" : colors.foreground, fontWeight: keyframeEasing === e ? "600" : "400" }}>
+              <Text style={{ fontSize: 11, color: keyframeEasing === e ? readableTextOn(colors.primary) : colors.foreground, fontWeight: keyframeEasing === e ? "600" : "400" }}>
                 {labels[e]}
               </Text>
             </Pressable>
@@ -142,7 +144,7 @@ export function KeyframePanel({
           pressed && { opacity: 0.8 },
         ]}
       >
-        <Text style={styles.applyBtnText}>
+        <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>
           現在位置にキーフレーム追加 ({propConfig.label})
         </Text>
       </Pressable>
@@ -269,7 +271,7 @@ export function KeyframePanel({
             pressed && { opacity: 0.8 },
           ]}
         >
-          <Text style={styles.applyBtnText}>全キーフレームをクリア</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.error) }]}>全キーフレームをクリア</Text>
         </Pressable>
       )}
     </ScrollView>

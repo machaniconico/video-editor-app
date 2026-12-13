@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { TRANSITION_PRESETS, type TimelineTrack, type TransitionType } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the transition panel. */
 type TransitionPanelStyles = {
@@ -42,6 +43,7 @@ export function TransitionPanel({
   setTracks,
   applyTransitionToSelectedClip,
 }: TransitionPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -57,7 +59,7 @@ export function TransitionPanel({
   const currentType = selectedClip?.transition?.type ?? "none";
 
   return (
-    <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>トランジション</Text>
 
       {/* Transition type grid */}
@@ -84,13 +86,13 @@ export function TransitionPanel({
               <IconSymbol
                 name={preset.icon as any}
                 size={22}
-                color={isActive ? colors.primary : colors.muted}
+                color={isActive ? accent : colors.muted}
               />
               <Text
                 style={{
                   fontSize: 10,
                   marginTop: 4,
-                  color: isActive ? colors.primary : colors.foreground,
+                  color: isActive ? accent : colors.foreground,
                   fontWeight: isActive ? "600" : "400",
                 }}
                 numberOfLines={1}
@@ -127,7 +129,7 @@ export function TransitionPanel({
                 <Text
                   style={{
                     fontSize: 12,
-                    color: transitionDuration === d ? "#fff" : colors.foreground,
+                    color: transitionDuration === d ? readableTextOn(colors.primary) : colors.foreground,
                     fontWeight: transitionDuration === d ? "600" : "400",
                   }}
                 >
@@ -157,7 +159,7 @@ export function TransitionPanel({
             pressed && { opacity: 0.8 },
           ]}
         >
-          <Text style={styles.applyBtnText}>全クリップに適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>全クリップに適用</Text>
         </Pressable>
       )}
     </ScrollView>

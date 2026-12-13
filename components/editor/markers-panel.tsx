@@ -7,6 +7,7 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import type { TimelineMarker } from "@/lib/editor-context";
 import { MARKER_COLORS } from "@/lib/editor-context";
 import { appendMarker, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the markers panel. */
 type MarkersPanelStyles = {
@@ -50,7 +51,7 @@ export function MarkersPanel({
   const rows = projectMarkers(markers);
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>マーカー＋メモ</Text>
 
@@ -85,7 +86,7 @@ export function MarkersPanel({
           }}
           style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary }, pressed && { opacity: 0.8 }]}
         >
-          <Text style={styles.applyBtnText}>現在位置にマーカー追加</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>現在位置にマーカー追加</Text>
         </Pressable>
 
         {rows.length > 0 && (
@@ -115,7 +116,7 @@ export function MarkersPanel({
         )}
 
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 8 }, pressed && { opacity: 0.9 }]}>
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

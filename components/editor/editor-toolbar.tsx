@@ -1,7 +1,8 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import type { PanelType } from "./editor-options";
 import { editorStyles as styles } from "./editor-styles";
 
@@ -81,47 +82,65 @@ type EditorToolbarProps = {
 export function EditorToolbar({
   colors, isLandscape, expandedGroup, setExpandedGroup, activePanel, openPanel,
 }: EditorToolbarProps) {
+  // The toolbar surface is dark in both schemes, so the light-scheme primary (#6C5CE7) is only 3.66:1 on it.
+  // Active labels use the primary lightened just enough for 4.5:1 (unchanged for the dark-scheme primary).
+  const accentOnSurface = readableAccentOn(colors.surface, colors.primary);
+  const accentOnActiveChip = readableAccentOn(blendOver(colors.surface, colors.primary, 0x15 / 255), colors.primary);
   return (
     <View style={{ backgroundColor: colors.surface, borderTopWidth: 0.5, borderTopColor: colors.border, borderLeftWidth: isLandscape ? 0.5 : 0, borderLeftColor: colors.border }}>
       {/* Sub-items row (shown when a group is expanded) */}
-      {expandedGroup && (
-        <View style={[
-          styles.subToolbar,
-          { borderBottomColor: colors.border },
-          expandedGroup === "look" && { flexWrap: "wrap", maxWidth: isLandscape ? 280 : undefined },
-        ]}>
-          {TOOLBAR_GROUPS.find((g) => g.id === expandedGroup)?.items.map((tool) => (
-            <Pressable
-              key={tool.key}
-              {...(tool.key === "adjustment" ? {
-                testID: "editor-tool-adjustment",
-                accessibilityRole: "button" as const,
-                accessibilityLabel: tool.label,
-                accessibilityState: { selected: activePanel === tool.key },
-              } : {})}
-              onPress={() => {
-                openPanel(tool.key);
-                setExpandedGroup(null);
-              }}
-              style={({ pressed }) => [
-                styles.subToolBtn,
-                tool.key === "adjustment" && { minWidth: 44, minHeight: 44 },
-                activePanel === tool.key && { backgroundColor: `${colors.primary}15` },
-                pressed && { opacity: 0.6 },
-              ]}
+      {expandedGroup && (() => {
+        const subItems = TOOLBAR_GROUPS.find((g) => g.id === expandedGroup)?.items.map((tool) => (
+          <Pressable
+            key={tool.key}
+            {...(tool.key === "adjustment" ? {
+              testID: "editor-tool-adjustment",
+              accessibilityRole: "button" as const,
+              accessibilityLabel: tool.label,
+              accessibilityState: { selected: activePanel === tool.key },
+            } : {})}
+            onPress={() => {
+              openPanel(tool.key);
+              setExpandedGroup(null);
+            }}
+            style={({ pressed }) => [
+              styles.subToolBtn,
+              tool.key === "adjustment" && { minWidth: 44, minHeight: 44 },
+              activePanel === tool.key && { backgroundColor: `${colors.primary}15` },
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <IconSymbol
+              name={tool.icon}
+              size={18}
+              color={activePanel === tool.key ? accentOnActiveChip : colors.foreground}
+            />
+            <Text style={[styles.subToolLabel, { color: activePanel === tool.key ? accentOnActiveChip : colors.foreground }]}>
+              {tool.label}
+            </Text>
+          </Pressable>
+        ));
+        // "look" keeps the wrapping layout (landscape side panel); other groups scroll horizontally so 5 items fit 320px.
+        return expandedGroup === "look" ? (
+          <View style={[
+            styles.subToolbar,
+            { borderBottomColor: colors.border },
+            { flexWrap: "wrap", maxWidth: isLandscape ? 280 : undefined },
+          ]}>
+            {subItems}
+          </View>
+        ) : (
+          <View style={{ borderBottomWidth: 0.5, borderBottomColor: colors.border }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.subToolbarContent}
             >
-              <IconSymbol
-                name={tool.icon}
-                size={18}
-                color={activePanel === tool.key ? colors.primary : colors.foreground}
-              />
-              <Text style={[styles.subToolLabel, { color: activePanel === tool.key ? colors.primary : colors.foreground }]}>
-                {tool.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+              {subItems}
+            </ScrollView>
+          </View>
+        );
+      })()}
 
       {/* Main group bar */}
       <View style={[isLandscape ? styles.toolbarLandscape : styles.toolbar]}>
@@ -147,12 +166,12 @@ export function EditorToolbar({
               <IconSymbol
                 name={group.icon}
                 size={isLandscape ? 22 : 24}
-                color={isExpanded || hasActiveChild ? colors.primary : colors.muted}
+                color={isExpanded || hasActiveChild ? accentOnSurface : colors.muted}
               />
               <Text
                 style={[
                   styles.toolLabel,
-                  { color: isExpanded || hasActiveChild ? colors.primary : colors.muted },
+                  { color: isExpanded || hasActiveChild ? accentOnSurface : colors.muted },
                   isLandscape && { fontSize: 9 },
                 ]}
               >
@@ -223,13 +242,14 @@ export function EditorHeader({
           pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
         ]}
       >
-        <Text style={styles.exportBtnText}>エクスポート</Text>
+        <Text style={[styles.exportBtnText, { color: readableTextOn(colors.primary) }]}>エクスポート</Text>
       </Pressable>
     </View>
   );
 }
 
 function OrientationBadge({ colors }: { colors: ThemeColorPalette }) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0x30 / 255), colors.primary);
   return (
     <View
       style={[
@@ -240,9 +260,9 @@ function OrientationBadge({ colors }: { colors: ThemeColorPalette }) {
       <IconSymbol
         name="rectangle.landscape.rotate"
         size={14}
-        color={colors.primary}
+        color={accent}
       />
-      <Text style={[styles.orientationText, { color: colors.primary }]}>
+      <Text style={[styles.orientationText, { color: accent }]}>
         横向き
       </Text>
     </View>

@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { FrameLayout, FrameSlot } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 // Frame layout definitions
 const FRAME_LAYOUTS: { id: FrameLayout; label: string; icon: string; slots: number }[] = [
@@ -38,9 +39,10 @@ type FramePanelProps = {
 };
 
 export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot, formatTime }: FramePanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const currentLayoutInfo = FRAME_LAYOUTS.find((l) => l.id === frameLayout);
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>マルチフレーム</Text>
 
@@ -68,7 +70,7 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
               ]}
             >
               <Text style={{ fontSize: 20, marginBottom: 2 }}>{layout.icon}</Text>
-              <Text style={{ color: frameLayout === layout.id ? colors.primary : colors.muted, fontSize: 11, fontWeight: "600" }}>
+              <Text style={{ color: frameLayout === layout.id ? accent : colors.muted, fontSize: 11, fontWeight: "600" }}>
                 {layout.label}
               </Text>
             </Pressable>
@@ -90,8 +92,8 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
                     pressed && { opacity: 0.8 },
                   ]}
                 >
-                  <IconSymbol name="plus" size={14} color="#FFFFFF" />
-                  <Text style={{ color: "#FFFFFF", fontWeight: "600", fontSize: 12 }}>動画追加</Text>
+                  <IconSymbol name="plus" size={14} color={readableTextOn(colors.primary)} />
+                  <Text style={{ color: readableTextOn(colors.primary), fontWeight: "600", fontSize: 12 }}>動画追加</Text>
                 </Pressable>
               )}
             </View>
@@ -150,13 +152,13 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
         }}>
           {frameLayout === "single" && (
             <View style={{ flex: 1, backgroundColor: `${colors.primary}20`, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: colors.primary, fontWeight: "700" }}>メイン</Text>
+              <Text style={{ color: accent, fontWeight: "700" }}>メイン</Text>
             </View>
           )}
           {frameLayout === "split-h" && (
             <View style={{ flex: 1, flexDirection: "row" }}>
               <View style={{ flex: 1, backgroundColor: `${colors.primary}20`, alignItems: "center", justifyContent: "center", borderRightWidth: 1, borderColor: colors.border }}>
-                <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 12 }}>1</Text>
+                <Text style={{ color: accent, fontWeight: "600", fontSize: 12 }}>1</Text>
               </View>
               <View style={{ flex: 1, backgroundColor: `${colors.warning}20`, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ color: colors.warning, fontWeight: "600", fontSize: 12 }}>2</Text>
@@ -166,7 +168,7 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
           {frameLayout === "split-v" && (
             <View style={{ flex: 1 }}>
               <View style={{ flex: 1, backgroundColor: `${colors.primary}20`, alignItems: "center", justifyContent: "center", borderBottomWidth: 1, borderColor: colors.border }}>
-                <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 12 }}>1</Text>
+                <Text style={{ color: accent, fontWeight: "600", fontSize: 12 }}>1</Text>
               </View>
               <View style={{ flex: 1, backgroundColor: `${colors.warning}20`, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ color: colors.warning, fontWeight: "600", fontSize: 12 }}>2</Text>
@@ -177,7 +179,7 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
             <View style={{ flex: 1 }}>
               <View style={{ flex: 1, flexDirection: "row" }}>
                 <View style={{ flex: 1, backgroundColor: `${colors.primary}20`, alignItems: "center", justifyContent: "center", borderRightWidth: 1, borderBottomWidth: 1, borderColor: colors.border }}>
-                  <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 12 }}>1</Text>
+                  <Text style={{ color: accent, fontWeight: "600", fontSize: 12 }}>1</Text>
                 </View>
                 <View style={{ flex: 1, backgroundColor: `${colors.warning}20`, alignItems: "center", justifyContent: "center", borderBottomWidth: 1, borderColor: colors.border }}>
                   <Text style={{ color: colors.warning, fontWeight: "600", fontSize: 12 }}>2</Text>
@@ -195,7 +197,7 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
           )}
           {frameLayout === "pip" && (
             <View style={{ flex: 1, backgroundColor: `${colors.primary}20`, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: colors.primary, fontWeight: "600", fontSize: 12 }}>メイン</Text>
+              <Text style={{ color: accent, fontWeight: "600", fontSize: 12 }}>メイン</Text>
               <View style={{ position: "absolute", bottom: 8, right: 8, width: "30%", aspectRatio: 16 / 9, backgroundColor: `${colors.warning}40`, borderRadius: 6, borderWidth: 1, borderColor: colors.warning, alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ color: colors.warning, fontWeight: "600", fontSize: 10 }}>PiP</Text>
               </View>
@@ -211,7 +213,7 @@ export function FramePanel({ colors, styles, onApply, frameLayout, setFrameLayou
             pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

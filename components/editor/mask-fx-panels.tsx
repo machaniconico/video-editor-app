@@ -5,6 +5,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { TimelineTrack, ClipMask } from "@/lib/editor-context";
 import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the mask and FX control panels. */
 type MaskFxPanelStyles = {
@@ -38,6 +39,7 @@ type FxControlPanelProps = Omit<ClipPanelProps, "tracks"> & {
 };
 
 export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, updateSelectedClip }: MaskPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -51,7 +53,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
   const clipMasks = clip.masks ?? [];
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>マスク</Text>
 
@@ -72,7 +74,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
               }}
               style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, flex: 1 }, pressed && { opacity: 0.8 }]}
             >
-              <Text style={styles.applyBtnText}>{shape === "rectangle" ? "□ 矩形" : "○ 楕円"}</Text>
+              <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>{shape === "rectangle" ? "□ 矩形" : "○ 楕円"}</Text>
             </Pressable>
           ))}
         </View>
@@ -88,7 +90,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
                   const updated = clipMasks.map((m) => m.id === mask.id ? { ...m, inverted: !m.inverted } : m);
                   updateSelectedClip({ masks: updated });
                 }}>
-                  <Text style={{ color: mask.inverted ? colors.primary : colors.muted, fontSize: 11, fontWeight: "600" }}>{mask.inverted ? "反転ON" : "反転"}</Text>
+                  <Text style={{ color: mask.inverted ? accent : colors.muted, fontSize: 11, fontWeight: "600" }}>{mask.inverted ? "反転ON" : "反転"}</Text>
                 </Pressable>
                 <Pressable onPress={() => updateSelectedClip({ masks: clipMasks.filter((m) => m.id !== mask.id) })}>
                   <IconSymbol name="trash" size={14} color={colors.error} />
@@ -140,7 +142,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
         ))}
 
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 4 }, pressed && { opacity: 0.9 }]}>
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -148,6 +150,7 @@ export function MaskPanel({ colors, styles, onApply, tracks, selectedClipId, upd
 }
 
 export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxControlPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -159,7 +162,7 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxContr
   if (!clip) return null;
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>エフェクトコントロール</Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>クリップ「{clip.name}」の全パラメータ</Text>
@@ -172,8 +175,8 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: FxContr
           <Text style={{ color: colors.muted, fontSize: 11 }}>オフセット: {clip.timelineOffset.toFixed(1)}s</Text>
           {clip.isReversed && <Text style={{ color: colors.warning, fontSize: 11 }}>逆再生: ON</Text>}
           {clip.isStabilized && <Text style={{ color: colors.success, fontSize: 11 }}>手ブレ補正: ON</Text>}
-          {clip.isFlippedH && <Text style={{ color: colors.primary, fontSize: 11 }}>左右反転: ON</Text>}
-          {clip.isFlippedV && <Text style={{ color: colors.primary, fontSize: 11 }}>上下反転: ON</Text>}
+          {clip.isFlippedH && <Text style={{ color: accent, fontSize: 11 }}>左右反転: ON</Text>}
+          {clip.isFlippedV && <Text style={{ color: accent, fontSize: 11 }}>上下反転: ON</Text>}
         </View>
 
         {/* Transition */}

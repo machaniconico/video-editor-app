@@ -1,5 +1,21 @@
 import { StyleSheet } from "react-native";
 
+/**
+ * Colours drawn directly over the video frame. They are intentionally theme-independent:
+ * the frame is black/arbitrary in every scheme, so contrast is guaranteed by the scrim,
+ * not by `colors.*` (which can be light in one scheme and dark in the other).
+ */
+export const PREVIEW_ON_VIDEO = {
+  foreground: "#FFFFFF",
+  hiddenIcon: "#9CA3AF",
+  hiddenText: "#D1D5DB",
+  scrim: "rgba(0,0,0,0.6)",
+  badgeSpeed: "rgba(67,56,202,0.92)",
+  badgeHidden: "rgba(55,65,81,0.92)",
+  badgeMuted: "rgba(185,28,28,0.92)",
+  badgeVolume: "rgba(146,64,14,0.92)",
+} as const;
+
 export const editorStyles = StyleSheet.create({
   editorContainer: {
     flex: 1,
@@ -13,7 +29,10 @@ export const editorStyles = StyleSheet.create({
     borderBottomWidth: 0.5,
   },
   topBarBtn: {
-    padding: 4,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   undoRedoGroup: {
     flexDirection: "row",
@@ -42,10 +61,14 @@ export const editorStyles = StyleSheet.create({
     marginHorizontal: 10,
   },
   exportBtn: {
+    minHeight: 44,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
   },
+  // Default for fixed-colour buttons; primary-filled buttons override with readableTextOn(colors.primary).
   exportBtnText: {
     color: "#FFFFFF",
     fontWeight: "700",
@@ -78,6 +101,31 @@ export const editorStyles = StyleSheet.create({
   videoView: {
     flex: 1,
   },
+  videoHiddenState: {
+    backgroundColor: "#000000",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  videoHiddenText: {
+    color: PREVIEW_ON_VIDEO.hiddenText,
+    fontSize: 14,
+    marginTop: 8,
+  },
+  zoomResetPill: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    zIndex: 20,
+    backgroundColor: PREVIEW_ON_VIDEO.scrim,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  zoomResetText: {
+    color: PREVIEW_ON_VIDEO.foreground,
+    fontSize: 12,
+    fontWeight: "600",
+  },
   filterOverlay: {
     ...StyleSheet.absoluteFillObject,
   },
@@ -107,7 +155,7 @@ export const editorStyles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: PREVIEW_ON_VIDEO.scrim,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -156,9 +204,11 @@ export const editorStyles = StyleSheet.create({
   },
   trimBtn: {
     flex: 1,
+    minHeight: 44,
     paddingVertical: 7,
     borderRadius: 8,
     alignItems: "center",
+    justifyContent: "center",
   },
   trimQuickActions: {
     flexDirection: "row",
@@ -167,10 +217,12 @@ export const editorStyles = StyleSheet.create({
   },
   trimQuickBtn: {
     flex: 1,
+    minHeight: 44,
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
     alignItems: "center",
+    justifyContent: "center",
   },
   trimQuickBtnText: {
     fontSize: 12,
@@ -231,18 +283,22 @@ export const editorStyles = StyleSheet.create({
     borderColor: "transparent",
   },
   styleToggleBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   miniChip: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
   },
   animChip: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
@@ -294,15 +350,15 @@ export const editorStyles = StyleSheet.create({
     top: 4,
   },
   fineBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },
   numberInput: {
-    width: 48,
-    height: 28,
+    width: 52,
+    height: 44,
     borderRadius: 6,
     borderWidth: 1,
     textAlign: "center",
@@ -320,6 +376,8 @@ export const editorStyles = StyleSheet.create({
   },
   // ---- Music Panel ----
   categoryChip: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
@@ -364,17 +422,22 @@ export const editorStyles = StyleSheet.create({
     marginBottom: 12,
   },
   speedBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 10,
   },
   // ---- Apply Button ----
   applyBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
     marginTop: 4,
   },
+  // Default for fixed-colour buttons; primary-filled buttons override with readableTextOn(colors.primary).
   applyBtnText: {
     color: "#FFFFFF",
     fontWeight: "700",
@@ -401,6 +464,8 @@ export const editorStyles = StyleSheet.create({
     gap: 8,
   },
   durationChip: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
@@ -449,6 +514,9 @@ export const editorStyles = StyleSheet.create({
   },
   toolBtn: {
     alignItems: "center",
+    justifyContent: "center",
+    minWidth: 44,
+    minHeight: 44,
     gap: 4,
     paddingHorizontal: 8,
   },
@@ -471,7 +539,17 @@ export const editorStyles = StyleSheet.create({
     paddingHorizontal: 8,
     borderBottomWidth: 0.5,
   },
+  subToolbarContent: {
+    flexGrow: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+  },
   subToolBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -494,6 +572,9 @@ export const editorStyles = StyleSheet.create({
     gap: 4,
   },
   toolBtnLandscape: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: "center",
     alignItems: "center",
     gap: 2,
     paddingVertical: 8,
@@ -541,7 +622,7 @@ export const editorStyles = StyleSheet.create({
     borderRadius: 10,
   },
   previewBadgeText: {
-    color: "#FFFFFF",
+    color: PREVIEW_ON_VIDEO.foreground,
     fontSize: 11,
     fontWeight: "700",
   },
@@ -550,9 +631,10 @@ export const editorStyles = StyleSheet.create({
     position: "absolute",
     bottom: 10,
     right: 10,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: PREVIEW_ON_VIDEO.scrim,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 10,

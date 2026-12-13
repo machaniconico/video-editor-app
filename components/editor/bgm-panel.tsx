@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 const BGM_CATEGORIES = ["すべて", "ポップ", "チル", "エピック", "アコースティック"];
 
@@ -30,12 +31,14 @@ type BgmPanelProps = {
 };
 
 export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm }: BgmPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const filteredBgm =
     selectedBgmCategory === "すべて"
       ? bgmTracks
       : bgmTracks.filter((t) => t.category === selectedBgmCategory);
 
   return (
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
     <View style={styles.panelInner}>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>BGM</Text>
       <ScrollView
@@ -58,7 +61,7 @@ export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCatego
           >
             <Text
               style={{
-                color: selectedBgmCategory === cat ? "#FFFFFF" : colors.muted,
+                color: selectedBgmCategory === cat ? readableTextOn(colors.primary) : colors.muted,
                 fontSize: 13,
                 fontWeight: "600",
               }}
@@ -68,7 +71,7 @@ export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCatego
           </Pressable>
         ))}
       </ScrollView>
-      <ScrollView style={{ maxHeight: 140 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ maxHeight: 140 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
         {filteredBgm.map((track) => (
           <Pressable
             key={track.id}
@@ -91,13 +94,13 @@ export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCatego
             <IconSymbol
               name="music.note"
               size={18}
-              color={selectedBgm === track.id ? colors.primary : colors.muted}
+              color={selectedBgm === track.id ? accent : colors.muted}
             />
             <View style={{ flex: 1, marginLeft: 10 }}>
               <Text
                 style={{
                   color:
-                    selectedBgm === track.id ? colors.primary : colors.foreground,
+                    selectedBgm === track.id ? accent : colors.foreground,
                   fontWeight: "600",
                   fontSize: 14,
                 }}
@@ -111,7 +114,7 @@ export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCatego
               </Text>
             </View>
             {selectedBgm === track.id && (
-              <IconSymbol name="checkmark" size={18} color={colors.primary} />
+              <IconSymbol name="checkmark" size={18} color={accent} />
             )}
           </Pressable>
         ))}
@@ -124,8 +127,9 @@ export function BgmPanel({ colors, styles, onApply, bgmTracks, selectedBgmCatego
           pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
         ]}
       >
-        <Text style={styles.applyBtnText}>適用</Text>
+        <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
       </Pressable>
     </View>
+    </ScrollView>
   );
 }

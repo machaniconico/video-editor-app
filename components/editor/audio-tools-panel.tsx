@@ -8,6 +8,7 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
 import { AUDIO_EQ_PRESETS, clampAudioEq, DEFAULT_DUCK_AMOUNT, type AudioEqSettings } from "@/lib/audio-pro";
 import { loadAudioWaveform } from "@/lib/audio-waveform";
+import { readableTextOn } from "@/lib/editor-layout";
 import type { TimelineTrack, TimelineClip, BeatMarker } from "@/lib/editor-context";
 import { sanitizeClipTiming } from "@/lib/timeline-seek";
 
@@ -528,7 +529,7 @@ export function AudioToolsPanel({
                       pressed && { opacity: 0.7 },
                     ]}
                   >
-                    <Text style={{ color: isActive ? "#FFF" : colors.muted, fontSize: 12, fontWeight: "600" }}>{level}</Text>
+                    <Text style={{ color: isActive ? readableTextOn(colors.primary) : colors.foreground, fontSize: 12, fontWeight: "600" }}>{level}</Text>
                   </Pressable>
                 );
               })}
@@ -594,7 +595,7 @@ export function AudioToolsPanel({
             pressed && { opacity: 0.9 },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

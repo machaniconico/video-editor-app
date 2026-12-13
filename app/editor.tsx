@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
+import { AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { TRPCClientError } from "@trpc/client";
 import { useVideoPlayer } from "expo-video";
@@ -36,6 +37,7 @@ import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage 
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
+import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, editFirstVideoClip, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
@@ -296,6 +298,27 @@ export default function EditorScreen() {
     }, [])
   );
 
+  // Portrait vertical budget: the preview keeps a guaranteed height, the panel and the timeline
+  // share what is left. `openBudget` assumes the panel is open so a closed panel can animate to it.
+  const { height: viewportHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const hasClipBar = useMemo(
+    () => !!selectedClipId && tracks.some((track) => track.clips.some((clip) => clip.id === selectedClipId)),
+    [tracks, selectedClipId],
+  );
+  const budgetInput = { viewportHeight, safeAreaVertical: insets.top + insets.bottom, hasClipBar };
+  const budget = computePortraitLayoutBudget({ ...budgetInput, hasActivePanel: activePanel !== "none" });
+  const portraitPanelTarget = computePortraitLayoutBudget({ ...budgetInput, hasActivePanel: true }).panelHeight;
+  const panelTargetHeight = isLandscape ? 240 : portraitPanelTarget;
+
+  // Re-fit an open panel when the clip bar appears/disappears or the viewport changes.
+  const activePanelRef = useRef(activePanel);
+  activePanelRef.current = activePanel;
+  useEffect(() => {
+    if (activePanelRef.current === "none") return;
+    panelHeight.value = withTiming(panelTargetHeight, { duration: 200, reduceMotion: ReduceMotion.System });
+  }, [panelTargetHeight, panelHeight]);
+
   const openPanel = useCallback(
     (panel: PanelType) => {
       if (Platform.OS !== "web") {
@@ -307,11 +330,11 @@ export default function EditorScreen() {
         panelHeight.value = withTiming(0, { duration: panel === "adjustment" ? 180 : 250, reduceMotion: ReduceMotion.System });
       } else {
         setActivePanel(panel);
-        panelHeight.value = withTiming(isLandscape ? 240 : 300, { duration: panel === "adjustment" ? 180 : 280, reduceMotion: ReduceMotion.System });
+        panelHeight.value = withTiming(panelTargetHeight, { duration: panel === "adjustment" ? 180 : 280, reduceMotion: ReduceMotion.System });
         panelOpacity.value = withTiming(1, { duration: 200 });
       }
     },
-    [activePanel, panelHeight, panelOpacity, isLandscape]
+    [activePanel, panelHeight, panelOpacity, panelTargetHeight]
   );
 
   // Latest local values, read by applyChanges at call time (never a stale closure).
@@ -885,6 +908,7 @@ export default function EditorScreen() {
       selectedStickerId={selectedStickerId}
       setSelectedStickerId={setSelectedStickerId}
       setStickers={setStickers}
+      minHeight={isLandscape ? undefined : budget.previewMinHeight}
     />
   );
 
@@ -1044,8 +1068,15 @@ export default function EditorScreen() {
         {preview}
         {!isFullscreenPreview && (
           <>
-            {frameStepBar}
-            {timeline}
+            {/* Capped so the preview keeps its minimum height; scrolls when the clip bar and panel are both open. */}
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1, maxHeight: budget.timelineMaxHeight + (hasClipBar ? PORTRAIT_LAYOUT_DEFAULTS.clipBarHeight : 0) }}
+              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+            >
+              {frameStepBar}
+              {timeline}
+            </ScrollView>
             <Animated.View style={panelAnimStyle}>
               <View style={[styles.panelContent, { backgroundColor: colors.surface }]}>{panel}</View>
             </Animated.View>

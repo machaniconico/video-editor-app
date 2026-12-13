@@ -9,7 +9,7 @@ import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { FILTERS } from "./editor-options";
-import { editorStyles as styles } from "./editor-styles";
+import { editorStyles as styles, PREVIEW_ON_VIDEO } from "./editor-styles";
 
 type EditorPreviewProps = {
   colors: ThemeColorPalette;
@@ -41,6 +41,8 @@ type EditorPreviewProps = {
   selectedStickerId: string | null;
   setSelectedStickerId: (id: string) => void;
   setStickers: Dispatch<SetStateAction<StickerOverlay[]>>;
+  /** Portrait only: guaranteed preview height so the transport never collapses into the header. */
+  minHeight?: number;
 };
 
 export function EditorPreview({
@@ -48,7 +50,7 @@ export function EditorPreview({
   isLandscape, isFullscreenPreview, setIsFullscreenPreview, effectivePlayerState,
   player, isPlaying, togglePlay, pausedImage, selectedFilter, filterIntensity,
   textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
-  textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers,
+  textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers, minHeight,
 }: EditorPreviewProps) {
   const filterOverlay = FILTERS.find((f) => f.id === selectedFilter);
   // Compute aspect ratio for preview
@@ -82,20 +84,24 @@ export function EditorPreview({
       styles.previewContainer,
       isLandscape && styles.previewContainerLandscape,
       isFullscreenPreview && { flex: 1 },
+      !isLandscape && !isFullscreenPreview && minHeight !== undefined && { minHeight, overflow: "hidden" as const },
     ]}>
       {/* Double tap to reset zoom */}
       {previewScale !== 1 && (
         <Pressable
           onPress={() => setPreviewScale(1)}
-          style={{ position: "absolute", top: 8, right: 8, zIndex: 20, backgroundColor: "rgba(0,0,0,0.5)", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel="プレビューの拡大率をリセット"
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+          style={styles.zoomResetPill}
         >
-          <Text style={{ color: "#fff", fontSize: 11, fontWeight: "600" }}>{Math.round(previewScale * 100)}% (タップでリセット)</Text>
+          <Text style={styles.zoomResetText}>{Math.round(previewScale * 100)}% (タップでリセット)</Text>
         </Pressable>
       )}
       {effectivePlayerState.videoHidden ? (
-        <View style={[styles.videoView, { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
-          <IconSymbol name="eye.slash" size={48} color="#555" />
-          <Text style={{ color: '#777', fontSize: 14, marginTop: 8 }}>ビデオ非表示</Text>
+        <View style={[styles.videoView, styles.videoHiddenState]}>
+          <IconSymbol name="eye.slash" size={48} color={PREVIEW_ON_VIDEO.hiddenIcon} />
+          <Text style={styles.videoHiddenText}>ビデオ非表示</Text>
         </View>
       ) : (
         <VideoView
@@ -257,22 +263,22 @@ export function EditorPreview({
       {/* Status badges (speed / volume / muted) */}
       <View style={styles.previewBadges} pointerEvents="none">
         {effectivePlayerState.speed !== 1.0 && (
-          <View style={[styles.previewBadge, { backgroundColor: "rgba(99,102,241,0.85)" }]}>
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeSpeed }]}>
             <Text style={styles.previewBadgeText}>{effectivePlayerState.speed}x</Text>
           </View>
         )}
         {effectivePlayerState.videoHidden && (
-          <View style={[styles.previewBadge, { backgroundColor: "rgba(107,114,128,0.85)" }]}>
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeHidden }]}>
             <Text style={styles.previewBadgeText}>映像OFF</Text>
           </View>
         )}
         {effectivePlayerState.muted && (
-          <View style={[styles.previewBadge, { backgroundColor: "rgba(239,68,68,0.85)" }]}>
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeMuted }]}>
             <Text style={styles.previewBadgeText}>ミュート</Text>
           </View>
         )}
         {!effectivePlayerState.muted && effectivePlayerState.volume < 1.0 && effectivePlayerState.volume > 0 && (
-          <View style={[styles.previewBadge, { backgroundColor: "rgba(245,158,11,0.85)" }]}>
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeVolume }]}>
             <Text style={styles.previewBadgeText}>音量 {Math.round(effectivePlayerState.volume * 100)}%</Text>
           </View>
         )}
@@ -283,26 +289,26 @@ export function EditorPreview({
           setIsFullscreenPreview((prev) => !prev);
           if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         }}
-        style={({ pressed }) => [
-          styles.fullscreenBtn,
-          { backgroundColor: "rgba(0,0,0,0.5)" },
-          pressed && { opacity: 0.7 },
-        ]}
+        accessibilityRole="button"
+        accessibilityLabel={isFullscreenPreview ? "全画面表示を終了" : "全画面表示"}
+        style={({ pressed }) => [styles.fullscreenBtn, pressed && { opacity: 0.7 }]}
       >
         <IconSymbol
           name={isFullscreenPreview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"}
           size={20}
-          color="#FFFFFF"
+          color={PREVIEW_ON_VIDEO.foreground}
         />
       </Pressable>
       {/* Play/Pause overlay */}
       <Pressable
         onPress={togglePlay}
+        accessibilityRole="button"
+        accessibilityLabel={isPlaying ? "一時停止" : "再生"}
         style={({ pressed }) => [styles.playOverlay, pressed && { opacity: 0.8 }]}
       >
         {!isPlaying && (
           <View style={styles.playButton}>
-            <IconSymbol name="play.fill" size={36} color="#FFFFFF" />
+            <IconSymbol name="play.fill" size={36} color={PREVIEW_ON_VIDEO.foreground} />
           </View>
         )}
       </Pressable>

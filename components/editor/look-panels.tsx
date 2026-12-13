@@ -9,6 +9,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { VideoEffect, ColorAdjustments, ColorAdjustmentKey } from "@/lib/editor-context";
 import { VIDEO_EFFECT_PRESETS, COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the look panels. */
 type LookPanelStyles = {
@@ -39,8 +40,9 @@ type EffectsPanelProps = LookPanelProps & {
 };
 
 export function EffectsPanel({ colors, styles, onApply, effects, setEffects, toggleEffect, updateEffectIntensity }: EffectsPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>エフェクト</Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
@@ -65,15 +67,15 @@ export function EffectsPanel({ colors, styles, onApply, effects, setEffects, tog
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <IconSymbol name={preset.icon as any} size={20} color={active ? colors.primary : colors.muted} />
+                <IconSymbol name={preset.icon as any} size={20} color={active ? accent : colors.muted} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={{ color: active ? colors.primary : colors.foreground, fontSize: 14, fontWeight: "600" }}>
+                  <Text style={{ color: active ? accent : colors.foreground, fontSize: 14, fontWeight: "600" }}>
                     {preset.label}
                   </Text>
                   <Text style={{ color: colors.muted, fontSize: 11 }}>{preset.description}</Text>
                 </View>
                 {active && (
-                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: "700" }}>{active.intensity}%</Text>
+                  <Text style={{ color: accent, fontSize: 12, fontWeight: "700" }}>{active.intensity}%</Text>
                 )}
               </Pressable>
 
@@ -109,7 +111,7 @@ export function EffectsPanel({ colors, styles, onApply, effects, setEffects, tog
               pressed && { opacity: 0.8 },
             ]}
           >
-            <Text style={styles.applyBtnText}>すべてクリア</Text>
+            <Text style={[styles.applyBtnText, { color: readableTextOn(colors.error) }]}>すべてクリア</Text>
           </Pressable>
         )}
 
@@ -121,7 +123,7 @@ export function EffectsPanel({ colors, styles, onApply, effects, setEffects, tog
             pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -142,6 +144,7 @@ const adjustmentTarget = { minWidth: 44, minHeight: 44, justifyContent: "center"
 export function ColorAdjustmentRows({
   colors, styles, colorAdj, updateColorAdj, testPrefix,
 }: Pick<ColorPanelProps, "colors" | "styles" | "colorAdj" | "updateColorAdj"> & { testPrefix?: string }) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const actionProps = (key: ColorAdjustmentKey, action: string, label: string, disabled = false) => testPrefix ? {
     testID: `${testPrefix}-${key}-${action}`,
     accessibilityRole: "button" as const,
@@ -161,7 +164,7 @@ export function ColorAdjustmentRows({
         <View key={key} style={{ marginBottom: 12 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <IconSymbol name={config.icon as any} size={14} color={isDefault ? colors.muted : colors.primary} />
+              <IconSymbol name={config.icon as any} size={14} color={isDefault ? colors.muted : accent} />
               <Text style={{ color: isDefault ? colors.muted : colors.foreground, fontSize: 13, fontWeight: "600" }}>
                 {config.label}
               </Text>
@@ -171,7 +174,7 @@ export function ColorAdjustmentRows({
               style={testPrefix ? adjustmentTarget : undefined}
               onPress={() => updateColorAdj(key, DEFAULT_COLOR_ADJUSTMENTS[key])}
             >
-              <Text style={{ color: isDefault ? colors.muted : colors.primary, fontSize: 12, fontWeight: "600" }}>
+              <Text style={{ color: isDefault ? colors.muted : accent, fontSize: 12, fontWeight: "600" }}>
                 {value}{isDefault ? "" : " ↺"}
               </Text>
             </Pressable>
@@ -218,7 +221,7 @@ export function ColorAdjustmentRows({
 
 export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, onApplyPreset }: ColorPanelProps) {
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
 
@@ -245,7 +248,7 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
             pressed && { opacity: 0.8 },
           ]}
         >
-          <Text style={styles.applyBtnText}>リセット</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.error) }]}>リセット</Text>
         </Pressable>
 
         <Pressable
@@ -256,7 +259,7 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
             pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

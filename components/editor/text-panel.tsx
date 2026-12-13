@@ -9,6 +9,7 @@ import { exportableCaptionOverlays, isCaptionOverlay, type CaptionCue, type Capt
 import type { CaptionLanguage } from "@/lib/whisper-captions";
 import { TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES } from "@/lib/editor-context";
 import type { TextAlignment, TextOverlay as TextOverlayType } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 // Text colors
 const TEXT_COLORS = [
@@ -104,6 +105,7 @@ export function TextPanel({
   onImportCaptions,
   onTranscribeCaptions,
 }: TextPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   // Legacy projects keep their one visible caption in `textInput` with no overlays; export it like the importer does.
   const exportableOverlays = useMemo(
     () => exportableCaptionOverlays(textOverlays, { text: textInput, color: textColor, fontSize: textSize }, projectDuration),
@@ -111,7 +113,7 @@ export function TextPanel({
   );
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
         {/* Header: Title + Add button */}
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -123,8 +125,8 @@ export function TextPanel({
               pressed && { opacity: 0.8 },
             ]}
           >
-            <IconSymbol name="plus" size={16} color="#FFFFFF" />
-            <Text style={{ color: "#FFFFFF", fontWeight: "600", fontSize: 13 }}>追加</Text>
+            <IconSymbol name="plus" size={16} color={readableTextOn(colors.primary)} />
+            <Text style={{ color: readableTextOn(colors.primary), fontWeight: "600", fontSize: 13 }}>追加</Text>
           </Pressable>
         </View>
 
@@ -215,7 +217,7 @@ export function TextPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: selectedTextId === o.id ? colors.primary : colors.foreground, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>
+                  <Text style={{ color: selectedTextId === o.id ? accent : colors.foreground, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>
                     {o.text.slice(0, 10)}{o.text.length > 10 ? "..." : ""}
                   </Text>
                 </Pressable>
@@ -271,7 +273,7 @@ export function TextPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: isActive ? colors.primary : colors.foreground, fontSize: 13, fontWeight: "600", fontFamily: font.family }}>
+                  <Text style={{ color: isActive ? accent : colors.foreground, fontSize: 13, fontWeight: "600", fontFamily: font.family }}>
                     {font.label}
                   </Text>
                 </Pressable>
@@ -300,7 +302,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: (selectedOverlay?.fontSize ?? textSize) === size ? "#FFFFFF" : colors.muted, fontWeight: "700", fontSize: 12 }}>
+                <Text style={{ color: (selectedOverlay?.fontSize ?? textSize) === size ? readableTextOn(colors.primary) : colors.muted, fontWeight: "700", fontSize: 12 }}>
                   {size}
                 </Text>
               </Pressable>
@@ -319,7 +321,7 @@ export function TextPanel({
               pressed && { opacity: 0.7 },
             ]}
           >
-            <Text style={{ color: selectedOverlay?.bold ? "#FFF" : colors.muted, fontWeight: "900", fontSize: 16 }}>B</Text>
+            <Text style={{ color: selectedOverlay?.bold ? readableTextOn(colors.primary) : colors.muted, fontWeight: "900", fontSize: 16 }}>B</Text>
           </Pressable>
           <Pressable
             onPress={() => { if (selectedOverlay) updateSelectedText({ italic: !selectedOverlay.italic }); }}
@@ -329,7 +331,7 @@ export function TextPanel({
               pressed && { opacity: 0.7 },
             ]}
           >
-            <Text style={{ color: selectedOverlay?.italic ? "#FFF" : colors.muted, fontWeight: "700", fontSize: 16, fontStyle: "italic" }}>I</Text>
+            <Text style={{ color: selectedOverlay?.italic ? readableTextOn(colors.primary) : colors.muted, fontWeight: "700", fontSize: 16, fontStyle: "italic" }}>I</Text>
           </Pressable>
           <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: 4 }} />
           {(["left", "center", "right"] as TextAlignment[]).map((align) => {
@@ -345,7 +347,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <IconSymbol name={icons[align] as any} size={16} color={isActive ? "#FFF" : colors.muted} />
+                <IconSymbol name={icons[align] as any} size={16} color={isActive ? readableTextOn(colors.primary) : colors.muted} />
               </Pressable>
             );
           })}
@@ -388,7 +390,7 @@ export function TextPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: (selectedOverlay.letterSpacing ?? 0) === ls ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>{ls}</Text>
+                  <Text style={{ color: (selectedOverlay.letterSpacing ?? 0) === ls ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>{ls}</Text>
                 </Pressable>
               ))}
             </View>
@@ -406,7 +408,7 @@ export function TextPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: (selectedOverlay.lineHeight ?? 1.2) === lh ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>{lh}</Text>
+                  <Text style={{ color: (selectedOverlay.lineHeight ?? 1.2) === lh ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>{lh}</Text>
                 </Pressable>
               ))}
             </View>
@@ -426,7 +428,7 @@ export function TextPanel({
                       pressed && { opacity: 0.7 },
                     ]}
                   >
-                    <Text style={{ color: isActive ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>{w === 0 ? "なし" : `${w}px`}</Text>
+                    <Text style={{ color: isActive ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>{w === 0 ? "なし" : `${w}px`}</Text>
                   </Pressable>
                 );
               })}
@@ -460,7 +462,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: !selectedOverlay.shadow ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>なし</Text>
+                <Text style={{ color: !selectedOverlay.shadow ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>なし</Text>
               </Pressable>
               <Pressable
                 onPress={() => updateSelectedText({ shadow: { color: "rgba(0,0,0,0.5)", offsetX: 2, offsetY: 2, blur: 4 } })}
@@ -470,7 +472,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur <= 4 ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>軽い</Text>
+                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur <= 4 ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>軽い</Text>
               </Pressable>
               <Pressable
                 onPress={() => updateSelectedText({ shadow: { color: "rgba(0,0,0,0.7)", offsetX: 4, offsetY: 4, blur: 8 } })}
@@ -480,7 +482,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur > 4 && selectedOverlay.shadow.blur <= 8 ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>中</Text>
+                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur > 4 && selectedOverlay.shadow.blur <= 8 ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>中</Text>
               </Pressable>
               <Pressable
                 onPress={() => updateSelectedText({ shadow: { color: "rgba(0,0,0,0.9)", offsetX: 6, offsetY: 6, blur: 16 } })}
@@ -490,7 +492,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur > 8 ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>強い</Text>
+                <Text style={{ color: selectedOverlay.shadow && selectedOverlay.shadow.blur > 8 ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>強い</Text>
               </Pressable>
             </View>
             {selectedOverlay.shadow && (
@@ -522,7 +524,7 @@ export function TextPanel({
                   pressed && { opacity: 0.7 },
                 ]}
               >
-                <Text style={{ color: !selectedOverlay.background ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>なし</Text>
+                <Text style={{ color: !selectedOverlay.background ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>なし</Text>
               </Pressable>
               {[
                 { label: "黒", bg: { color: "#000000", opacity: 0.6, paddingH: 10, paddingV: 4, borderRadius: 4 } },
@@ -542,7 +544,7 @@ export function TextPanel({
                       pressed && { opacity: 0.7 },
                     ]}
                   >
-                    <Text style={{ color: isActive ? "#FFF" : colors.muted, fontSize: 11, fontWeight: "600" }}>{opt.label}</Text>
+                    <Text style={{ color: isActive ? readableTextOn(colors.primary) : colors.muted, fontSize: 11, fontWeight: "600" }}>{opt.label}</Text>
                   </Pressable>
                 );
               })}
@@ -569,7 +571,7 @@ export function TextPanel({
                         pressed && { opacity: 0.7 },
                       ]}
                     >
-                      <Text style={{ color: isActive ? colors.primary : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
+                      <Text style={{ color: isActive ? accent : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
                         {anim.label}
                       </Text>
                     </Pressable>
@@ -599,7 +601,7 @@ export function TextPanel({
                         pressed && { opacity: 0.7 },
                       ]}
                     >
-                      <Text style={{ color: isActive ? colors.primary : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
+                      <Text style={{ color: isActive ? accent : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
                         {anim.label}
                       </Text>
                     </Pressable>
@@ -733,7 +735,7 @@ export function TextPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: selectedOverlay.rotation === deg ? "#FFF" : colors.muted, fontSize: 10, fontWeight: "700" }}>
+                  <Text style={{ color: selectedOverlay.rotation === deg ? readableTextOn(colors.primary) : colors.muted, fontSize: 10, fontWeight: "700" }}>
                     {deg}°
                   </Text>
                 </Pressable>
@@ -794,7 +796,7 @@ export function TextPanel({
             pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

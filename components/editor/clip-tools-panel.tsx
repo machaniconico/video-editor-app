@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { BLEND_MODE_LABELS, DEFAULT_CHROMA_KEY, type TimelineTrack } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the clip tools panel. */
 type ClipToolsPanelStyles = {
@@ -45,6 +46,7 @@ export function ClipToolsPanel({
   currentPlaybackTime,
   updateSelectedClip,
 }: ClipToolsPanelProps) {
+  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -59,7 +61,7 @@ export function ClipToolsPanel({
   if (!clip) return null;
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
@@ -76,12 +78,12 @@ export function ClipToolsPanel({
             pressed && { opacity: 0.7 },
           ]}
         >
-          <IconSymbol name="arrow.uturn.backward" size={20} color={clip.isReversed ? colors.primary : colors.muted} />
+          <IconSymbol name="arrow.uturn.backward" size={20} color={clip.isReversed ? accent : colors.muted} />
           <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ color: clip.isReversed ? colors.primary : colors.foreground, fontSize: 14, fontWeight: "600" }}>逆再生</Text>
+            <Text style={{ color: clip.isReversed ? accent : colors.foreground, fontSize: 14, fontWeight: "600" }}>逆再生</Text>
             <Text style={{ color: colors.muted, fontSize: 11 }}>クリップを反転再生</Text>
           </View>
-          <Text style={{ color: clip.isReversed ? colors.primary : colors.muted, fontSize: 12, fontWeight: "600" }}>
+          <Text style={{ color: clip.isReversed ? accent : colors.muted, fontSize: 12, fontWeight: "600" }}>
             {clip.isReversed ? "ON" : "OFF"}
           </Text>
         </Pressable>
@@ -98,12 +100,12 @@ export function ClipToolsPanel({
             pressed && { opacity: 0.7 },
           ]}
         >
-          <IconSymbol name="hand.raised" size={20} color={clip.isStabilized ? colors.primary : colors.muted} />
+          <IconSymbol name="hand.raised" size={20} color={clip.isStabilized ? accent : colors.muted} />
           <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={{ color: clip.isStabilized ? colors.primary : colors.foreground, fontSize: 14, fontWeight: "600" }}>手ブレ補正</Text>
+            <Text style={{ color: clip.isStabilized ? accent : colors.foreground, fontSize: 14, fontWeight: "600" }}>手ブレ補正</Text>
             <Text style={{ color: colors.muted, fontSize: 11 }}>映像を安定化</Text>
           </View>
-          <Text style={{ color: clip.isStabilized ? colors.primary : colors.muted, fontSize: 12, fontWeight: "600" }}>
+          <Text style={{ color: clip.isStabilized ? accent : colors.muted, fontSize: 12, fontWeight: "600" }}>
             {clip.isStabilized ? "ON" : "OFF"}
           </Text>
         </Pressable>
@@ -122,7 +124,7 @@ export function ClipToolsPanel({
               pressed && { opacity: 0.7 },
             ]}
           >
-            <Text style={{ color: clip.isFlippedH ? "#FFF" : colors.muted, fontWeight: "600", fontSize: 13 }}>↔ 左右反転</Text>
+            <Text style={{ color: clip.isFlippedH ? readableTextOn(colors.primary) : colors.muted, fontWeight: "600", fontSize: 13 }}>↔ 左右反転</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -135,7 +137,7 @@ export function ClipToolsPanel({
               pressed && { opacity: 0.7 },
             ]}
           >
-            <Text style={{ color: clip.isFlippedV ? "#FFF" : colors.muted, fontWeight: "600", fontSize: 13 }}>↕ 上下反転</Text>
+            <Text style={{ color: clip.isFlippedV ? readableTextOn(colors.primary) : colors.muted, fontWeight: "600", fontSize: 13 }}>↕ 上下反転</Text>
           </Pressable>
         </View>
 
@@ -182,7 +184,7 @@ export function ClipToolsPanel({
                     pressed && { opacity: 0.7 },
                   ]}
                 >
-                  <Text style={{ color: isActive ? colors.primary : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
+                  <Text style={{ color: isActive ? accent : colors.foreground, fontSize: 11, fontWeight: isActive ? "600" : "400" }}>
                     {label}
                   </Text>
                 </Pressable>
@@ -301,7 +303,7 @@ export function ClipToolsPanel({
             pressed && { opacity: 0.9, transform: [{ scale: 0.97 }] },
           ]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>

@@ -30,29 +30,34 @@ export function AdjustmentLayersPanel({
   const border = { borderColor: colors.border };
 
   return (
-    <View style={[styles.panelInner, { flex: 1 }]}>
-      <View style={st.row}>
-        <Text accessibilityRole="header" style={[styles.panelTitle, st.heading, foreground]}>調整レイヤー</Text>
-        <Pressable
-          testID="adjustment-add"
-          accessibilityRole="button"
-          accessibilityLabel="調整レイヤーを追加"
-          accessibilityState={{ disabled: addDisabled }}
-          disabled={addDisabled}
-          onPress={() => { if (range) onAdd(range); }}
-          style={({ pressed }) => [st.button, { borderColor: addDisabled ? colors.border : colors.primary }, pressed && st.pressed]}
-        >
-          <Text style={{ color: addDisabled ? colors.muted : colors.foreground }}>追加</Text>
-        </Pressable>
-      </View>
-      <Text testID="adjustment-export-notice" style={[st.notice, foreground]}>
-        フィルターと色調整は書き出しに反映されます。色調整はプレビューに表示されません
-      </Text>
-      {addDisabled && (
-        <Text style={[st.notice, foreground]}>{!range ? "タイムラインが短すぎます" : `最大${MAX_ADJUSTMENT_LAYERS}件まで追加できます`}</Text>
-      )}
-
-      <ScrollView style={st.list} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+    <View style={[styles.panelInner, st.root]}>
+      <ScrollView
+        style={st.list}
+        contentContainerStyle={st.listContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+      >
+        <View style={st.row}>
+          <Text accessibilityRole="header" style={[styles.panelTitle, st.heading, foreground]}>調整レイヤー</Text>
+          <Pressable
+            testID="adjustment-add"
+            accessibilityRole="button"
+            accessibilityLabel="調整レイヤーを追加"
+            accessibilityState={{ disabled: addDisabled }}
+            disabled={addDisabled}
+            onPress={() => { if (range) onAdd(range); }}
+            style={({ pressed }) => [st.button, { borderColor: addDisabled ? colors.border : colors.primary }, pressed && st.pressed]}
+          >
+            <Text style={{ color: addDisabled ? colors.muted : colors.foreground, fontWeight: "600" }}>追加</Text>
+          </Pressable>
+        </View>
+        <Text testID="adjustment-export-notice" style={[st.notice, foreground]}>
+          フィルターと色調整は書き出しに反映されます。色調整はプレビューに表示されません
+        </Text>
+        {addDisabled && (
+          <Text style={[st.notice, foreground]}>{!range ? "タイムラインが短すぎます" : `最大${MAX_ADJUSTMENT_LAYERS}件まで追加できます`}</Text>
+        )}
         {layers.length === 0 && (
           <Text style={[st.notice, foreground]}>調整レイヤーはありません。『追加』で再生位置から作成します</Text>
         )}
@@ -171,10 +176,12 @@ export function AdjustmentLayersPanel({
 }
 
 const st = StyleSheet.create({
+  root: { flex: 1, paddingVertical: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 4 },
   heading: { flex: 1, marginBottom: 0 },
-  notice: { fontSize: 12, lineHeight: 17, marginVertical: 4 },
-  list: { flex: 1, marginTop: 4 },
+  notice: { fontSize: 12, lineHeight: 17, marginVertical: 4, flexShrink: 1, alignSelf: "stretch" },
+  list: { flex: 1 },
+  listContent: { paddingVertical: 12 },
   item: { borderTopWidth: StyleSheet.hairlineWidth },
   button: {
     minWidth: 44, minHeight: 44, borderWidth: 1, borderRadius: 6, paddingHorizontal: 8,

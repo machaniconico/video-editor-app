@@ -4,6 +4,7 @@ import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } fro
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { StickerOverlay } from "@/lib/editor-context";
+import { readableTextOn } from "@/lib/editor-layout";
 
 const EMOJI_STICKERS = ["⭐", "❤️", "🔥", "😂", "👍", "🎉", "💯", "✨", "👏", "🙌", "💪", "🎵", "🎬", "📸", "💡", "🚀", "💎", "🏆", "👑", "🌟", "😎", "🤩", "💥", "⚡", "🎯", "🎨", "🎭", "🎸", "🎮", "📢"];
 
@@ -30,7 +31,7 @@ type StickerPanelProps = {
 
 export function StickerPanel({ colors, styles, onApply, stickers, setStickers, selectedStickerId, addSticker }: StickerPanelProps) {
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>ステッカー</Text>
 
@@ -77,7 +78,7 @@ export function StickerPanel({ colors, styles, onApply, stickers, setStickers, s
           onPress={onApply}
           style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 12 }, pressed && { opacity: 0.9 }]}
         >
-          <Text style={styles.applyBtnText}>適用</Text>
+          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>適用</Text>
         </Pressable>
       </View>
     </ScrollView>
