@@ -5,7 +5,8 @@ import * as Haptics from "expo-haptics";
 import { CaptionPanel } from "@/components/editor/caption-panel";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import { exportableCaptionOverlays, type CaptionCue, type CaptionImportResult, type CaptionStylePresetId } from "@/lib/auto-captions";
+import { exportableCaptionOverlays, isCaptionOverlay, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
+import type { CaptionLanguage } from "@/lib/whisper-captions";
 import { TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES } from "@/lib/editor-context";
 import type { TextAlignment, TextOverlay as TextOverlayType } from "@/lib/editor-context";
 
@@ -76,7 +77,8 @@ type TextPanelProps = {
   addTextOverlay: () => void;
   updateSelectedText: (updates: Partial<TextOverlayType>) => void;
   deleteSelectedText: () => void;
-  onImportCaptions: (cues: readonly CaptionCue[], presetId: CaptionStylePresetId) => CaptionImportResult;
+  onImportCaptions: (cues: readonly CaptionCue[], style: CaptionStyle) => CaptionImportResult;
+  onTranscribeCaptions: (language: CaptionLanguage | undefined, signal: AbortSignal) => Promise<readonly CaptionCue[]>;
 };
 
 export function TextPanel({
@@ -100,6 +102,7 @@ export function TextPanel({
   updateSelectedText,
   deleteSelectedText,
   onImportCaptions,
+  onTranscribeCaptions,
 }: TextPanelProps) {
   // Legacy projects keep their one visible caption in `textInput` with no overlays; export it like the importer does.
   const exportableOverlays = useMemo(
@@ -175,7 +178,19 @@ export function TextPanel({
           </View>
         </ScrollView>
 
-        <CaptionPanel colors={colors} overlays={exportableOverlays} onImport={onImportCaptions} />
+        <CaptionPanel
+          colors={colors}
+          overlays={exportableOverlays}
+          selectedCaption={selectedOverlay && isCaptionOverlay(selectedOverlay) ? selectedOverlay : undefined}
+          onImport={onImportCaptions}
+          onTranscribe={onTranscribeCaptions}
+          onApplyStyle={(style) => updateSelectedText({
+            // Clear optional attributes that are absent from the preset.
+            outline: undefined, background: undefined, fontFamily: undefined, shadow: undefined,
+            letterSpacing: undefined, lineHeight: undefined, italic: false, alignment: "center",
+            ...style,
+          })}
+        />
 
         {/* Text list */}
         {textOverlays.length > 0 && (

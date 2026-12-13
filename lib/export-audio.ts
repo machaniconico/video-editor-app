@@ -13,6 +13,7 @@ type AudioClip = {
   sourceIn: number;
   sourceOut: number;
   volume: number;
+  speed: number;
   reversed: boolean;
   embedded: boolean;
   effects?: ClipAudioEffects;
@@ -28,7 +29,11 @@ type PlayableClip = {
 
 const NO_AUDIO = "書き出せる音声がありません。ミュートや音量設定を確認してください。";
 const WAV_TYPE = "audio/wav";
-const CHANNELS = 2;
+export class AudioRenderError extends AudioServiceError {
+  constructor(readonly reason: "NO_AUDIO" | "FILE_TOO_LARGE", message: string) {
+    super("E_INVALID_INPUT", message);
+  }
+}
 
 async function loadAudio(context: AudioContext, uri: string, embedded: boolean): Promise<AudioBuffer | null> {
   const response = await fetch(uri);
@@ -74,7 +79,7 @@ function speechOnTimeline(playable: PlayableClip): TimeRange[] {
     }
   }
   return detectSpeechIntervals({ duration: frames / rate, peaks })
-    .map(({ start, end }) => ({ start: start + playable.when, end: end + playable.when }));
+    .map(({ start, end }) => ({ start: start / playable.clip.speed + playable.when, end: end / playable.clip.speed + playable.when }));
 }
 
 function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speech: readonly TimeRange[] = []): boolean {
@@ -85,11 +90,11 @@ function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speec
   if (eq.lowDb || eq.midDb || eq.highDb || audioFadeIn > 0 || audioFadeOut > 0 || autoDuck === true) {
     const channels = processClipAudioChannels(playableChannels(playable), buffer.sampleRate, {
       eq,
-      fadeInSec: audioFadeIn,
-      fadeOutSec: audioFadeOut,
+      fadeInSec: audioFadeIn * clip.speed,
+      fadeOutSec: audioFadeOut * clip.speed,
       ducking: autoDuck === true ? {
         duckAmount: autoDuckAmount,
-        speechIntervals: speech.map(({ start, end }) => ({ start: start - when, end: end - when })),
+        speechIntervals: speech.map(({ start, end }) => ({ start: (start - when) * clip.speed, end: (end - when) * clip.speed })),
       } : undefined,
     });
     const frames = channels[0]?.length ?? 0;
@@ -100,6 +105,7 @@ function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speec
   }
   const source = render.createBufferSource();
   source.buffer = buffer;
+  if (clip.speed !== 1) source.playbackRate.value = clip.speed;
   const gain = render.createGain();
   gain.gain.value = clip.volume;
   source.connect(gain);
@@ -108,12 +114,11 @@ function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speec
   return true;
 }
 
-export async function exportAudioOnly(
+export async function renderProjectWav(
   project: VideoProject,
-  options?: { sampleRate?: number },
-): Promise<{ filename: string; bytes: Uint8Array; durationSec: number }> {
-  const sampleRate = options?.sampleRate ?? 48000;
-  pcm16WavByteLength(CHANNELS, 1, sampleRate);
+  { sampleRate = 48000, channels = 2, maxBytes, allowSpeedChanges = false }: { sampleRate?: number; channels?: 1 | 2; maxBytes?: number; allowSpeedChanges?: boolean } = {},
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; durationSec: number }> {
+  pcm16WavByteLength(channels, 1, sampleRate);
   // The interchange timeline takes a timebase. Use samples rather than video frames for WAV.
   const audioEffects = new WeakMap<InterchangeClip, ClipAudioEffects>();
   const tracks = buildInterchangeTimeline(project, sampleRate, audioEffects);
@@ -123,7 +128,7 @@ export async function exportAudioOnly(
   const clips = tracks.flatMap((track) => track.clips.flatMap((clip): AudioClip[] => {
     const length = Math.min(clip.length, limit - clip.offset);
     if (!clip.audio || length <= 0) return [];
-    if (Math.abs(clip.speed - 1) > 1e-6) {
+    if (!allowSpeedChanges && Math.abs(clip.speed - 1) > 1e-6) {
       throw new AudioServiceError(
         "E_INVALID_INPUT",
         "音声のみ書き出しは現在 1.0 倍速のクリップのみ対応しています。速度を 1.0x に戻してお試しください。",
@@ -137,25 +142,28 @@ export async function exportAudioOnly(
       sourceIn: clip.sourceIn / sampleRate,
       sourceOut: clip.sourceOut / sampleRate,
       volume: clip.volume,
+      speed: clip.speed,
       reversed: clip.reversed,
       embedded: track.type === "video",
       effects: audioEffects.get(clip),
     }];
   }));
-  if (clips.length === 0) throw new AudioServiceError("E_INVALID_INPUT", NO_AUDIO);
+  if (clips.length === 0) throw new AudioRenderError("NO_AUDIO", NO_AUDIO);
+  if (maxBytes !== undefined && 44 + frameCount * channels * 2 > maxBytes) {
+    throw new AudioRenderError("FILE_TOO_LARGE", "音声サイズが上限を超えています。");
+  }
   try {
-    pcm16WavByteLength(CHANNELS, frameCount, sampleRate);
+    pcm16WavByteLength(channels, frameCount, sampleRate);
   } catch (error) {
     if (error instanceof RangeError) throw new AudioServiceError("E_INVALID_INPUT", error.message);
     throw error;
   }
-  const filename = exportFilename(project.title, "wav");
 
   if (typeof OfflineAudioContext !== "function" || typeof AudioContext !== "function" || typeof fetch !== "function") {
     throw new AudioServiceError("E_UNAVAILABLE", "この環境の音声のみ書き出しは Web 版でご利用いただけます。");
   }
 
-  const render = new OfflineAudioContext(CHANNELS, frameCount, sampleRate);
+  const render = new OfflineAudioContext(channels, frameCount, sampleRate);
   const decoder = new AudioContext({ sampleRate });
   // If a URI is also used as standalone audio, a missing audio track is an asset error.
   const standaloneUris = new Set(clips.filter((clip) => !clip.embedded).map((clip) => clip.uri));
@@ -171,7 +179,7 @@ export async function exportAudioOnly(
       }
       let buffer = decoded.get(clip.uri);
       if (!buffer) continue;
-      const sourceDuration = Math.min(clip.duration, clip.sourceOut - clip.sourceIn);
+      const sourceDuration = Math.min(clip.duration * clip.speed, clip.sourceOut - clip.sourceIn);
       const missingStart = clip.reversed ? Math.max(0, clip.sourceOut - buffer.duration) : 0;
       const sourceOffset = clip.reversed ? Math.max(0, buffer.duration - clip.sourceOut) : clip.sourceIn;
       const playableDuration = Math.min(sourceDuration - missingStart, buffer.duration - sourceOffset);
@@ -189,7 +197,7 @@ export async function exportAudioOnly(
         }
         buffer = reverseBuffer;
       }
-      const next = { clip, buffer, when: clip.offset + missingStart, sourceOffset, duration: playableDuration };
+      const next = { clip, buffer, when: clip.offset + missingStart / clip.speed, sourceOffset, duration: playableDuration };
       if (needsSpeech) playable.push(next);
       else scheduled = scheduleClip(render, next) || scheduled;
     }
@@ -201,9 +209,18 @@ export async function exportAudioOnly(
     const speech = playable.filter(({ clip }) => clip.effects?.autoDuck !== true).flatMap(speechOnTimeline);
     for (const clip of playable) scheduled = scheduleClip(render, clip, speech) || scheduled;
   }
-  if (!scheduled) throw new AudioServiceError("E_INVALID_INPUT", NO_AUDIO);
+  if (!scheduled) throw new AudioRenderError("NO_AUDIO", NO_AUDIO);
   const mix = await render.startRendering();
-  const bytes = encodePcm16Wav([mix.getChannelData(0), mix.getChannelData(1)], mix.sampleRate);
-  downloadExportBlob(filename, bytes, WAV_TYPE);
-  return { filename, bytes, durationSec: mix.length / mix.sampleRate };
+  const bytes = encodePcm16Wav(Array.from({ length: channels }, (_, channel) => mix.getChannelData(channel)), mix.sampleRate);
+  return { bytes, durationSec: mix.length / mix.sampleRate };
+}
+
+export async function exportAudioOnly(
+  project: VideoProject,
+  options?: { sampleRate?: number },
+): Promise<{ filename: string; bytes: Uint8Array; durationSec: number }> {
+  const result = await renderProjectWav(project, options);
+  const filename = exportFilename(project.title, "wav");
+  downloadExportBlob(filename, result.bytes, WAV_TYPE);
+  return { filename, ...result };
 }

@@ -4,6 +4,11 @@ export type CaptionCue = { start: number; end: number; text: string };
 export type CaptionStylePresetId = "classic-outline" | "highlight-yellow" | "cinema-box" | "neon-pop";
 export const CAPTION_ID_PREFIX = "caption";
 
+export type CaptionStyle = Readonly<
+  Pick<TextOverlay, "color" | "fontSize" | "bold" | "y">
+  & Partial<Pick<TextOverlay, "italic" | "outline" | "background" | "alignment" | "fontFamily" | "shadow" | "letterSpacing" | "lineHeight">>
+>;
+
 export type CaptionStylePreset = Readonly<{
   id: CaptionStylePresetId;
   label: string;
@@ -298,11 +303,13 @@ export function planCaptionImport(source: string, invalidBlocks: readonly string
 
 export function buildCaptionOverlays(
   cues: readonly CaptionCue[],
-  presetId: CaptionStylePresetId = "classic-outline",
+  preset: CaptionStylePresetId | CaptionStyle = "classic-outline",
   { timelineDuration, idPrefix = CAPTION_ID_PREFIX }: { timelineDuration?: number; idPrefix?: string } = {},
 ): TextOverlay[] {
-  const { color, fontSize, bold, outline, background, y, alignment } =
-    CAPTION_STYLE_PRESETS.find((preset) => preset.id === presetId) ?? CAPTION_STYLE_PRESETS[0];
+  const style: CaptionStyle = typeof preset === "string"
+    ? CAPTION_STYLE_PRESETS.find(({ id }) => id === preset) ?? CAPTION_STYLE_PRESETS[0]
+    : preset;
+  const { color, fontSize, bold, italic = false, outline, background, y, alignment = "center", fontFamily, shadow, letterSpacing, lineHeight } = style;
   const upper = timelineUpperBound(timelineDuration);
   return cues.flatMap((cue, index) => {
     const clamped = clampCue(cue, upper);
@@ -313,10 +320,14 @@ export function buildCaptionOverlays(
       text: body,
       startTime, endTime,
       position: "bottom",
-      x: 10, y, rotation: 0, italic: false,
+      x: 10, y, rotation: 0, italic,
       color, fontSize, bold, alignment,
       outline: outline && { ...outline },
       background: background && { ...background },
+      ...(fontFamily !== undefined && { fontFamily }),
+      ...(shadow && { shadow: { ...shadow } }),
+      ...(letterSpacing !== undefined && { letterSpacing }),
+      ...(lineHeight !== undefined && { lineHeight }),
       isCaption: true,
     }];
   });

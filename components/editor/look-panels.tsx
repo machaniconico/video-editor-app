@@ -1,7 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Dispatch, SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { CustomPresetBar } from "@/components/editor/custom-preset-bar";
+import { deleteColorPreset, saveColorPreset, type CustomColorPreset } from "@/lib/custom-presets";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { VideoEffect, ColorAdjustments, ColorAdjustmentKey } from "@/lib/editor-context";
@@ -127,6 +130,9 @@ export function EffectsPanel({ colors, styles, onApply, effects, setEffects, tog
 
 type ColorPanelProps = LookPanelProps & {
   colorAdj: ColorAdjustments;
+  filterId: string;
+  filterIntensity: number;
+  onApplyPreset: (preset: CustomColorPreset) => void;
   setColorAdj: Dispatch<SetStateAction<ColorAdjustments>>;
   updateColorAdj: (key: ColorAdjustmentKey, value: number) => void;
 };
@@ -210,12 +216,21 @@ export function ColorAdjustmentRows({
   </>);
 }
 
-export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj }: ColorPanelProps) {
+export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, onApplyPreset }: ColorPanelProps) {
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
 
+        <View style={{ marginBottom: 12 }}>
+          <CustomPresetBar
+            label="カラープリセット"
+            read={(store) => store.colorPresets}
+            save={(name) => saveColorPreset(AsyncStorage, { name, colorAdjustments: colorAdj, filterId, filterIntensity })}
+            remove={(id) => deleteColorPreset(AsyncStorage, id)}
+            apply={onApplyPreset}
+          />
+        </View>
         <ColorAdjustmentRows colors={colors} styles={styles} colorAdj={colorAdj} updateColorAdj={updateColorAdj} />
 
         {/* Reset all */}

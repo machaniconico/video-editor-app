@@ -1,23 +1,41 @@
-import { useState } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { CustomPresetBar } from "@/components/editor/custom-preset-bar";
+import { deleteCaptionPreset, saveCaptionPreset } from "@/lib/custom-presets";
+import type { CaptionLanguage } from "@/lib/whisper-captions";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import {
-  CAPTION_STYLE_PRESETS, formatSrt, parseSubtitlesDetailed, planCaptionImport,
-  type CaptionCue, type CaptionImportResult, type CaptionStylePresetId,
+  CAPTION_STYLE_PRESETS, formatCueBlock, formatSrt, parseSubtitlesDetailed, planCaptionImport,
+  type CaptionCue, type CaptionImportResult, type CaptionStyle,
 } from "@/lib/auto-captions";
 import type { TextOverlay } from "@/lib/editor-context";
 
 type CaptionPanelProps = {
   colors: ThemeColorPalette;
   overlays: readonly TextOverlay[];
-  onImport: (cues: readonly CaptionCue[], presetId: CaptionStylePresetId) => CaptionImportResult;
+  onImport: (cues: readonly CaptionCue[], style: CaptionStyle) => CaptionImportResult;
+  onTranscribe: (language: CaptionLanguage | undefined, signal: AbortSignal) => Promise<readonly CaptionCue[]>;
+  selectedCaption?: TextOverlay;
+  onApplyStyle: (style: CaptionStyle) => void;
 };
 
-export function CaptionPanel({ colors, overlays, onImport }: CaptionPanelProps) {
+const languages: readonly { value?: CaptionLanguage; label: string }[] = [
+  { label: "自動" }, { value: "ja", label: "日本語" }, { value: "en", label: "英語" },
+];
+
+export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selectedCaption, onApplyStyle }: CaptionPanelProps) {
   const [expanded, setExpanded] = useState(false);
-  const [presetId, setPresetId] = useState<CaptionStylePresetId>("classic-outline");
+  const [selection, setSelection] = useState<{ id: string; style: CaptionStyle }>({ id: CAPTION_STYLE_PRESETS[0].id, style: CAPTION_STYLE_PRESETS[0] });
+  const [language, setLanguage] = useState<CaptionLanguage>();
+  const [transcription, setTranscription] = useState<{ busy: boolean; error: boolean; text: string; remaining?: string }>({ busy: false, error: false, text: "" });
+  const request = useRef<AbortController | null>(null);
+  const latestImport = useRef(onImport);
+  latestImport.current = onImport;
+  useEffect(() => () => request.current?.abort(), []);
+
   const [source, setSource] = useState("");
   const [importError, setImportError] = useState(false);
   const [status, setStatus] = useState("");
@@ -30,12 +48,47 @@ export function CaptionPanel({ colors, overlays, onImport }: CaptionPanelProps) 
 
   const generateCaptions = () => {
     const { cues, invalidBlocks } = parseSubtitlesDetailed(source);
-    const result = cues.length ? onImport(cues, presetId) : { addedCount: 0, skippedCues: [] };
+    const result = cues.length ? onImport(cues, selection.style) : { addedCount: 0, skippedCues: [] };
     // After a partial import the box keeps only what was not imported, so a retry cannot duplicate captions.
     const plan = planCaptionImport(source, invalidBlocks, result);
     setImportError(plan.incomplete);
     setSource(plan.source);
     report(plan.message);
+  };
+
+  const transcribe = async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setTranscription({ busy: true, error: false, text: "" });
+    let text: string;
+    let error = false;
+    let remaining: string | undefined;
+    try {
+      const cues = await onTranscribe(language, controller.signal);
+      if (controller.signal.aborted) return;
+      if (cues.length === 0) {
+        error = true;
+        text = "話し声を検出できませんでした。音声と言語設定を確認してください。";
+      } else {
+        const result = latestImport.current(cues, selection.style);
+        text = planCaptionImport("", [], result).message;
+        error = result.skippedCues.length > 0;
+        if (error) {
+          remaining = result.skippedCues.map((cue) => formatCueBlock(cue)).join("\n\n");
+          text = `${result.addedCount} 件を追加しました。動画の長さを超えた ${result.skippedCues.length} 件は、下の字幕をコピーし、時刻を修正して SRT 欄から取り込めます。`;
+        }
+      }
+    } catch (cause) {
+      error = true;
+      text = cause instanceof Error ? cause.message : "文字起こしできませんでした。もう一度お試しください。";
+    } finally {
+      request.current = null;
+    }
+    if (!controller.signal.aborted) {
+      setTranscription({ busy: false, error, text, remaining });
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+    }
   };
 
   const exportCaptions = () => {
@@ -52,23 +105,70 @@ export function CaptionPanel({ colors, overlays, onImport }: CaptionPanelProps) 
         onPress={() => setExpanded(!expanded)}
         style={({ pressed }) => [styles.heading, { backgroundColor: pressed ? colors.surface : colors.background }]}
       >
-        <Text style={[styles.label, { color: colors.foreground }]}>自動字幕（SRT / VTT）</Text>
+        <Text style={[styles.label, { color: colors.foreground }]}>字幕</Text>
         <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <IconSymbol name="chevron.right" size={16} color={colors.foreground} style={{ transform: [{ rotate: expanded ? "90deg" : "0deg" }] }} />
         </View>
       </Pressable>
       {expanded && (
         <View style={styles.form}>
+          <Text style={[styles.label, { color: colors.foreground }]}>文字起こしの言語</Text>
+          <View style={styles.presets} accessibilityRole="radiogroup" accessibilityLabel="文字起こしの言語">
+            {languages.map(({ value, label }) => (
+              <Pressable
+                key={label}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: language === value, disabled: transcription.busy }}
+                disabled={transcription.busy}
+                onPress={() => setLanguage(value)}
+                style={({ pressed }) => [styles.chip, {
+                  borderColor: language === value || pressed ? colors.primary : colors.border,
+                  backgroundColor: colors.surface,
+                }]}
+              >
+                <Text style={{ color: colors.foreground, fontWeight: language === value ? "700" : "500" }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ busy: transcription.busy, disabled: transcription.busy }}
+            disabled={transcription.busy}
+            onPress={() => void transcribe()}
+            style={({ pressed }) => [styles.action, styles.transcribe, {
+              backgroundColor: pressed || transcription.busy ? colors.surface : colors.foreground,
+              borderColor: colors.foreground,
+            }]}
+          >
+            {({ pressed }) => (
+              <>
+                {transcription.busy && <ActivityIndicator color={colors.primary} />}
+                <Text style={[styles.label, { color: pressed || transcription.busy ? colors.foreground : colors.background }]}>
+                  {transcription.busy ? "文字起こし中…" : "音声から自動字幕"}
+                </Text>
+              </>
+            )}
+          </Pressable>
+          {!!transcription.text && (
+            <Text accessibilityLiveRegion="polite" aria-live="polite" style={{ color: transcription.error ? colors.error : colors.foreground }}>
+              {transcription.text}
+            </Text>
+          )}
+          {transcription.remaining && (
+            <Text selectable style={[styles.output, { color: colors.foreground, borderColor: colors.border }]}>
+              {transcription.remaining}
+            </Text>
+          )}
           <Text style={[styles.label, { color: colors.foreground }]}>字幕スタイル</Text>
           <View style={styles.presets}>
             {CAPTION_STYLE_PRESETS.map((preset) => {
-              const selected = preset.id === presetId;
+              const selected = preset.id === selection.id;
               return (
                 <Pressable
                   key={preset.id}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() => setPresetId(preset.id)}
+                  onPress={() => setSelection({ id: preset.id, style: preset })}
                   style={({ pressed }) => [
                     styles.chip,
                     { backgroundColor: colors.surface, borderColor: selected || pressed ? colors.primary : colors.muted },
@@ -84,6 +184,17 @@ export function CaptionPanel({ colors, overlays, onImport }: CaptionPanelProps) 
               );
             })}
           </View>
+          <CustomPresetBar
+            label="字幕プリセット"
+            selectedId={selection.id}
+            read={(store) => store.captionPresets}
+            save={(name) => saveCaptionPreset(AsyncStorage, { name, style: selectedCaption ?? selection.style })}
+            remove={(id) => deleteCaptionPreset(AsyncStorage, id)}
+            apply={(preset) => {
+              setSelection({ id: preset.id, style: preset.style });
+              if (selectedCaption) onApplyStyle(preset.style);
+            }}
+          />
           <Text style={[styles.label, { color: colors.foreground }]}>SRT / VTT を貼り付け</Text>
           <TextInput
             accessibilityLabel="SRT / VTT を貼り付け"
@@ -150,6 +261,7 @@ const styles = StyleSheet.create({
   chip: { minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderWidth: 1, borderRadius: 8 },
   input: { minHeight: 94, padding: 10, borderWidth: 1, borderRadius: 8, fontSize: 14, textAlignVertical: "top" },
   action: { minHeight: 44, alignItems: "center", justifyContent: "center", padding: 8, borderWidth: 1, borderRadius: 8 },
+  transcribe: { flexDirection: "row", gap: 8, minWidth: 44 },
   emptyStatus: { height: 0 },
   output: { padding: 10, borderWidth: 1, borderRadius: 8, fontSize: 14, lineHeight: 21 },
 });

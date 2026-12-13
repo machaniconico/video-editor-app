@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
 import { useRouter } from "expo-router";
+import { TRPCClientError } from "@trpc/client";
 import { useVideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -28,7 +29,10 @@ import {
 import { compoundSpeedRange, flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
-import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStylePresetId } from "@/lib/auto-captions";
+import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
+import type { CustomColorPreset } from "@/lib/custom-presets";
+import { trpc } from "@/lib/trpc";
+import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
@@ -40,6 +44,7 @@ import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 export default function EditorScreen() {
   const colors = useColors();
+  const { client } = trpc.useUtils();
   const router = useRouter();
   const { state, dispatch, undo, redo, canUndo, canRedo, flushAutosave } = useEditor();
   // Flush pending autosave when leaving the editor or when the app goes to background.
@@ -53,6 +58,9 @@ export default function EditorScreen() {
     };
   }, [flushAutosave]);
   const project = state.currentProject;
+  const captionRevision = `${project?.id ?? ""}:${state.openRevision}:${state.historyRevision}`;
+  const latestCaptionRevision = useRef(captionRevision);
+  latestCaptionRevision.current = captionRevision;
   // Local state is derived once per open/undo/redo key; the initial useState values, the
   // re-derive effect and the sync baseline all share it, so opening never dispatches a sync
   // (also under Strict Mode effect replay).
@@ -500,7 +508,40 @@ export default function EditorScreen() {
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
 
-  const importCaptions = (cues: readonly CaptionCue[], presetId: CaptionStylePresetId): CaptionImportResult => {
+  const transcribeCaptions = async (language: CaptionLanguage | undefined, signal: AbortSignal) => {
+    const current = latestLocal.current;
+    if (!project || !current) throw new WhisperCaptionError("NO_AUDIO");
+    const checkTimeline = () => {
+      if (latestCaptionRevision.current !== captionRevision || current.tracks !== latestLocal.current?.tracks) {
+        throw new WhisperCaptionError("TRANSCRIPTION_FAILED", "タイムラインが変更されました。もう一度「音声から自動字幕」を実行してください。");
+      }
+    };
+    const updates = buildApplyUpdates(current, {
+      filterName: (id) => FILTERS.find((filter) => filter.id === id)?.name ?? "",
+      bgm: (id) => BGM_TRACKS.find((track) => track.id === id),
+    }, project.bgmTrack);
+    const { cues } = await transcribeProjectToCaptions({
+      project: { ...project, ...updates },
+      language,
+      callTranscribe: async (input) => {
+        if (signal.aborted) throw new WhisperCaptionError("NETWORK_ERROR");
+        checkTimeline();
+        try {
+          return await client.captions.transcribe.mutate(input, { signal });
+        } catch (error) {
+          const response = error instanceof TRPCClientError ? error.meta?.response : undefined;
+          if (error instanceof TRPCClientError && (error.data?.code === "NOT_FOUND" || (response instanceof Response && response.status === 404))) {
+            throw new WhisperCaptionError("SERVICE_UNCONFIGURED");
+          }
+          throw error;
+        }
+      },
+    });
+    checkTimeline();
+    return cues;
+  };
+
+  const importCaptions = (cues: readonly CaptionCue[], style: CaptionStyle): CaptionImportResult => {
     const current = latestLocal.current;
     if (!current) return { addedCount: 0, skippedCues: cues };
     const timelineDuration = rulerTimelineDuration(current.tracks, project?.duration ?? 0);
@@ -527,7 +568,7 @@ export default function EditorScreen() {
     }
     const usedIds = new Set(existing.map(({ id }) => id));
     let sequence = 0;
-    const captions = buildCaptionOverlays(inRange, presetId, { timelineDuration }).map((caption) => {
+    const captions = buildCaptionOverlays(inRange, style, { timelineDuration }).map((caption) => {
       let id: string;
       do {
         id = `${CAPTION_ID_PREFIX}-${++sequence}`;
@@ -896,6 +937,22 @@ export default function EditorScreen() {
     />
   );
 
+  const applyColorPreset = ({ colorAdjustments, filterId, filterIntensity: intensity = 100 }: CustomColorPreset) => {
+    const filter = FILTERS.find(({ id }) => id === filterId);
+    setColorAdj(colorAdjustments);
+    if (filter) {
+      setSelectedFilter(filter.id);
+      setFilterIntensity(intensity);
+    }
+    dispatch({
+      type: "SYNC_CURRENT_PROJECT",
+      payload: {
+        colorAdjustments,
+        ...(filter && { filter: filter.id === "original" ? null : { id: filter.id, name: filter.name, intensity } }),
+      },
+    });
+  };
+
   const panel = !isFullscreenPreview && renderEditorToolPanel({
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId,
     currentPlaybackTime, trimStart, trimEnd, speed, formatTime, syncToVideoTrack, updateSelectedClip,
@@ -904,14 +961,14 @@ export default function EditorScreen() {
       textOverlays, setTextOverlays, selectedTextId, setSelectedTextId, selectedOverlay,
       textInput, setTextInput, textColor, setTextColor, textSize, setTextSize, setTextPosition,
       projectDuration: timelineTotalDuration, addTextOverlay, updateSelectedText, deleteSelectedText,
-      onImportCaptions: importCaptions,
+      onImportCaptions: importCaptions, onTranscribeCaptions: transcribeCaptions,
     },
     bgm: { selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm },
     frame: { frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot },
     transition: { transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip },
     keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
-    color: { colorAdj, setColorAdj, updateColorAdj },
+    color: { colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, onApplyPreset: applyColorPreset },
     adjustment: {
       layers: adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS,
       totalDuration: timelineTotalDuration,
