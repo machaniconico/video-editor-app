@@ -1,10 +1,13 @@
 import { z } from "zod";
-import { CAPTION_AUDIO_MIME_TYPES } from "../shared/caption-transcription";
+import { CAPTION_AUDIO_MIME_TYPES, type CaptionTranscriptionResponse } from "../shared/caption-transcription";
 import { transcribeAudioBase64 } from "./_core/voiceTranscription";
 import { COOKIE_NAME } from "../shared/const.js";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { createIpRateLimiter, extractClientIp } from "./_core/rateLimit";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
+
+const limitCaptionRequests = createIpRateLimiter({ maxRequests: 10, windowMs: 10 * 60 * 1000 });
 
 export const appRouter = router({
   // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
@@ -28,7 +31,18 @@ export const appRouter = router({
         language: z.string().max(16).optional(),
         prompt: z.string().max(500).optional(),
       }).strict())
-      .mutation(({ input }) => transcribeAudioBase64(input)),
+      .mutation(({ ctx, input }): Promise<CaptionTranscriptionResponse> | CaptionTranscriptionResponse => {
+        const limit = limitCaptionRequests(extractClientIp(ctx.req));
+        if (!limit.allowed) {
+          return {
+            ok: false,
+            code: "RATE_LIMITED",
+            error: "Too many transcription requests",
+            retryAfterSec: limit.retryAfterSec,
+          };
+        }
+        return transcribeAudioBase64(input);
+      }),
   }),
 });
 

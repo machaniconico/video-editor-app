@@ -1,4 +1,5 @@
 import type { CookieOptions, Request } from "express";
+import type { TLSSocket } from "node:tls";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
@@ -9,7 +10,7 @@ function isIpAddress(host: string) {
 }
 
 function isSecureRequest(req: Request) {
-  if (req.protocol === "https") return true;
+  if ((req.socket as TLSSocket).encrypted) return true;
 
   const forwardedProto = req.headers["x-forwarded-proto"];
   if (!forwardedProto) return false;
@@ -47,8 +48,11 @@ function getParentDomain(hostname: string): string | undefined {
 export function getSessionCookieOptions(
   req: Request,
 ): Pick<CookieOptions, "domain" | "httpOnly" | "path" | "sameSite" | "secure"> {
-  const hostname = req.hostname;
-  const domain = getParentDomain(hostname);
+  // Proxy trust is configured for client IPs. Continue deriving cookie domains from Host.
+  const host = req.get("Host");
+  const portIndex = host?.indexOf(":", host.startsWith("[") ? host.indexOf("]") + 1 : 0) ?? -1;
+  const hostname = portIndex === -1 ? host : host?.slice(0, portIndex);
+  const domain = hostname ? getParentDomain(hostname) : undefined;
 
   return {
     domain,

@@ -10,4 +10,5 @@ export type CaptionTranscriptionInput = {
 
 export type CaptionTranscriptionResponse =
   | { ok: true; language: string; duration: number; text: string; segments: { start: number; end: number; text: string }[] }
-  | { ok: false; code: "SERVICE_UNCONFIGURED" | "FILE_TOO_LARGE" | "INVALID_FORMAT" | "TRANSCRIPTION_FAILED"; error: string };
+  | { ok: false; code: "SERVICE_UNCONFIGURED" | "FILE_TOO_LARGE" | "INVALID_FORMAT" | "TRANSCRIPTION_FAILED"; error: string }
+  | { ok: false; code: "RATE_LIMITED"; error: string; retryAfterSec?: number };

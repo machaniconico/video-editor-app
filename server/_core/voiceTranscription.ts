@@ -1,3 +1,9 @@
+import type { LookupAddress, LookupAllOptions } from "node:dns";
+import dns from "node:dns/promises";
+import http, { type IncomingMessage } from "node:http";
+import https from "node:https";
+import { BlockList, isIP } from "node:net";
+import { URL } from "node:url";
 import { z } from "zod";
 import { MAX_CAPTION_AUDIO_BYTES, CAPTION_AUDIO_MIME_TYPES, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../../shared/caption-transcription";
 import { ENV } from "./env";
@@ -44,6 +50,75 @@ export type TranscriptionError = {
   details?: string;
 };
 
+const blockedAudioAddresses = new BlockList();
+blockedAudioAddresses.addSubnet("0.0.0.0", 8);
+blockedAudioAddresses.addSubnet("10.0.0.0", 8);
+blockedAudioAddresses.addSubnet("100.64.0.0", 10);
+blockedAudioAddresses.addSubnet("127.0.0.0", 8);
+blockedAudioAddresses.addSubnet("169.254.0.0", 16);
+blockedAudioAddresses.addSubnet("172.16.0.0", 12);
+blockedAudioAddresses.addSubnet("192.0.0.0", 24);
+blockedAudioAddresses.addSubnet("192.168.0.0", 16);
+blockedAudioAddresses.addSubnet("198.18.0.0", 15);
+blockedAudioAddresses.addSubnet("224.0.0.0", 4);
+blockedAudioAddresses.addSubnet("240.0.0.0", 4);
+blockedAudioAddresses.addSubnet("::", 96, "ipv6");
+blockedAudioAddresses.addSubnet("64:ff9b::", 96, "ipv6");
+blockedAudioAddresses.addSubnet("2002::", 16, "ipv6");
+blockedAudioAddresses.addSubnet("fc00::", 7, "ipv6");
+blockedAudioAddresses.addSubnet("fe80::", 10, "ipv6");
+blockedAudioAddresses.addSubnet("ff00::", 8, "ipv6");
+
+// Keep this separate because BlockList also matches plain IPv4 against mapped subnets.
+const mappedAudioAddresses = new BlockList();
+mappedAudioAddresses.addSubnet("::ffff:0:0", 96, "ipv6");
+
+function isPublicAudioAddress(address: string, family: number): boolean {
+  if (isIP(address) !== family) return false;
+  if (family === 4) return !blockedAudioAddresses.check(address, "ipv4");
+  return family === 6 && !address.includes("%")
+    && !mappedAudioAddresses.check(address, "ipv6")
+    && !blockedAudioAddresses.check(address, "ipv6");
+}
+
+function audioHostname(url: URL): string {
+  return url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+}
+
+export function isSafePublicAudioUrl(rawUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
+
+  const hostname = audioHostname(url);
+  if (/(^|\.)(localhost|local|internal)$/u.test(hostname.replace(/\.+$/u, ""))) return false;
+  const family = isIP(hostname);
+  return family === 0 || isPublicAudioAddress(hostname, family);
+}
+
+export async function resolveSafePublicAudioAddress(
+  rawUrl: string,
+  lookupFn: (hostname: string, options: LookupAllOptions) => Promise<LookupAddress[]> = dns.lookup,
+): Promise<LookupAddress> {
+  if (!isSafePublicAudioUrl(rawUrl)) throw new Error("Audio URL must use HTTP(S) and a public host");
+
+  const hostname = audioHostname(new URL(rawUrl));
+  const family = isIP(hostname);
+  if (family) return { address: hostname, family };
+
+  const addresses = await lookupFn(hostname, { all: true, verbatim: true });
+  const [firstAddress] = addresses;
+  if (!firstAddress || addresses.some(({ address, family }) => !isPublicAudioAddress(address, family))) {
+    throw new Error("Audio hostname must resolve only to public addresses");
+  }
+  return firstAddress;
+}
+
 /**
  * Transcribe audio to text using the internal Speech-to-Text service
  *
@@ -54,6 +129,10 @@ export async function transcribeAudio(
   options: TranscribeOptions,
 ): Promise<TranscriptionResponse | TranscriptionError> {
   try {
+    if (!isSafePublicAudioUrl(options.audioUrl)) {
+      return { error: "Audio URL must use HTTP(S) and a public host", code: "INVALID_FORMAT" };
+    }
+
     // Step 1: Validate environment configuration
     if (!ENV.forgeApiUrl) {
       return {
@@ -74,27 +153,48 @@ export async function transcribeAudio(
     let audioBuffer: Buffer;
     let mimeType: string;
     try {
-      const response = await fetch(options.audioUrl);
-      if (!response.ok) {
+      const { address, family } = await resolveSafePublicAudioAddress(options.audioUrl);
+      const url = new URL(options.audioUrl);
+      const transport = url.protocol === "https:" ? https : http;
+      const response = await new Promise<IncomingMessage>((resolve, reject) => {
+        // Preserve the URL hostname for Host and TLS while connecting to the checked address.
+        transport.get(url, {
+          agent: false,
+          family,
+          lookup: (_hostname, _options, callback) => callback(null, address, family),
+          headers: { "Accept-Encoding": "identity" },
+          signal: AbortSignal.timeout(120_000),
+        }, resolve).once("error", reject);
+      });
+      const status = response.statusCode ?? 0;
+      // Node's HTTP clients return redirects as responses without following them.
+      if (status < 200 || status >= 300) {
+        response.destroy();
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          throw new Error("Audio URL redirects are not allowed");
+        }
         return {
           error: "Failed to download audio file",
           code: "INVALID_FORMAT",
-          details: `HTTP ${response.status}: ${response.statusText}`,
+          details: `HTTP ${status}: ${response.statusMessage ?? ""}`,
         };
       }
 
-      audioBuffer = Buffer.from(await response.arrayBuffer());
-      mimeType = response.headers.get("content-type") || "audio/mpeg";
-
-      // Check file size (16MB limit)
-      const sizeMB = audioBuffer.length / (1024 * 1024);
-      if (sizeMB > 16) {
-        return {
-          error: "Audio file exceeds maximum size limit",
-          code: "FILE_TOO_LARGE",
-          details: `File size is ${sizeMB.toFixed(2)}MB, maximum allowed is 16MB`,
-        };
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of response as AsyncIterable<Buffer>) {
+        size += chunk.length;
+        if (size > MAX_CAPTION_AUDIO_BYTES) {
+          return {
+            error: "Audio file exceeds maximum size limit",
+            code: "FILE_TOO_LARGE",
+            details: "Maximum allowed size is 16MB",
+          };
+        }
+        chunks.push(chunk);
       }
+      audioBuffer = Buffer.concat(chunks, size);
+      mimeType = response.headers["content-type"] || "audio/mpeg";
     } catch (error) {
       return {
         error: "Failed to fetch audio file",
