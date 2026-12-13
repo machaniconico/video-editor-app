@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/render-plan-v2-freeze-acceptance-amendment.md B.6 (hand transcribed; never produced by running an implementation). Additive to freeze-v2-dv.json, which stays in force unchanged.",
+  "expansion": "Before export the dev runtime replaces file://{DIR}/ with the run directory (text-level replacement on the serialised plan), exactly as for freeze-v2-dv.json.",
+  "launch": "The operator mounts these three cases in a scratch development runtime. All three are exported on the same platform, device, settings and executable; out_<name>.mp4 (and log_<name>.json when the runtime writes one) land in one directory.",
+  "checker": "bash scripts/dv-freeze-boundary-check.sh <android|ios> <run-dir>",
+  "frame": { "width": 1280, "height": 720 },
+  "bar": { "row": 360, "redMin": 128, "step": 12, "offset": 19.5, "note": "barX = centroid of the columns with R >= 128 on row 360. Source frame n reads X(n) = 12n + 19.5." },
+  "tolerance": { "ptsSec": 0.001, "preservedPx": 1, "heldPx": 4, "stabilityPx": 1, "durationTolSec": 0.0833, "appearOutputFrames": 2 },
+  "timing": "t is the output PTS in seconds; the first video frame is at 0. The image shown at t is that of the last frame whose PTS is <= t + 0.001, however long ago that frame was: a held suffix may stay on screen after its last explicit sample. A slot is 'before H' when its PTS is < H - 0.001.",
+  "fixtures": {
+    "clock_sparse.mp4": "written by scripts/dv-freeze-fixtures.sh and gated by F-1 of freeze-v2-dv.json: every sixth frame of clock.mp4 with VFR timestamps (5 fps), no audio"
+  },
+  "sourceClock": { "fixture": "clock_sparse.mp4", "frames": 15, "sourceStep": 6, "fps": 30, "note": "File frame k has source PTS 0.2k, shows source frame n = 6k and reads barX = 19.5 + 72k." },
+  "referenceSlots": {
+    "note": "B.6 platform evidence: the complete ordinary Android export. iOS has no table; its own ordinary export is the reference.",
+    "android": [
+      { "pts": 0, "barX": 91.5 },
+      { "pts": 0.55, "barX": 163.5 },
+      { "pts": 0.95, "barX": 235.5 },
+      { "pts": 1.35, "barX": 307.5 }
+    ]
+  },
+  "checkTypes": {
+    "ordinaryReference": "{}: every frame shows a clock_sparse source frame no later than sourceOut, never steps back, lies inside the clip, and the last one is later than every case's heldSourcePts; on Android the whole file equals referenceSlots.android",
+    "pairedFreeze": "{ref, holdStart (H), sourceTarget, heldSourcePts (p*), heldBarX, heldTimes, androidPrefix}: the slots before H are in one-to-one correspondence with those of ref, PTS within ptsSec; from the first ref slot whose source PTS is above p* the slot shows heldBarX (heldPx), earlier slots equal ref (preservedPx). The held image is shown by H + appearOutputFrames output frames, at every heldTimes and on every later frame; no frame ever steps back or shows a source frame later than p* from H on; all held readings differ by <= stabilityPx; added slots stay inside the clip; container duration equals that of ref within durationTolSec. On Android the slots before H also equal androidPrefix."
+  },
+  "cases": [
+    {
+      "id": "RF-19-ref", "name": "freeze_trim_slow_ref",
+      "note": "B.6 ordinary export: v1, trimmed [0.05, 0.85) at speed 0.5, no freeze and no capability requirement",
+      "checks": [
+        { "type": "ordinaryReference" }
+      ],
+      "plan": {
+        "version": 1,
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 1.6, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_sparse", "uri": "file://{DIR}/clock_sparse.mp4", "start": 0, "end": 1.6, "sourceIn": 0.05, "sourceOut": 0.85, "speed": 0.5, "fit": "contain" }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-19a", "name": "freeze_trim_slow_a",
+      "note": "B.6: at 0.650, T 0.375, p* 0.200 (X 91.5). Android before H: (0, 91.5), (0.550, 91.5); the second slot replaces the ordinary 163.5.",
+      "checks": [
+        {
+          "type": "pairedFreeze", "ref": "freeze_trim_slow_ref",
+          "holdStart": 0.65, "sourceTarget": 0.375, "heldSourcePts": 0.2, "heldBarX": 91.5,
+          "heldTimes": [0.7, 1.0, 1.3, 1.55],
+          "androidPrefix": [
+            { "pts": 0, "barX": 91.5 },
+            { "pts": 0.55, "barX": 91.5 }
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 1.6, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_sparse", "uri": "file://{DIR}/clock_sparse.mp4", "start": 0, "end": 1.6, "sourceIn": 0.05, "sourceOut": 0.85, "speed": 0.5, "fit": "contain", "freeze": { "at": 0.65 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "RF-19b", "name": "freeze_trim_slow_b",
+      "note": "B.6: at 1.050, T 0.575, p* 0.400 (X 163.5). Android before H: (0, 91.5), (0.550, 163.5) preserved, (0.950, 163.5) replacing the ordinary 235.5.",
+      "checks": [
+        {
+          "type": "pairedFreeze", "ref": "freeze_trim_slow_ref",
+          "holdStart": 1.05, "sourceTarget": 0.575, "heldSourcePts": 0.4, "heldBarX": 163.5,
+          "heldTimes": [1.1, 1.3, 1.55],
+          "androidPrefix": [
+            { "pts": 0, "barX": 91.5 },
+            { "pts": 0.55, "barX": 163.5 },
+            { "pts": 0.95, "barX": 163.5 }
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2, "requires": ["time.freeze"],
+        "output": { "width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 1.6, "background": [0, 0, 0, 1] },
+        "videoLayers": [{ "id": "video", "segments": [
+          { "clipId": "clock_sparse", "uri": "file://{DIR}/clock_sparse.mp4", "start": 0, "end": 1.6, "sourceIn": 0.05, "sourceOut": 0.85, "speed": 0.5, "fit": "contain", "freeze": { "at": 1.05 } }
+        ] }],
+        "audioLayers": [],
+        "texts": []
+      }
+    }
+  ]
+}

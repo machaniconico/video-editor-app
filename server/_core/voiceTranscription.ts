@@ -1,30 +1,5 @@
-/**
- * Voice transcription helper using internal Speech-to-Text service
- *
- * Frontend implementation guide:
- * 1. Capture audio using MediaRecorder API
- * 2. Upload audio to storage (e.g., S3) to get URL
- * 3. Call transcription with the URL
- *
- * Example usage:
- * ```tsx
- * // Frontend component
- * const transcribeMutation = trpc.voice.transcribe.useMutation({
- *   onSuccess: (data) => {
- *     console.log(data.text); // Full transcription
- *     console.log(data.language); // Detected language
- *     console.log(data.segments); // Timestamped segments
- *   }
- * });
- *
- * // After uploading audio to storage
- * transcribeMutation.mutate({
- *   audioUrl: uploadedAudioUrl,
- *   language: 'en', // optional
- *   prompt: 'Transcribe the meeting' // optional
- * });
- * ```
- */
+import { z } from "zod";
+import { MAX_CAPTION_AUDIO_BYTES, CAPTION_AUDIO_MIME_TYPES, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../../shared/caption-transcription";
 import { ENV } from "./env";
 
 export type TranscribeOptions = {
@@ -128,7 +103,64 @@ export async function transcribeAudio(
       };
     }
 
-    // Step 3: Create FormData for multipart upload to Whisper API
+    return await uploadWhisperAudio(audioBuffer, mimeType, options);
+  } catch (error) {
+    return {
+      error: "Voice transcription failed",
+      code: "SERVICE_ERROR",
+      details: error instanceof Error ? error.message : "An unexpected error occurred",
+    };
+  }
+}
+
+const whisperResponseSchema = z.object({
+  language: z.string(),
+  duration: z.number().nonnegative(),
+  text: z.string(),
+  segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })),
+});
+
+export async function transcribeAudioBase64({
+  audioBase64, ...options
+}: CaptionTranscriptionInput): Promise<CaptionTranscriptionResponse> {
+  const invalid = { ok: false, code: "INVALID_FORMAT", error: "Invalid base64 audio" } as const;
+  const padding = audioBase64.endsWith("==") ? 2 : audioBase64.endsWith("=") ? 1 : 0;
+  if (!audioBase64.length || audioBase64.length % 4 !== 0) return invalid;
+  const body = audioBase64.slice(0, audioBase64.length - padding);
+  if (/[^A-Za-z0-9+/]/u.test(body)) return invalid;
+  const last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(body.at(-1) ?? "");
+  if ((padding === 2 && last % 16 !== 0) || (padding === 1 && last % 4 !== 0)) return invalid;
+  if (audioBase64.length / 4 * 3 - padding > MAX_CAPTION_AUDIO_BYTES) {
+    return { ok: false, code: "FILE_TOO_LARGE", error: "Audio exceeds the 16 MB limit" };
+  }
+  return transcribeAudioBuffer(Buffer.from(audioBase64, "base64"), options);
+}
+
+export async function transcribeAudioBuffer(
+  audio: Uint8Array,
+  { mimeType, ...options }: Omit<CaptionTranscriptionInput, "audioBase64">,
+): Promise<CaptionTranscriptionResponse> {
+  if (audio.byteLength > MAX_CAPTION_AUDIO_BYTES) {
+    return { ok: false, code: "FILE_TOO_LARGE", error: "Audio exceeds the 16 MB limit" };
+  }
+  if (!audio.byteLength || !CAPTION_AUDIO_MIME_TYPES.includes(mimeType)) {
+    return { ok: false, code: "INVALID_FORMAT", error: "Invalid audio file" };
+  }
+  if (!ENV.forgeApiUrl.trim() || !ENV.forgeApiKey.trim()) {
+    return { ok: false, code: "SERVICE_UNCONFIGURED", error: "Voice transcription service is not configured" };
+  }
+  const result = await uploadWhisperAudio(audio, mimeType, options);
+  if ("error" in result) return { ok: false, code: "TRANSCRIPTION_FAILED", error: result.error };
+  const { language, duration, text, segments } = result;
+  return { ok: true, language, duration, text, segments: segments.map(({ start, end, text }) => ({ start, end, text })) };
+}
+
+async function uploadWhisperAudio(
+  audioBuffer: Uint8Array,
+  mimeType: string,
+  options: Pick<TranscribeOptions, "language" | "prompt">,
+): Promise<TranscriptionResponse | TranscriptionError> {
+  try {
     const formData = new FormData();
 
     // Create a Blob from the buffer and append to form
@@ -138,6 +170,7 @@ export async function transcribeAudio(
 
     formData.append("model", "whisper-1");
     formData.append("response_format", "verbose_json");
+    if (options.language) formData.append("language", options.language);
 
     // Add prompt - use custom prompt if provided, otherwise generate based on language
     const prompt =
@@ -147,7 +180,6 @@ export async function transcribeAudio(
         : "Transcribe the user's voice to text");
     formData.append("prompt", prompt);
 
-    // Step 4: Call the transcription service
     const baseUrl = ENV.forgeApiUrl.endsWith("/") ? ENV.forgeApiUrl : `${ENV.forgeApiUrl}/`;
 
     const fullUrl = new URL("v1/audio/transcriptions", baseUrl).toString();
@@ -159,6 +191,7 @@ export async function transcribeAudio(
         "Accept-Encoding": "identity",
       },
       body: formData,
+      signal: AbortSignal.timeout(120_000),
     });
 
     if (!response.ok) {
@@ -170,26 +203,13 @@ export async function transcribeAudio(
       };
     }
 
-    // Step 5: Parse and return the transcription result
-    const whisperResponse = (await response.json()) as WhisperResponse;
-
-    // Validate response structure
-    if (!whisperResponse.text || typeof whisperResponse.text !== "string") {
-      return {
-        error: "Invalid transcription response",
-        code: "SERVICE_ERROR",
-        details: "Transcription service returned an invalid response format",
-      };
-    }
-
-    return whisperResponse; // Return native Whisper API response directly
-  } catch (error) {
-    // Handle unexpected errors
-    return {
-      error: "Voice transcription failed",
-      code: "SERVICE_ERROR",
-      details: error instanceof Error ? error.message : "An unexpected error occurred",
-    };
+    const data = await response.json();
+    const parsed = whisperResponseSchema.safeParse(data);
+    if (!parsed.success) return { error: "Invalid transcription response", code: "TRANSCRIPTION_FAILED" };
+    // Preserve the upstream metadata for the existing URL-based helper.
+    return data as WhisperResponse;
+  } catch {
+    return { error: "Voice transcription failed", code: "TRANSCRIPTION_FAILED" };
   }
 }
 
@@ -239,45 +259,3 @@ function getLanguageName(langCode: string): string {
 
   return langMap[langCode] || langCode;
 }
-
-/**
- * Example tRPC procedure implementation:
- *
- * ```ts
- * // In server/routers.ts
- * import { transcribeAudio } from "./_core/voiceTranscription";
- *
- * export const voiceRouter = router({
- *   transcribe: protectedProcedure
- *     .input(z.object({
- *       audioUrl: z.string(),
- *       language: z.string().optional(),
- *       prompt: z.string().optional(),
- *     }))
- *     .mutation(async ({ input, ctx }) => {
- *       const result = await transcribeAudio(input);
- *
- *       // Check if it's an error
- *       if ('error' in result) {
- *         throw new TRPCError({
- *           code: 'BAD_REQUEST',
- *           message: result.error,
- *           cause: result,
- *         });
- *       }
- *
- *       // Optionally save transcription to database
- *       await db.insert(transcriptions).values({
- *         userId: ctx.user.id,
- *         text: result.text,
- *         duration: result.duration,
- *         language: result.language,
- *         audioUrl: input.audioUrl,
- *         createdAt: new Date(),
- *       });
- *
- *       return result;
- *     }),
- * });
- * ```
- */

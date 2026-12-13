@@ -1,0 +1,491 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/keyframe-transform-spec.md sections 2, 4.5, 4.6 and 12",
+  "expansion": "Replace file://{DIR}/ with the run directory URI before submitting the plan.",
+  "launch": "manus20260214001357://dv-export?set=transform&run=<name> (Documents/dv-transform: out_<name>.mp4, frame_<name>.png, log_<name>.json)",
+  "frame": {
+    "width": 1280,
+    "height": 720
+  },
+  "fps": 30,
+  "capabilities": [
+    "geom.crop",
+    "geom.flip",
+    "key.opacity",
+    "key.transform",
+    "look.lut33",
+    "overlay.sticker",
+    "time.freeze",
+    "trans.fade"
+  ],
+  "renderFrameVersion": 1,
+  "thresholds": {
+    "high": 190,
+    "low": 70
+  },
+  "ptsToleranceSec": 0.01766666666666667,
+  "patch": "4x4 mean centred on (x, y): offsets -2..+1 on both axes",
+  "fixtures": {
+    "quad.mp4": "the geometry slice's fixture: 1280x720, 30 fps, 2 s, 440 Hz tone, BT.709 tagged; quadrants TL red, TR lime, BL blue, BR yellow"
+  },
+  "f0": {
+    "t": 0.5,
+    "fixtures": [
+      "quad.mp4"
+    ],
+    "probes": [
+      {"x": 320, "y": 180, "c": "R"},
+      {"x": 960, "y": 180, "c": "G"},
+      {"x": 320, "y": 540, "c": "B"},
+      {"x": 960, "y": 540, "c": "Y"}
+    ]
+  },
+  "logContract": {
+    "everyLog": "capabilities: NativeExport.capabilities; renderFrameVersion: NativeExport.renderFrameVersion; tempAfter: names of entries in the native temporary directory after settlement",
+    "exportCase": "result?: {uri, durationSec}; error?: {code, message}; filesAfter: names of out_<name>.mp4 and out_<name>.partial.* present after the run",
+    "frameCase": "attempts: [{label, frameIndex, output: path relative to the run directory, result?: {uri, width, height, frameIndex}, error?: {code, message}, fileExists: whether `output` exists after settlement, elapsedMs: request to settlement, cancelToSettleMs?: cancelFrame call to settlement}]"
+  },
+  "forbiddenTempPatterns": [
+    "^NativeExport-",
+    "^native-export-frame-",
+    "\\.partial"
+  ],
+  "frameCaseRules": "Use planCase's plan and probes at frameIndex / fps. renderFrame receives the plan with texts cleared.",
+  "cases": [
+    {
+      "id": "KT-DV-01",
+      "name": "transform_rot90",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 820, "y": 180, "c": "R"},
+            {"x": 460, "y": 180, "c": "B"},
+            {"x": 820, "y": 540, "c": "G"},
+            {"x": 460, "y": 540, "c": "Y"},
+            {"x": 100, "y": 360, "c": "K"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "rotation", "t": 0, "v": 90, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-02",
+      "name": "transform_x025",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 160, "y": 360, "c": "K"},
+            {"x": 400, "y": 180, "c": "R"},
+            {"x": 1200, "y": 180, "c": "G"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "x", "t": 0, "v": 0.25, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-03",
+      "name": "transform_y025",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 640, "y": 90, "c": "K"},
+            {"x": 320, "y": 270, "c": "R"},
+            {"x": 320, "y": 630, "c": "B"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "y", "t": 0, "v": 0.25, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-04",
+      "name": "transform_scale05",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 100, "y": 100, "c": "K"},
+            {"x": 400, "y": 200, "c": "R"},
+            {"x": 880, "y": 520, "c": "Y"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "scale", "t": 0, "v": 0.5, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-05",
+      "name": "transform_x_linear",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 320, "y": 180, "c": "G"},
+            {"x": 960, "y": 180, "c": "K"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "x", "t": 0, "v": -1, "ease": "linear"},
+                  {"prop": "x", "t": 1, "v": 0, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-06",
+      "name": "transform_freeze_rot",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 1.5,
+          "probes": [
+            {"x": 320, "y": 180, "c": "Y"},
+            {"x": 960, "y": 540, "c": "R"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform", "time.freeze"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "rotation", "t": 0, "v": 0, "ease": "linear"},
+                  {"prop": "rotation", "t": 1, "v": 180, "ease": "linear"}
+                ],
+                "freeze": {
+                  "at": 0.25
+                }
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-07",
+      "name": "transform_flip_rot90",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 820, "y": 180, "c": "G"},
+            {"x": 460, "y": 180, "c": "Y"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["geom.flip", "key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "geom": {
+                  "flipH": true
+                },
+                "keyframes": [
+                  {"prop": "rotation", "t": 0, "v": 90, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      }
+    },
+    {
+      "id": "KT-DV-08",
+      "name": "transform_scale0",
+      "fixture": "quad.mp4",
+      "frames": [
+        {
+          "t": 0.5,
+          "probes": [
+            {"x": 320, "y": 180, "c": "K"},
+            {"x": 960, "y": 180, "c": "K"},
+            {"x": 320, "y": 540, "c": "K"},
+            {"x": 960, "y": 540, "c": "K"}
+          ]
+        }
+      ],
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform"],
+        "output": {"width": 1280, "height": 720, "fps": 30, "videoCodec": "h264", "videoBitrate": 4000000, "audioBitrate": 128000, "audioSampleRate": 48000, "audioChannels": 2, "durationSec": 2, "background": [0, 0, 0, 1]},
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "scale", "t": 0, "v": 0, "ease": "linear"}
+                ]
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": [
+          {
+            "id": "text",
+            "text": "KT-DV",
+            "start": 0,
+            "end": 2,
+            "x": 100,
+            "y": 100,
+            "rotationDeg": 0,
+            "fontSizePx": 48,
+            "fontFamily": null,
+            "bold": true,
+            "italic": false,
+            "align": "left",
+            "letterSpacingPx": 0,
+            "lineHeight": 1,
+            "color": [1, 1, 1, 1]
+          }
+        ]
+      },
+      "textRegion": {
+        "x": 80,
+        "y": 80,
+        "width": 240,
+        "height": 98,
+        "minBrightPixels": 32
+      }
+    }
+  ],
+  "frameCases": [
+    {
+      "id": "KT-DV-FRAME-01",
+      "name": "tframe_rot90",
+      "planCase": "transform_rot90",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_rot90.png"
+    },
+    {
+      "id": "KT-DV-FRAME-02",
+      "name": "tframe_x025",
+      "planCase": "transform_x025",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_x025.png"
+    },
+    {
+      "id": "KT-DV-FRAME-03",
+      "name": "tframe_y025",
+      "planCase": "transform_y025",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_y025.png"
+    },
+    {
+      "id": "KT-DV-FRAME-04",
+      "name": "tframe_scale05",
+      "planCase": "transform_scale05",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_scale05.png"
+    },
+    {
+      "id": "KT-DV-FRAME-05",
+      "name": "tframe_x_linear",
+      "planCase": "transform_x_linear",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_x_linear.png"
+    },
+    {
+      "id": "KT-DV-FRAME-06",
+      "name": "tframe_freeze_rot",
+      "planCase": "transform_freeze_rot",
+      "size": [1280, 720],
+      "frameIndex": 45,
+      "output": "frame_tframe_freeze_rot.png"
+    },
+    {
+      "id": "KT-DV-FRAME-07",
+      "name": "tframe_flip_rot90",
+      "planCase": "transform_flip_rot90",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_flip_rot90.png"
+    },
+    {
+      "id": "KT-DV-FRAME-08",
+      "name": "tframe_scale0",
+      "planCase": "transform_scale0",
+      "size": [1280, 720],
+      "frameIndex": 15,
+      "output": "frame_tframe_scale0.png"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { IconSymbol } from "@/components/ui/icon-symbol";
+import { useColors } from "@/hooks/use-colors";
+import { EDITOR_FPS } from "@/lib/editor-timing";
+
+interface FrameStepBarProps {
+  /** HH:MM:SS:FF, or null when the preview cannot be mapped to the timeline. */
+  timecode: string | null;
+  /** Why timing is unavailable. */
+  reason: string | null;
+  canStepBack: boolean;
+  canStepForward: boolean;
+  onStep: (direction: -1 | 1) => void;
+}
+
+export function FrameStepBar({ timecode, reason, canStepBack, canStepForward, onStep }: FrameStepBarProps) {
+  const colors = useColors();
+
+  const renderButton = (label: string, icon: "backward.frame.fill" | "forward.frame.fill", enabled: boolean, direction: -1 | 1) => (
+    <Pressable
+      onPress={() => onStep(direction)}
+      disabled={!enabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !enabled }}
+      aria-disabled={!enabled}
+      style={({ pressed }) => [
+        st.button,
+        { borderColor: colors.border, backgroundColor: pressed ? colors.border : "transparent" },
+        !enabled && st.disabled,
+      ]}
+    >
+      <IconSymbol name={icon} size={22} color={colors.foreground} />
+    </Pressable>
+  );
+
+  return (
+    <View style={[st.bar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+      {renderButton("前のフレーム", "backward.frame.fill", canStepBack, -1)}
+      <View style={st.readout}>
+        {/* Not a live region: it changes with every frame during playback. */}
+        <Text
+          accessibilityLabel={timecode ? `タイムコード ${timecode}` : "タイムコードは表示できません"}
+          style={[st.timecode, { color: timecode ? colors.foreground : colors.muted }]}
+          numberOfLines={1}
+        >
+          {timecode ?? "--:--:--:--"}
+        </Text>
+        {/* The reason replaces the caption instead of adding a line, so the timeline does not jump. */}
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[st.caption, { color: reason ? colors.warning : colors.foreground }]}
+          numberOfLines={2}
+        >
+          {reason ?? `タイムライン ${EDITOR_FPS} fps`}
+        </Text>
+      </View>
+      {renderButton("次のフレーム", "forward.frame.fill", canStepForward, 1)}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    borderTopWidth: 0.5,
+    paddingHorizontal: 12,
+    paddingVertical: 2,
+  },
+  // 48 x 48 covers both the iOS (44pt) and Android (48dp) minimum touch target.
+  button: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: 8,
+  },
+  disabled: {
+    opacity: 0.35,
+  },
+  // Fixed basis: the buttons must not move when the text under the timecode changes.
+  readout: {
+    width: 200,
+    flexShrink: 1,
+    alignItems: "center",
+  },
+  timecode: {
+    fontSize: 17,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    letterSpacing: 0.5,
+  },
+  caption: {
+    fontSize: 11,
+    textAlign: "center",
+  },
+});

@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { CAPTION_AUDIO_MIME_TYPES } from "../shared/caption-transcription";
+import { transcribeAudioBase64 } from "./_core/voiceTranscription";
 import { COOKIE_NAME } from "../shared/const.js";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -17,12 +20,16 @@ export const appRouter = router({
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  captions: router({
+    transcribe: publicProcedure
+      .input(z.object({
+        audioBase64: z.string().min(1).max(24_000_000),
+        mimeType: z.enum(CAPTION_AUDIO_MIME_TYPES).default("audio/wav"),
+        language: z.string().max(16).optional(),
+        prompt: z.string().max(500).optional(),
+      }).strict())
+      .mutation(({ input }) => transcribeAudioBase64(input)),
+  }),
 });
 
 export type AppRouter = typeof appRouter;

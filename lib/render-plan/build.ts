@@ -1,0 +1,436 @@
+import { flattenCompoundClips } from "../compound-clips";
+import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
+import type { ExportSettings } from "../export-service";
+import { compileAdjustmentLooks } from "./adjustment";
+import { parseColor } from "./color";
+import { normalizeOpacityKeys } from "./opacity";
+import { normalizeTransformKeys } from "./transform";
+import { normalizeTransitionIn } from "./transition";
+import { resolveOutputSize } from "./size";
+import { REVERSE_FEATURE, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./reverse";
+import { PlanError } from "./types";
+import type { AudioLayer, AudioSegment, Feature, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
+
+/** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
+export interface BuildOptions {
+  omit?: readonly string[] | "v2";
+  derived?: ReverseResolver;
+}
+
+type SegmentGeom = NonNullable<VideoSegment["geom"]>;
+
+const TEXT_PREVIEW_REF_WIDTH = 360;
+const STICKER_BASE_SIZE = 36;
+const MAX_STICKERS = 64;
+const MAX_EMOJI_UNITS = 64;
+const MAX_ID_UNITS = 128;
+const STICKER_SCALE_MIN = 0.1;
+const STICKER_SCALE_MAX = 10;
+const STICKER_SIZE_MAX = 4096;
+// In Unicode mode, a valid surrogate pair is a single code point outside this range.
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
+const LEGACY_Y = { top: 10, center: 45, bottom: 80 };
+
+type OverlayInput = Pick<TextOverlay, "text"> & Partial<Omit<TextOverlay, "text">>;
+type ProjectInput = Omit<VideoProject, "textOverlay"> & { textOverlay: OverlayInput | null };
+type ClipInput = Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed">;
+type MediaRange = Pick<VideoSegment, "uri" | "start" | "end" | "sourceIn" | "sourceOut" | "speed">;
+
+function finite(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value || 0 : fallback;
+}
+
+function positive(value: number | undefined, fallback: number): number {
+  const normalized = finite(value, fallback);
+  return normalized > 0 ? normalized : fallback;
+}
+
+function resolveWindow(start: unknown, end: unknown, duration: number) {
+  const clippedStart = Math.max(0, finite(start, 0));
+  const clippedEnd = Math.min(duration, finite(end, duration));
+  if (clippedEnd <= clippedStart) return null;
+  return { start: clippedStart, end: clippedEnd };
+}
+
+function buildVideoSegment(clip: ClipInput, offset: number, minimumStart = 0): VideoSegment | null {
+  if (!clip.sourceUri?.trim()) return null;
+  const speed = positive(clip.speed, 1);
+  const trimStart = Math.max(0, finite(clip.trimStart, 0));
+  const trimEnd = finite(clip.trimEnd, clip.duration);
+  const sourceOut = Number.isFinite(clip.duration) ? Math.min(trimEnd, clip.duration) : trimEnd;
+  const end = offset + (sourceOut - trimStart) / speed;
+  const start = Math.max(offset, minimumStart);
+  // On a single video layer the earlier clip keeps its interval. Keep the
+  // remaining part of the later clip at its original timeline position.
+  const sourceIn = trimStart + (start - offset) * speed;
+  if (!Number.isFinite(end) || !(end > start && sourceOut > sourceIn)) return null;
+  return { clipId: clip.id, uri: clip.sourceUri, start, end, sourceIn, sourceOut, speed, fit: "contain" };
+}
+
+// Percent in [0, 45] to a fraction. Anything that is not a finite number, including -0, becomes +0.
+function cropSide(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
+}
+
+const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade"];
+
+function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
+  const omit = options?.omit;
+  if (omit === "v2") return new Set(FEATURES);
+  const names = Array.isArray(omit) ? omit : [];
+  return new Set(FEATURES.filter((feature) => names.includes(feature)));
+}
+
+// Canonical geometry of one clip: no empty objects, no false flags, all four crop sides or none.
+function clipGeom(clip: TimelineClip, skip: ReadonlySet<Feature>): SegmentGeom | undefined {
+  const geom: SegmentGeom = {};
+  const raw: unknown = clip.crop;
+  if (!skip.has("geom.crop") && raw !== null && typeof raw === "object") {
+    const sides = raw as Record<string, unknown>;
+    const t = cropSide(sides.top);
+    const r = cropSide(sides.right);
+    const b = cropSide(sides.bottom);
+    const l = cropSide(sides.left);
+    if (t > 0 || r > 0 || b > 0 || l > 0) geom.crop = { t, r, b, l };
+  }
+  if (!skip.has("geom.flip")) {
+    if (clip.isFlippedH === true) geom.flipH = true;
+    if (clip.isFlippedV === true) geom.flipV = true;
+  }
+  return Object.keys(geom).length > 0 ? geom : undefined;
+}
+
+// Plan time at which the clip's picture freezes, or undefined for no freeze: a negative or unusable saved
+// value, or a point at or past the clip's end. It is measured from the clip's own offset, so an overlap
+// can leave it before the segment's start.
+function freezeTime(clip: TimelineClip, end: number): number | undefined {
+  const saved: unknown = clip.freezeFrameAt;
+  if (typeof saved !== "number" || !Number.isFinite(saved) || saved < 0) return undefined;
+  // `|| 0` turns -0 into +0.
+  const at = Math.max(0, finite(clip.timelineOffset, 0)) + (saved || 0);
+  return at < end ? at : undefined;
+}
+
+function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number, duration: number): AudioSegment | null {
+  const end = Math.min(range.end, duration);
+  if (end <= range.start) return null;
+  const sourceOut = end < range.end
+    ? Math.min(range.sourceOut, range.sourceIn + (end - range.start) * range.speed)
+    : range.sourceOut;
+  if (!(sourceOut > range.sourceIn)) return null;
+
+  const gain = Math.min(2, Math.max(0, finite(clipVolume, 1)) * Math.max(0, finite(trackVolume, 1)));
+  return {
+    uri: range.uri,
+    start: range.start,
+    end,
+    sourceIn: range.sourceIn,
+    sourceOut,
+    speed: range.speed,
+    gain,
+    preservePitch: true,
+  };
+}
+
+function textColor(value: string | undefined, fallback: RGBA): RGBA {
+  return parseColor(value ?? "") ?? fallback;
+}
+
+function buildTexts(project: ProjectInput, width: number, height: number, duration: number, previewWidth?: number): TextLayer[] {
+  const defaultScale = width / TEXT_PREVIEW_REF_WIDTH;
+  const scale = finite(width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH), defaultScale);
+  const px = (value: number | undefined, fallback = 0) =>
+    finite(Math.round(finite(value, fallback) * scale), Math.round(fallback * defaultScale));
+  const overlays = project.textOverlays ?? [];
+  const legacy = overlays.length === 0;
+  const inputs = legacy && project.textOverlay ? [project.textOverlay] : overlays;
+
+  const texts: TextLayer[] = [];
+  for (const [index, overlay] of inputs.entries()) {
+    if (!overlay.text.trim()) continue;
+    const window = legacy ? { start: 0, end: duration } : resolveWindow(overlay.startTime, overlay.endTime, duration);
+    if (!window) continue;
+
+    const x = legacy ? 10 : finite(overlay.x, 50);
+    const y = legacy ? LEGACY_Y[overlay.position ?? "center"] ?? 45 : finite(overlay.y, 50);
+    const text: TextLayer = {
+      id: overlay.id || (legacy ? "legacy-text" : `text-${index}`),
+      text: overlay.text,
+      ...window,
+      x: finite(Math.round(width * (x / 100)), width / 2),
+      y: finite(Math.round(height * (y / 100)), height / 2),
+      rotationDeg: finite(overlay.rotation, 0),
+      fontSizePx: Math.max(1, px(overlay.fontSize, 24)),
+      fontFamily: overlay.fontFamily ?? null,
+      bold: overlay.bold ?? false,
+      italic: overlay.italic ?? false,
+      align: overlay.alignment ?? (legacy ? "center" : "left"),
+      letterSpacingPx: px(overlay.letterSpacing),
+      lineHeight: positive(overlay.lineHeight, 1),
+      color: textColor(overlay.color, [1, 1, 1, 1]),
+    };
+
+    const { outline, shadow, background } = overlay;
+    if (outline && finite(outline.width, 0) > 0) {
+      text.outline = {
+        color: textColor(outline.color, [0, 0, 0, 1]),
+        widthPx: px(outline.width),
+      };
+    }
+    if (shadow) {
+      text.shadow = {
+        color: textColor(shadow.color, [0, 0, 0, 1]),
+        dx: px(shadow.offsetX),
+        dy: px(shadow.offsetY),
+        blurPx: Math.max(0, px(shadow.blur)),
+      };
+    }
+    if (background) {
+      const color = textColor(background.color, [0, 0, 0, 1]);
+      color[3] *= Math.min(1, Math.max(0, finite(background.opacity, 1)));
+      text.background = {
+        color,
+        padH: Math.max(0, px(background.paddingH)),
+        padV: Math.max(0, px(background.paddingV)),
+        radiusPx: Math.max(0, px(background.borderRadius)),
+      };
+    }
+    texts.push(text);
+  }
+  return texts;
+}
+
+function buildStickers(input: unknown, width: number, height: number, duration: number, previewWidth?: number): StickerLayer[] {
+  if (!Array.isArray(input)) return [];
+  const previewScale = finite(width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH), width / TEXT_PREVIEW_REF_WIDTH);
+  const sizePx = Math.min(STICKER_SIZE_MAX, Math.max(1, Math.round(STICKER_BASE_SIZE * previewScale)));
+  const coordinate = (value: unknown, dimension: number) =>
+    Math.round(dimension * (Math.min(200, Math.max(-100, finite(value, 50))) / 100)) || 0;
+  const stickers: StickerLayer[] = [];
+  for (const [index, item] of input.entries()) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+    const { id, emoji, startTime, endTime, x, y, scale, rotation } = item as Record<string, unknown>;
+    if (typeof emoji !== "string" || !emoji.trim() || emoji.length > MAX_EMOJI_UNITS || LONE_SURROGATE.test(emoji)) continue;
+    const window = resolveWindow(startTime, endTime, duration);
+    if (!window) continue;
+    const normalizedScale = finite(scale, 1);
+    if (normalizedScale <= 0) continue;
+    stickers.push({
+      id: typeof id === "string" && id.length > 0 && id.length <= MAX_ID_UNITS && !LONE_SURROGATE.test(id)
+        ? id : `sticker-${index}`,
+      emoji,
+      ...window,
+      x: coordinate(x, width),
+      y: coordinate(y, height),
+      sizePx,
+      scale: Math.min(STICKER_SCALE_MAX, Math.max(STICKER_SCALE_MIN, normalizedScale)),
+      rotationDeg: (finite(rotation, 0) % 360) || 0,
+    });
+    if (stickers.length === MAX_STICKERS) break;
+  }
+  return stickers;
+}
+
+function byOffset(a: TimelineClip, b: TimelineClip): number {
+  return finite(a.timelineOffset, 0) - finite(b.timelineOffset, 0);
+}
+
+export function buildRenderPlan(project: ProjectInput, settings: ExportSettings, options?: BuildOptions): RenderPlan {
+  const skip = omitted(options);
+  const tracks = flattenCompoundClips(project.tracks ?? []);
+  const availableTracks = tracks.filter((track) => !track.isMuted && !track.isHidden);
+  const hasSolo = availableTracks.some((track) => track.isSolo);
+  const activeTracks = hasSolo ? availableTracks.filter((track) => track.isSolo) : availableTracks;
+  const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
+  const videoTrack = videoTracks.find((track) => !track.isHidden);
+
+  const videoSegments: VideoSegment[] = [];
+  const reverseOmitted = options?.omit === "v2" || options?.omit?.includes(REVERSE_FEATURE);
+  const reverseRequests = new Map<string, { request: ReverseRequest; ranges: { segment: VideoSegment; sourceIn: number }[] }>();
+  const videoClips = new Map<VideoSegment, TimelineClip>();
+  let duration = 0;
+  if (videoTrack) {
+    for (const clip of [...videoTrack.clips].sort(byOffset)) {
+      const offset = Math.max(0, finite(clip.timelineOffset, 0));
+      const segment = buildVideoSegment(clip, offset, duration);
+      if (!segment) continue;
+      if (!skip.has("trans.fade")) {
+        const transition = normalizeTransitionIn(clip.transition, segment.start, segment.end);
+        if (transition) segment.transitionIn = transition;
+      }
+      const geom = clipGeom(clip, skip);
+      if (geom) segment.geom = geom;
+      const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
+      const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
+      const keys = [...opacity, ...transform];
+      if (keys.length > 0) segment.keyframes = keys;
+      if (!reverseOmitted && clip.isReversed === true) {
+        const inUs = Math.round(Math.max(0, finite(clip.trimStart, 0)) * 1_000_000);
+        const outUs = Math.round(segment.sourceOut * 1_000_000);
+        const sourceIn = (segment.start - offset) * segment.speed;
+        if ((outUs - inUs) / 1_000_000 > sourceIn) {
+          const request = { uri: clip.sourceUri, inUs, outUs };
+          const key = reverseRequestKey(request);
+          const entry = reverseRequests.get(key) ?? { request, ranges: [] };
+          entry.ranges.push({ segment, sourceIn });
+          reverseRequests.set(key, entry);
+        }
+      }
+      videoSegments.push(segment);
+      videoClips.set(segment, clip);
+      duration = segment.end;
+    }
+  } else if (videoTracks.length === 0) {
+    const segment = buildVideoSegment({ ...project, sourceUri: project.videoUri }, 0);
+    if (segment) {
+      videoSegments.push(segment);
+      duration = segment.end;
+    }
+  }
+  if (videoSegments.length === 0) throw new PlanError("EMPTY_TIMELINE");
+
+  const missing: ReverseRequest[] = [];
+  for (const { request, ranges } of reverseRequests.values()) {
+    const uri = options?.derived?.({ ...request });
+    if (typeof uri !== "string" || uri.trim() === "") {
+      missing.push(request);
+      continue;
+    }
+    for (const { segment, sourceIn } of ranges) {
+      segment.uri = uri;
+      segment.sourceIn = sourceIn;
+      segment.sourceOut = (request.outUs - request.inUs) / 1_000_000;
+    }
+  }
+  if (missing.length) throw new PlanError("DERIVED_MISSING", missing);
+
+  const videoId = videoTrack?.id ?? project.id;
+  // The preview uses the first audio track to control the video player's sound.
+  const mainAudioTrack = tracks.find((track) => track.type === "audio");
+  // Include sources whose clips are fully covered and emit no video segment.
+  const videoSourceUris = new Set(videoTracks.flatMap((track) => track.clips.map((clip) => clip.sourceUri)));
+  if (videoTracks.length === 0) videoSourceUris.add(project.videoUri);
+  const linkedAudioByUri = new Map<string, TimelineClip>();
+  for (const clip of mainAudioTrack?.clips ?? []) {
+    if (videoSourceUris.has(clip.sourceUri) && !linkedAudioByUri.has(clip.sourceUri)) {
+      linkedAudioByUri.set(clip.sourceUri, clip);
+    }
+  }
+  const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
+  const clipAudioActive = videoTrack ? activeTracks.includes(videoTrack) : !hasSolo;
+  const audioLayers: AudioLayer[] = [];
+  const clipAudio = videoSegments.flatMap((segment) => {
+    const clip = videoClips.get(segment);
+    const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+    if (linkedClip && mainAudioTrack) {
+      if (!mainAudioActive) return [];
+      const audio = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
+      return audio && audio.gain > 0 ? [{ ...audio, gain: Math.min(1, audio.gain) }] : [];
+    }
+    return clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) ?? [] : [];
+  });
+  if (clipAudio.length > 0) audioLayers.push({ id: videoId, kind: "clip", segments: clipAudio });
+
+  for (const track of activeTracks) {
+    if (track.type === "video") continue;
+    const layers: AudioSegment[][] = [];
+    for (const clip of [...track.clips].sort(byOffset)) {
+      if (track === mainAudioTrack && linkedAudioByUri.has(clip.sourceUri)) continue;
+      const range = buildVideoSegment(clip, Math.max(0, finite(clip.timelineOffset, 0)));
+      const segment = range && audioSegment(range, clip.volume, track.volume, duration);
+      if (!segment) continue;
+
+      const layer = layers.find((segments) => segments[segments.length - 1].end <= segment.start);
+      if (layer) {
+        layer.push(segment);
+      } else {
+        layers.push([segment]);
+      }
+    }
+    for (const [index, segments] of layers.entries()) {
+      const id = index === 0 ? track.id : `${track.id}#${index}`;
+      audioLayers.push({ id, kind: track.type, segments });
+    }
+  }
+
+  const bgm = project.bgmTrack;
+  if (!hasSolo && bgm?.uri?.trim() && !tracks.some((track) => track.type === "bgm" && track.clips.length > 0)) {
+    const range = { uri: bgm.uri, start: 0, end: bgm.duration, sourceIn: 0, sourceOut: bgm.duration, speed: 1 };
+    if (Number.isFinite(bgm.duration)) {
+      const segment = audioSegment(range, bgm.volume, 1, duration);
+      if (segment) audioLayers.push({ id: bgm.id, kind: "bgm", segments: [segment] });
+    }
+  }
+
+  if (!hasSolo) {
+    for (const [index, voice] of (project.voiceOvers ?? []).entries()) {
+      const start = Math.max(0, finite(voice.startTime, 0));
+      const end = start + voice.duration;
+      if (!voice.uri?.trim() || !Number.isFinite(end)) continue;
+      const range = { uri: voice.uri, start, end, sourceIn: 0, sourceOut: voice.duration, speed: 1 };
+      const segment = audioSegment(range, voice.volume, 1, duration);
+      if (segment) audioLayers.push({ id: `voice-over-${index}`, kind: "voiceOver", segments: [segment] });
+    }
+  }
+
+  // Legacy projects have no clips to read.
+  if (!skip.has("time.freeze")) {
+    for (const segment of videoSegments) {
+      const clip = videoClips.get(segment);
+      const at = clip && freezeTime(clip, segment.end);
+      if (at !== undefined) segment.freeze = { at };
+    }
+  }
+
+  const { segments, luts } = skip.has("look.lut33")
+    ? { segments: videoSegments, luts: undefined }
+    : compileAdjustmentLooks(videoSegments, project);
+
+  const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
+    project.aspectRatio,
+    settings.quality,
+    settings.customWidth,
+  );
+  const stickers = skip.has("overlay.sticker") ? []
+    : buildStickers(project.stickers, width, height, duration, settings.previewWidth);
+
+  // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
+  const requires: Feature[] = [];
+  if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
+  if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
+  if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {
+    requires.push("key.opacity");
+  }
+  if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop !== "opacity"))) {
+    requires.push("key.transform");
+  }
+  if (luts) requires.push("look.lut33");
+  if (stickers.length > 0) requires.push("overlay.sticker");
+  if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
+  if (videoSegments.some((segment) => segment.transitionIn)) requires.push("trans.fade");
+
+  const bitrates = { videoBitrate, audioBitrate };
+  const encoding: Pick<RenderPlan["output"], "fps" | "videoCodec"> = {
+    fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
+    videoCodec: settings.codec === "h265" ? "hevc" : "h264",
+  };
+  return {
+    version: requires.length > 0 ? 2 : 1,
+    ...(requires.length > 0 ? { requires } : {}),
+    output: {
+      width,
+      height,
+      // Key order only: plans with a look match the shared native vectors as text, others keep their bytes.
+      ...(luts ? { ...encoding, ...bitrates } : { ...bitrates, ...encoding }),
+      audioSampleRate: 48000,
+      audioChannels: 2,
+      durationSec: duration,
+      background: [0, 0, 0, 1],
+    },
+    videoLayers: [{ id: videoId, segments }],
+    audioLayers,
+    texts: buildTexts(project, width, height, duration, settings.previewWidth),
+    ...(stickers.length > 0 ? { stickers } : {}),
+    ...(luts ? { luts } : {}),
+  };
+}

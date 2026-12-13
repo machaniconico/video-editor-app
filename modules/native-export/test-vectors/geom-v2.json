@@ -1,0 +1,412 @@
+{
+  "schema": 1,
+  "source": ".omc/plans/render-plan-v2-geom-spec.md section 5 (hand transcribed; never produced by running an implementation)",
+  "supportedFeatures": ["geom.crop", "geom.flip"],
+  "tolerance": 1e-6,
+  "parse": [
+    {
+      "id": "PV-01",
+      "note": "v2, both features, crop C + flipH. Must deep-equal the JS plan of XV-01.",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35},\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [{ "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true, "flipV": false }]
+    },
+    {
+      "id": "PV-02",
+      "note": "v2 geom.flip, flipV only",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipV\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [{ "crop": null, "flipH": false, "flipV": true }]
+    },
+    {
+      "id": "PV-03",
+      "note": "v2 geom.crop, all sides at the 0.45 limit",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.45,\"r\":0.45,\"b\":0.45,\"l\":0.45}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [{ "crop": { "t": 0.45, "r": 0.45, "b": 0.45, "l": 0.45 }, "flipH": false, "flipV": false }]
+    },
+    {
+      "id": "PV-04",
+      "note": "v2 both; three segments: flipH+flipV, crop l=.05 only, none (third geom is nil)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":0.25,\"sourceIn\":0,\"sourceOut\":0.25,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":true,\"flipV\":true}},{\"clipId\":\"c2\",\"uri\":\"file:///c1.mp4\",\"start\":0.25,\"end\":0.5,\"sourceIn\":0,\"sourceOut\":0.25,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0,\"r\":0,\"b\":0,\"l\":0.05}}},{\"clipId\":\"c3\",\"uri\":\"file:///c1.mp4\",\"start\":0.5,\"end\":1,\"sourceIn\":0,\"sourceOut\":0.5,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [
+        { "crop": null, "flipH": true, "flipV": true },
+        { "crop": { "t": 0, "r": 0, "b": 0, "l": 0.05 }, "flipH": false, "flipV": false },
+        null
+      ]
+    },
+    {
+      "id": "PV-05",
+      "note": "v1 plain parses, geom nil",
+      "plan": "{\"version\":1,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [null]
+    },
+    {
+      "id": "PV-06",
+      "note": "v1 stays open-world: root future key and segment look are ignored, geom nil",
+      "plan": "{\"version\":1,\"future\":{\"a\":1},\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"look\":{\"lut33\":\"x\"}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "ok",
+      "geoms": [null]
+    },
+    {
+      "id": "PV-10",
+      "note": "version 3",
+      "plan": "{\"version\":3,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-11",
+      "note": "v2 without a requires key",
+      "plan": "{\"version\":2,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-12",
+      "note": "version is the string \"2\"",
+      "plan": "{\"version\":\"2\",\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-13",
+      "note": "version 2.5",
+      "plan": "{\"version\":2.5,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-14",
+      "note": "well-formed requires with an unknown feature look.lut",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"look.lut\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-15",
+      "note": "well-formed requires with only an unknown feature",
+      "plan": "{\"version\":2,\"requires\":[\"adjustment\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-16",
+      "note": "version 3 with a malformed requires: the version check comes first",
+      "plan": "{\"version\":3,\"requires\":5,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-17",
+      "note": "unknown feature beats an otherwise invalid plan (fps 25)",
+      "plan": "{\"version\":2,\"requires\":[\"look.lut\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":25,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_VERSION"
+    },
+    {
+      "id": "PV-20",
+      "note": "requires is an empty array",
+      "plan": "{\"version\":2,\"requires\":[],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-21",
+      "note": "requires is a string",
+      "plan": "{\"version\":2,\"requires\":\"geom.crop\",\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-22",
+      "note": "requires is null (key presence counts)",
+      "plan": "{\"version\":2,\"requires\":null,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-23",
+      "note": "requires not strictly ascending (flip before crop); the segment really uses both",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\",\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35},\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-24",
+      "note": "requires duplicated",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-25",
+      "note": "requires holds a non-string element",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",1],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-26",
+      "note": "unsorted AND unknown: shape check (INVALID) comes before the unknown-feature check (VERSION)",
+      "plan": "{\"version\":2,\"requires\":[\"look.lut\",\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-27",
+      "note": "v1 carrying requires",
+      "plan": "{\"version\":1,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-28",
+      "note": "v1 carrying an empty requires",
+      "plan": "{\"version\":1,\"requires\":[],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-30",
+      "note": "declares geom.crop but the segment uses flip",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-31",
+      "note": "declares both features but the segment uses crop only",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-32",
+      "note": "declares geom.flip but no segment has geom",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-40",
+      "note": "geom is an empty object",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-41",
+      "note": "geom is null (key presence counts)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":null}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-42",
+      "note": "geom is an array",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":[]}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-43",
+      "note": "crop is missing the l side",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.1,\"b\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-44",
+      "note": "crop side is the string \"0.1\"",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":\"0.1\",\"r\":0.1,\"b\":0.1,\"l\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-45",
+      "note": "crop side is boolean true",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":true,\"r\":0.1,\"b\":0.1,\"l\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-46",
+      "note": "crop side 0.4500001 is just above the 0.45 limit",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.4500001,\"r\":0.1,\"b\":0.1,\"l\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-47",
+      "note": "crop side -0.01 is negative",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":-0.01,\"r\":0.1,\"b\":0.1,\"l\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-48",
+      "note": "crop with all four sides zero",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0,\"r\":0,\"b\":0,\"l\":0}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-49",
+      "note": "crop with an extra key",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.1,\"b\":0.1,\"l\":0.1,\"x\":0}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-50",
+      "note": "flipH false (only JSON true is allowed)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":false}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-51",
+      "note": "flipH is the number 1",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":1}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-52",
+      "note": "flipV is the string \"true\"",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipV\":\"true\"}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-53",
+      "note": "geom with an unknown key rotate beside a valid crop",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.1,\"b\":0.1,\"l\":0.1},\"rotate\":90}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-54",
+      "note": "crop is null beside flipH true (key presence counts)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":null,\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-55",
+      "note": "crop side 1e999 (not finite)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":1e999,\"r\":0.1,\"b\":0.1,\"l\":0.1}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-60",
+      "note": "v1 plan with a segment geom",
+      "plan": "{\"version\":1,\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":true}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-61",
+      "note": "v2 plan with geom on an audio segment (the video segment itself is valid)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[{\"id\":\"audio\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"gain\":1,\"preservePitch\":true,\"geom\":{\"flipH\":true}}]}],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-62",
+      "note": "v2 plan with the reserved segment key look",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}},\"look\":{\"lut33\":\"x\"}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-63",
+      "note": "v2 plan with the reserved root key luts",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"luts\":[],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-64",
+      "note": "v2 plan with the reserved segment key kind",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}},\"kind\":\"still\"}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-70",
+      "note": "valid v2 geom but fps 25 (everything else still applies)",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":25,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    },
+    {
+      "id": "PV-71",
+      "note": "valid v2 geom but two video layers",
+      "plan": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"fps\":30,\"videoCodec\":\"h264\",\"videoBitrate\":4000000,\"audioBitrate\":128000,\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":1,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]},{\"id\":\"video2\",\"segments\":[{\"clipId\":\"c2\",\"uri\":\"file:///c1.mp4\",\"start\":0,\"end\":1,\"sourceIn\":0,\"sourceOut\":1,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[],\"texts\":[]}",
+      "expect": "E_PLAN_INVALID"
+    }
+  ],
+  "layout": [
+    {
+      "id": "GM-01",
+      "note": "identity, same size",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [0, 0, 1280, 720], "dest": [0, 0, 1280, 720],
+      "cases": [{ "geom": {}, "points": [{ "out": [320, 180], "src": [320, 180] }] }]
+    },
+    {
+      "id": "GM-02",
+      "note": "portrait source contained in a landscape output",
+      "width": 1080, "height": 1920, "outWidth": 1280, "outHeight": 720,
+      "crop": [0, 0, 1080, 1920], "dest": [437.5, 0, 405, 720],
+      "cases": [{ "geom": {}, "points": [
+        { "out": [640, 360], "src": [540, 960] },
+        { "out": [100, 360], "src": null }
+      ] }]
+    },
+    {
+      "id": "GM-03",
+      "note": "crop C (t.1 r.2 b.3 l.35)",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [448, 72, 576, 432], "dest": [160, 0, 960, 720],
+      "cases": [{ "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 } }, "points": [
+        { "out": [160, 0], "src": [448, 72] },
+        { "out": [400, 180], "src": [592, 180] },
+        { "out": [640, 360], "src": [736, 288] },
+        { "out": [80, 360], "src": null },
+        { "out": [1120, 360], "src": null }
+      ] }]
+    },
+    {
+      "id": "GM-04",
+      "note": "crop C + flipH",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [448, 72, 576, 432], "dest": [160, 0, 960, 720],
+      "cases": [{ "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true }, "points": [
+        { "out": [160, 0], "src": [1024, 72] },
+        { "out": [400, 180], "src": [880, 180] },
+        { "out": [640, 360], "src": [736, 288] }
+      ] }]
+    },
+    {
+      "id": "GM-05",
+      "note": "crop C + flipV",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [448, 72, 576, 432], "dest": [160, 0, 960, 720],
+      "cases": [{ "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipV": true }, "points": [
+        { "out": [160, 0], "src": [448, 504] },
+        { "out": [400, 180], "src": [592, 396] }
+      ] }]
+    },
+    {
+      "id": "GM-06",
+      "note": "crop C + flipH + flipV",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [448, 72, 576, 432], "dest": [160, 0, 960, 720],
+      "cases": [{ "geom": { "crop": { "t": 0.1, "r": 0.2, "b": 0.3, "l": 0.35 }, "flipH": true, "flipV": true }, "points": [
+        { "out": [160, 0], "src": [1024, 504] },
+        { "out": [400, 180], "src": [880, 396] }
+      ] }]
+    },
+    {
+      "id": "GM-07",
+      "note": "flip only, no crop: flipH and flipV evaluated as two geoms",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [0, 0, 1280, 720], "dest": [0, 0, 1280, 720],
+      "cases": [
+        { "geom": { "flipH": true }, "points": [{ "out": [320, 180], "src": [960, 180] }] },
+        { "geom": { "flipV": true }, "points": [{ "out": [320, 180], "src": [320, 540] }] }
+      ]
+    },
+    {
+      "id": "GM-08",
+      "note": "portrait source with a thin horizontal strip (t.45 b.45) contained in landscape",
+      "width": 1080, "height": 1920, "outWidth": 1280, "outHeight": 720,
+      "crop": [0, 864, 1080, 192], "dest": [0, 246.222222, 1280, 227.555556],
+      "cases": [{ "geom": { "crop": { "t": 0.45, "r": 0, "b": 0.45, "l": 0 } }, "points": [
+        { "out": [640, 360], "src": [540, 960] }
+      ] }]
+    },
+    {
+      "id": "GM-09",
+      "note": "all sides at the 0.45 limit",
+      "width": 1280, "height": 720, "outWidth": 1280, "outHeight": 720,
+      "crop": [576, 324, 128, 72], "dest": [0, 0, 1280, 720],
+      "cases": [{ "geom": { "crop": { "t": 0.45, "r": 0.45, "b": 0.45, "l": 0.45 } }, "points": [
+        { "out": [0, 0], "src": [576, 324] }
+      ] }]
+    },
+    {
+      "id": "GM-10",
+      "note": "landscape source cropped l.25 r.25 into a portrait output",
+      "width": 1280, "height": 720, "outWidth": 720, "outHeight": 1280,
+      "crop": [320, 0, 640, 720], "dest": [0, 235, 720, 810],
+      "cases": [{ "geom": { "crop": { "t": 0, "r": 0.25, "b": 0, "l": 0.25 } }, "points": [
+        { "out": [360, 640], "src": [640, 360] }
+      ] }]
+    }
+  ]
+}

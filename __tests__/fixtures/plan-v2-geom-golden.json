@@ -1,0 +1,604 @@
+{
+  "candidate": "b38326033801aaf1a12395ebeda71b7efd0b95d7",
+  "entries": [
+    {
+      "name": "crop-landscape",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 10,
+                  "right": 20,
+                  "bottom": 30,
+                  "left": 35
+                }
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.1,\"r\":0.2,\"b\":0.3,\"l\":0.35}}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "horizontal-portrait",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "isFlippedH": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ],
+        "aspectRatio": "9:16"
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 24,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":720,\"height\":1280,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":24,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":true}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "vertical-square",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "isFlippedV": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ],
+        "aspectRatio": "1:1"
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h265"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":720,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"hevc\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipV\":true}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "crop-flip-caption",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [
+          {
+            "id": "title",
+            "text": "日本語 caption",
+            "fontSize": 24,
+            "color": "#fff",
+            "position": "center",
+            "bold": false,
+            "italic": false,
+            "x": 25,
+            "y": 35,
+            "rotation": 5,
+            "startTime": 1,
+            "endTime": 8
+          }
+        ],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 5,
+                  "right": 10,
+                  "bottom": 20,
+                  "left": 7
+                },
+                "isFlippedH": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h264",
+        "previewWidth": 450
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.05,\"r\":0.1,\"b\":0.2,\"l\":0.07},\"flipH\":true}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[{\"id\":\"title\",\"text\":\"日本語 caption\",\"start\":1,\"end\":8,\"x\":320,\"y\":252,\"rotationDeg\":5,\"fontSizePx\":68,\"fontFamily\":null,\"bold\":false,\"italic\":false,\"align\":\"left\",\"letterSpacingPx\":0,\"lineHeight\":1,\"color\":[1,1,1,1]}]}"
+    },
+    {
+      "name": "crop-flips-linked",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 2,
+                  "right": 0,
+                  "bottom": 19,
+                  "left": 11
+                },
+                "isFlippedH": true,
+                "isFlippedV": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          },
+          {
+            "id": "audio",
+            "type": "audio",
+            "label": "audio",
+            "clips": [
+              {
+                "id": "linked",
+                "name": "linked",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 0.25
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.02,\"r\":0,\"b\":0.19,\"l\":0.11},\"flipH\":true,\"flipV\":true}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":0.25,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "crop-gap-overlap",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "B",
+                "name": "B",
+                "sourceUri": "file:///B.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 4,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 5,
+                  "right": 2,
+                  "bottom": 10,
+                  "left": 9
+                }
+              },
+              {
+                "id": "A",
+                "name": "A",
+                "sourceUri": "file:///A.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 4,
+                "timelineOffset": 2,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.crop\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":14,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"A\",\"uri\":\"file:///A.mp4\",\"start\":2,\"end\":6,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"},{\"clipId\":\"B\",\"uri\":\"file:///B.mp4\",\"start\":6,\"end\":14,\"sourceIn\":2,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0.05,\"r\":0.02,\"b\":0.1,\"l\":0.09}}}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///A.mp4\",\"start\":2,\"end\":6,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true},{\"uri\":\"file:///B.mp4\",\"start\":6,\"end\":14,\"sourceIn\":2,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "flip-second-visible-video",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "hidden",
+                "name": "hidden",
+                "sourceUri": "file:///hidden.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff",
+            "isHidden": true
+          },
+          {
+            "id": "second",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "second",
+                "name": "second",
+                "sourceUri": "file:///second.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "isFlippedH": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"second\",\"segments\":[{\"clipId\":\"second\",\"uri\":\"file:///second.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"flipH\":true}}]}],\"audioLayers\":[{\"id\":\"second\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///second.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "flip-crop-solo-bgm",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 0,
+                  "right": 8,
+                  "bottom": 20,
+                  "left": 0
+                },
+                "isFlippedV": true
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          },
+          {
+            "id": "bgm",
+            "type": "bgm",
+            "label": "bgm",
+            "clips": [
+              {
+                "id": "song",
+                "name": "song",
+                "sourceUri": "file:///song.mp4",
+                "duration": 10,
+                "trimStart": 1,
+                "trimEnd": 10,
+                "timelineOffset": 2,
+                "speed": 2,
+                "volume": 1
+              }
+            ],
+            "isMuted": false,
+            "isSolo": true,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "medium",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":2,\"requires\":[\"geom.crop\",\"geom.flip\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\",\"geom\":{\"crop\":{\"t\":0,\"r\":0.08,\"b\":0.2,\"l\":0},\"flipV\":true}}]}],\"audioLayers\":[{\"id\":\"bgm\",\"kind\":\"bgm\",\"segments\":[{\"uri\":\"file:///song.mp4\",\"start\":2,\"end\":6.5,\"sourceIn\":1,\"sourceOut\":10,\"speed\":2,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    },
+    {
+      "name": "neutral-crop",
+      "project": {
+        "id": "project",
+        "title": "Baseline project",
+        "videoUri": "file:///legacy.mp4",
+        "duration": 10,
+        "createdAt": "2026-12-07T00:00:00.000Z",
+        "updatedAt": "2026-12-07T00:00:00.000Z",
+        "thumbnailUri": null,
+        "trimStart": 0,
+        "trimEnd": 10,
+        "speed": 1,
+        "filter": null,
+        "textOverlay": null,
+        "textOverlays": [],
+        "bgmTrack": null,
+        "frameLayout": "single",
+        "frameSlots": [],
+        "tracks": [
+          {
+            "id": "video",
+            "type": "video",
+            "label": "video",
+            "clips": [
+              {
+                "id": "main",
+                "name": "main",
+                "sourceUri": "file:///main.mp4",
+                "duration": 10,
+                "trimStart": 0,
+                "trimEnd": 10,
+                "timelineOffset": 0,
+                "speed": 1,
+                "volume": 1,
+                "crop": {
+                  "top": 0,
+                  "right": 0,
+                  "bottom": 0,
+                  "left": 0
+                },
+                "isFlippedH": false
+              }
+            ],
+            "isMuted": false,
+            "isSolo": false,
+            "volume": 1,
+            "color": "#ffffff"
+          }
+        ]
+      },
+      "settings": {
+        "quality": "high",
+        "fps": 30,
+        "codec": "h264"
+      },
+      "planJson": "{\"version\":1,\"output\":{\"width\":1920,\"height\":1080,\"videoBitrate\":8000000,\"audioBitrate\":192000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":10,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"video\",\"segments\":[{\"clipId\":\"main\",\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"video\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///main.mp4\",\"start\":0,\"end\":10,\"sourceIn\":0,\"sourceOut\":10,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+    }
+  ]
+}

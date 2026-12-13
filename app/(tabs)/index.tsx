@@ -18,14 +18,16 @@ import * as Haptics from "expo-haptics";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { pickedVideoDuration } from "@/lib/media-duration";
 import { useEditor, type VideoProject, ASPECT_RATIO_PRESETS, PROJECT_TEMPLATES, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
+import { newProjectId } from "@/lib/autosave";
 import { SwipeableRow } from "@/components/swipeable-row";
 import { Onboarding, isOnboardingCompleted } from "@/components/onboarding";
 
 export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { state, dispatch, loadProjects, saveProjects, createProject } = useEditor();
+  const { state, dispatch, loadProjects, upsertProject, removeProject, createProject } = useEditor();
 
   // Onboarding
   const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
@@ -61,7 +63,7 @@ export default function HomeScreen() {
 
       if (!result.canceled && result.assets[0]) {
         const asset = result.assets[0];
-        const duration = (asset.duration ?? 0) / 1000;
+        const duration = pickedVideoDuration(asset.duration, Platform.OS);
         setPendingVideo({ uri: asset.uri, duration });
         setShowAspectModal(true);
       }
@@ -109,12 +111,11 @@ export default function HomeScreen() {
       setSelectedTemplateId(null);
     }
 
-    const updatedProjects = [project, ...state.projects];
-    await saveProjects(updatedProjects);
+    await upsertProject(project);
 
     setPendingVideo(null);
     router.push("/editor" as any);
-  }, [pendingVideo, createProject, router, saveProjects, state.projects, selectedTemplateId, dispatch]);
+  }, [pendingVideo, createProject, router, upsertProject, selectedTemplateId, dispatch]);
 
   const duplicateProject = useCallback(
     async (proj: VideoProject) => {
@@ -124,16 +125,15 @@ export default function HomeScreen() {
       const now = new Date().toISOString();
       const duplicate: VideoProject = {
         ...proj,
-        id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: newProjectId(),
         title: `${proj.title} (コピー)`,
         createdAt: now,
         updatedAt: now,
       };
       dispatch({ type: "ADD_PROJECT", payload: duplicate });
-      const updatedProjects = [duplicate, ...state.projects];
-      await saveProjects(updatedProjects);
+      await upsertProject(duplicate);
     },
-    [dispatch, saveProjects, state.projects]
+    [dispatch, upsertProject]
   );
 
   const openProject = useCallback(
@@ -178,10 +178,9 @@ export default function HomeScreen() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
       dispatch({ type: "DELETE_PROJECT", payload: project.id });
-      const updatedProjects = state.projects.filter((p) => p.id !== project.id);
-      await saveProjects(updatedProjects);
+      await removeProject(project.id);
     },
-    [dispatch, state.projects, saveProjects]
+    [dispatch, removeProject]
   );
 
   const handleWebDeleteConfirm = useCallback(async () => {

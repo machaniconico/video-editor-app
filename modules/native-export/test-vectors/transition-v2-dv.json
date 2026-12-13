@@ -1,0 +1,787 @@
+{
+  "schema": 1,
+  "expansion": "Replace file://{DIR}/ with the run directory URI before submitting the plan.",
+  "frame": {
+    "width": 1280,
+    "height": 720
+  },
+  "fps": 30,
+  "capabilities": [
+    "geom.crop",
+    "geom.flip",
+    "key.opacity",
+    "key.transform",
+    "look.lut33",
+    "overlay.sticker",
+    "time.freeze",
+    "trans.fade"
+  ],
+  "renderFrameVersion": 1,
+  "thresholds": {
+    "high": 190,
+    "low": 70,
+    "midpoint": 12,
+    "stable": 10,
+    "greenStep": 20,
+    "textStableFraction": 0.95
+  },
+  "ptsToleranceSec": 0.01766666666666667,
+  "patch": "4x4 mean centred on (x, y): offsets -2..+1 on both axes",
+  "fixtures": {
+    "quad.mp4": "the geometry slice's fixture: 1280x720, 30 fps, 2 s, 440 Hz tone, BT.709 tagged; quadrants TL red, TR lime, BL blue, BR yellow"
+  },
+  "f0": {
+    "t": 0.5,
+    "fixtures": ["quad.mp4"],
+    "probes": [
+      {"x": 320, "y": 180, "c": "R"},
+      {"x": 960, "y": 180, "c": "G"},
+      {"x": 320, "y": 540, "c": "B"},
+      {"x": 960, "y": 540, "c": "Y"}
+    ]
+  },
+  "logContract": {
+    "everyLog": "capabilities: NativeExport.capabilities; renderFrameVersion: NativeExport.renderFrameVersion; tempAfter: names of entries in the native temporary directory after settlement",
+    "exportCase": "result?: {uri, durationSec}; error?: {code, message}; filesAfter: names of out_<name>.mp4 and out_<name>.partial.* present after the run",
+    "frameCase": "attempts: [{label, frameIndex, output: path relative to the run directory, result?: {uri, width, height, frameIndex}, error?: {code, message}, fileExists: whether `output` exists after settlement, elapsedMs: request to settlement, cancelToSettleMs?: cancelFrame call to settlement}]"
+  },
+  "forbiddenTempPatterns": ["^NativeExport-", "^native-export-frame-", "\\.partial"],
+  "source": ".omc/plans/render-plan-v2-trans-fade-spec.md sections 2, 4.7–4.9 and 12",
+  "launch": "manus20260214001357://dv-export?set=transition&run=<name> (Documents/dv-transition: out_<name>.mp4, frame_<name>_<frameIndex>.png, log_<name>.json)",
+  "frameCaseRules": "Run each sample in planCase with texts cleared at the nearest frameIndex (round t × fps).",
+  "quadrants": [[320, 180], [960, 180], [320, 540], [960, 540]],
+  "audioPairs": [
+    ["transition_same_picture_audio", "transition_same_picture_audio_control"],
+    ["transition_flip_audio", "transition_flip_audio_control"]
+  ],
+  "cases": [
+    {
+      "id": "TF-DV-01",
+      "name": "transition_background",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 1}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0, "colors": "KKKK"},
+        {"t": 0.5, "midpointOf": [0, 1.5]},
+        {"t": 1, "colors": "RGBY"},
+        {"t": 1.5, "colors": "RGBY"}
+      ]
+    },
+    {
+      "id": "TF-DV-02",
+      "name": "transition_same_picture",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0.5, "colors": "RGBY"},
+        {"t": 1, "colors": "RGBY", "stableFrom": 0.5},
+        {"t": 1.2, "colors": "RGBY", "stableFrom": 0.5},
+        {"t": 1.4, "colors": "RGBY", "stableFrom": 0.5},
+        {"t": 1.6, "colors": "RGBY", "stableFrom": 0.5},
+        {"t": 1.9, "colors": "RGBY", "stableFrom": 0.5}
+      ]
+    },
+    {
+      "id": "TF-DV-03",
+      "name": "transition_flip",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["geom.flip", "trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8},
+                "geom": {"flipH": true, "flipV": true}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0.5, "colors": "RGBY"},
+        {"t": 1, "colors": "RGBY"},
+        {"t": 1.2},
+        {"t": 1.4, "midpointOf": [1, 1.9]},
+        {"t": 1.6},
+        {"t": 1.8, "colors": "YBGR"},
+        {"t": 1.9, "colors": "YBGR"}
+      ],
+      "greenRamp": [1, 1.2, 1.4, 1.6, 1.9]
+    },
+    {
+      "id": "TF-DV-04",
+      "name": "transition_gap",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 0.5,
+                "sourceIn": 0,
+                "sourceOut": 0.5,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0.25, "colors": "RGBY"},
+        {"t": 0.75, "colors": "KKKK"},
+        {"t": 1, "colors": "KKKK"},
+        {"t": 1.4, "midpointOf": [1, 1.9]},
+        {"t": 1.9, "colors": "RGBY"}
+      ]
+    },
+    {
+      "id": "TF-DV-05",
+      "name": "transition_prior_rotation",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform", "trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "rotation", "t": 0, "v": 180, "ease": "linear"}
+                ]
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0.5, "colors": "YBGR"},
+        {"t": 1, "colors": "YBGR"},
+        {"t": 1.4, "midpointOf": [1, 1.9]},
+        {"t": 1.9, "colors": "RGBY"}
+      ]
+    },
+    {
+      "id": "TF-DV-06",
+      "name": "transition_prior_key_hold",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["key.transform", "trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain",
+                "keyframes": [
+                  {"prop": "x", "t": 0, "v": 0, "ease": "linear"},
+                  {"prop": "x", "t": 1, "v": 0, "ease": "linear"},
+                  {"prop": "x", "t": 1.8, "v": 0.5, "ease": "linear"}
+                ]
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": []
+      },
+      "frames": [
+        {"t": 0.5, "colors": "RB"},
+        {"t": 1.4, "colors": "RB", "stableFrom": 0.5},
+        {"t": 1.6, "colors": "RB", "stableFrom": 0.5}
+      ],
+      "points": [[160, 180], [160, 540]]
+    },
+    {
+      "id": "TF-DV-07",
+      "name": "transition_text",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "quad",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 1}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [],
+        "texts": [
+          {
+            "id": "text",
+            "text": "TF-DV",
+            "start": 0,
+            "end": 2,
+            "x": 128,
+            "y": 80,
+            "rotationDeg": 0,
+            "fontSizePx": 96,
+            "fontFamily": null,
+            "bold": true,
+            "italic": false,
+            "align": "left",
+            "letterSpacingPx": 0,
+            "lineHeight": 1,
+            "color": [0, 0, 0, 1],
+            "background": {"color": [1, 1, 1, 1], "padH": 48, "padV": 32, "radiusPx": 0}
+          }
+        ]
+      },
+      "frames": []
+    },
+    {
+      "id": "TF-DV-08",
+      "name": "transition_same_picture_audio",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "quad-audio",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "frames": []
+    },
+    {
+      "id": "TF-DV-08",
+      "name": "transition_same_picture_audio_control",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 1,
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain"
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "quad-audio",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "frames": []
+    },
+    {
+      "id": "TF-DV-08",
+      "name": "transition_flip_audio",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["geom.flip", "trans.fade"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "transitionIn": {"type": "fade", "durationSec": 0.8},
+                "geom": {"flipH": true, "flipV": true}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "quad-audio",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "frames": []
+    },
+    {
+      "id": "TF-DV-08",
+      "name": "transition_flip_audio_control",
+      "fixture": "quad.mp4",
+      "plan": {
+        "version": 2,
+        "requires": ["geom.flip"],
+        "output": {
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "videoCodec": "h264",
+          "videoBitrate": 4000000,
+          "audioBitrate": 128000,
+          "audioSampleRate": 48000,
+          "audioChannels": 2,
+          "durationSec": 2,
+          "background": [0, 0, 0, 1]
+        },
+        "videoLayers": [
+          {
+            "id": "video",
+            "segments": [
+              {
+                "clipId": "A",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 1,
+                "sourceIn": 0,
+                "sourceOut": 1,
+                "speed": 1,
+                "fit": "contain"
+              },
+              {
+                "clipId": "B",
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 1,
+                "end": 2,
+                "sourceIn": 1,
+                "sourceOut": 2,
+                "speed": 1,
+                "fit": "contain",
+                "geom": {"flipH": true, "flipV": true}
+              }
+            ]
+          }
+        ],
+        "audioLayers": [
+          {
+            "id": "quad-audio",
+            "kind": "clip",
+            "segments": [
+              {
+                "uri": "file://{DIR}/quad.mp4",
+                "start": 0,
+                "end": 2,
+                "sourceIn": 0,
+                "sourceOut": 2,
+                "speed": 1,
+                "gain": 1,
+                "preservePitch": true
+              }
+            ]
+          }
+        ],
+        "texts": []
+      },
+      "frames": []
+    }
+  ],
+  "frameCases": [
+    {
+      "id": "TF-DV-FRAME-01",
+      "name": "tf_frame_background",
+      "planCase": "transition_background",
+      "size": [1280, 720],
+      "frames": [0, 15, 30, 45]
+    },
+    {
+      "id": "TF-DV-FRAME-02",
+      "name": "tf_frame_same_picture",
+      "planCase": "transition_same_picture",
+      "size": [1280, 720],
+      "frames": [15, 30, 36, 42, 48, 57]
+    },
+    {
+      "id": "TF-DV-FRAME-03",
+      "name": "tf_frame_flip",
+      "planCase": "transition_flip",
+      "size": [1280, 720],
+      "frames": [15, 30, 36, 42, 48, 54, 57]
+    },
+    {
+      "id": "TF-DV-FRAME-04",
+      "name": "tf_frame_gap",
+      "planCase": "transition_gap",
+      "size": [1280, 720],
+      "frames": [8, 23, 30, 42, 57]
+    },
+    {
+      "id": "TF-DV-FRAME-05",
+      "name": "tf_frame_prior_rotation",
+      "planCase": "transition_prior_rotation",
+      "size": [1280, 720],
+      "frames": [15, 30, 42, 57]
+    },
+    {
+      "id": "TF-DV-FRAME-06",
+      "name": "tf_frame_prior_key_hold",
+      "planCase": "transition_prior_key_hold",
+      "size": [1280, 720],
+      "frames": [15, 42, 48]
+    }
+  ]
+}

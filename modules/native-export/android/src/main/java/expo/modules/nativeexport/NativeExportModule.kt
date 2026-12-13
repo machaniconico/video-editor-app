@@ -1,0 +1,429 @@
+package expo.modules.nativeexport
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.os.Looper
+import android.system.ErrnoException
+import android.system.OsConstants
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.AudioEncoderSettings
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EncoderSelector
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+
+@UnstableApi
+class NativeExportModule : Module() {
+  private class Job(val ticket: JobGate.Ticket, val outputUri: String, val promise: Promise) {
+    val progress = ProgressTracker()
+    var poll: Runnable? = null
+    var partial: File? = null
+    var transformer: Transformer? = null
+    var media: MediaComposition? = null
+  }
+
+  private val lifecycle = Any()
+  private val gate = JobGate()
+  private val frames = FrameRenderer(lifecycle)
+  private var exportReserved = false
+  private var reverseReserved = false
+  private var pending: Job? = null // Guarded by lifecycle until the worker claims it.
+  private var closed = false
+  private val thread = HandlerThread("NativeExport").apply { start() }
+  private val handler = Handler(thread.looper)
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val backgroundObserver = object : DefaultLifecycleObserver {
+    override fun onStop(owner: LifecycleOwner) {
+      val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
+      synchronized(lifecycle) { frames.cancel(failure = failure) }
+      requestCancellation(null, failure)
+    }
+  }
+  // Only the worker Looper reads or mutates the active job and Transformer.
+  private var active: Job? = null
+
+  override fun definition() = ModuleDefinition {
+    Name("NativeExport")
+    Events("onProgress")
+    // Plan features this build renders. The JS runner refuses a plan that needs more.
+    Constants("capabilities" to PlanParser.capabilities, "renderFrameVersion" to 1, "reverseVersion" to ReverseMath.VERSION)
+
+    AsyncFunction("export") { planJson: String, outputUri: String, jobId: String, promise: Promise ->
+      synchronized(lifecycle) {
+        if (closed) {
+          promise.reject("E_INTERRUPTED", "Export module closed", null)
+        } else {
+          val ticket = gate.start(jobId)
+          if (ticket == null) {
+            promise.reject("E_BUSY", "An export is already active", null)
+          } else {
+            exportReserved = true
+            frames.cancel(failure = ExportFailure("E_CANCELLED", "Export took priority"))
+            val job = Job(ticket, outputUri, promise)
+            pending = job
+            if (!handler.post { start(job, planJson) }) {
+              pending = null
+              rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
+            }
+          }
+        }
+      }
+    }
+
+    AsyncFunction("renderReverse") { sourceUri: String, inUs: Double, outUs: Double,
+                                      outputUri: String, jobId: String, promise: Promise ->
+      synchronized(lifecycle) {
+        val context = appContext.reactContext?.applicationContext
+        if (closed || context == null) {
+          promise.reject("E_INTERRUPTED", "Export context unavailable", null)
+        } else {
+          val ticket = gate.start(jobId)
+          if (ticket == null) {
+            promise.reject("E_BUSY", "An export is already active", null)
+          } else {
+            exportReserved = true
+            reverseReserved = true
+            frames.cancel(failure = ExportFailure("E_CANCELLED", "Reverse took priority"))
+            val job = Job(ticket, outputUri, promise)
+            pending = job
+            if (!handler.post { startReverse(job, context, sourceUri, inUs, outUs) }) {
+              pending = null
+              rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
+            }
+          }
+        }
+      }
+    }
+
+    AsyncFunction("cancel") { jobId: String ->
+      requestCancellation(jobId, ExportFailure("E_CANCELLED", "Export cancelled"))
+    }
+
+    AsyncFunction("renderFrame") { json: String, index: Double, uri: String, id: String, promise: Promise ->
+      synchronized(lifecycle) {
+        frames.start(appContext.reactContext?.applicationContext, json, index, uri, id, exportReserved, closed, promise)
+      }
+    }
+
+    AsyncFunction("cancelFrame") { id: String ->
+      synchronized(lifecycle) { frames.cancel(id, ExportFailure("E_CANCELLED", "Frame cancelled")) }
+    }
+
+    // Decoding runs on WaveformPeaks' own worker, so this entry point returns immediately.
+    AsyncFunction("readWaveform") { uri: String, promise: Promise ->
+      val context = appContext.reactContext?.applicationContext
+      if (context == null) {
+        promise.reject("E_INTERRUPTED", "Android context unavailable", null)
+      } else {
+        val checkOpen: () -> Unit = {
+          val isClosed = synchronized(lifecycle) { closed }
+          if (isClosed) throw ExportFailure("E_CANCELLED", "Export module closed")
+        }
+        WaveformPeaks.readAsync(context, uri, checkOpen) { result ->
+          result.onSuccess { promise.resolve(mapOf("duration" to it.duration, "peaks" to it.peaks)) }
+          result.onFailure {
+            val failure = it as? ExportFailure ?: ExportFailure("E_INPUT_UNREADABLE", "Cannot read waveform", it)
+            promise.reject(failure.code, failure.message, failure)
+          }
+        }
+      }
+    }
+
+    OnCreate {
+      // Remember a load failure so exports can reject through the normal path.
+      ExportFiles.libraryLoad
+      mainHandler.post {
+        synchronized(lifecycle) {
+          if (!closed) ProcessLifecycleOwner.get().lifecycle.addObserver(backgroundObserver)
+        }
+      }
+    }
+
+    OnActivityEntersBackground {
+      synchronized(lifecycle) {
+        val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
+        frames.cancel(failure = failure)
+        if (reverseReserved) requestCancellation(null, failure)
+      }
+    }
+
+    OnDestroy {
+      synchronized(lifecycle) {
+        closed = true
+        frames.close()
+        requestCancellation(null, ExportFailure("E_CANCELLED", "Export module destroyed"))
+        // A published job may be waiting for its final progress interval.
+        handler.postDelayed({ thread.quitSafely() }, 100)
+      }
+      mainHandler.post { ProcessLifecycleOwner.get().lifecycle.removeObserver(backgroundObserver) }
+    }
+  }
+
+  private fun requestCancellation(id: String?, failure: ExportFailure) {
+    synchronized(lifecycle) {
+      val ticket = gate.cancel(id, failure) ?: return
+      val job = pending
+      if (job != null && job.ticket === ticket) {
+        pending = null
+        rejectJob(job, failure)
+      } else {
+        handler.post {
+          active?.takeIf { it.ticket === ticket }?.let { fail(it, failure) }
+        }
+      }
+    }
+  }
+
+  private fun start(job: Job, planJson: String) {
+    synchronized(lifecycle) {
+      if (pending !== job) return
+      pending = null
+      active = job
+    }
+    try {
+      job.ticket.cancellation?.let { throw it }
+      val plan = PlanParser.parse(planJson)
+      val (output, partial) = outputFiles(job.outputUri)
+      ExportFiles.libraryLoad.exceptionOrNull()?.let {
+        throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot load export file publisher", it)
+      }
+      val context = appContext.reactContext?.applicationContext
+        ?: throw ExportFailure("E_INTERRUPTED", "Android context unavailable")
+      ExportTempImages.sweep(context.cacheDir)
+      ReverseTempFiles.sweep(context.cacheDir)
+      val media = MediaComposition(context, plan) { job.ticket.cancellation?.let { throw it } }
+      job.media = media
+      media.checkInputs()
+      job.ticket.cancellation?.let { throw it }
+      val composition = media.build()
+      val encoder = DefaultEncoderFactory.Builder(context)
+        .setEnableFallback(false)
+        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(plan.output.videoBitrate).build())
+        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(plan.output.audioBitrate).build())
+        .build()
+      val videoMime = if (plan.output.videoCodec == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
+
+      if (EncoderSelector.DEFAULT.selectEncoderInfos(videoMime).isEmpty()) {
+        throw ExportFailure("E_CODEC_UNSUPPORTED", "No encoder for $videoMime")
+      }
+      job.ticket.cancellation?.let { throw it }
+      reservePartial(job, partial)
+      val transformer = Transformer.Builder(context)
+        .setLooper(thread.looper)
+        .setEncoderFactory(encoder)
+        .setVideoMimeType(videoMime)
+        .setAudioMimeType(MimeTypes.AUDIO_AAC)
+        .addListener(object : Transformer.Listener {
+          override fun onCompleted(composition: Composition, result: ExportResult) {
+            complete(job, output, partial, result.durationMs)
+          }
+
+          override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+            fail(job, transformerFailure(exception))
+          }
+        })
+        .build()
+      job.transformer = transformer
+      transformer.start(composition, partial.absolutePath)
+      pollProgress(job, transformer)
+    } catch (failure: Exception) {
+      fail(job, failure as? ExportFailure ?: ExportFailure("E_ENCODER", "Could not start encoding", failure))
+    }
+  }
+
+  private fun startReverse(job: Job, context: Context, sourceUri: String, inUs: Double, outUs: Double) {
+    synchronized(lifecycle) {
+      if (pending !== job) return
+      pending = null
+      active = job
+    }
+    try {
+      val checkCancelled = { job.ticket.cancellation?.let { throw it }; Unit }
+      checkCancelled()
+      val window = ReverseMath.window(inUs, outUs)
+      val (output, partial) = outputFiles(job.outputUri)
+      ExportFiles.libraryLoad.exceptionOrNull()?.let {
+        throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot load reverse file publisher", it)
+      }
+      ReverseTempFiles.sweep(context.cacheDir)
+      val renderer = ReverseRenderer(context, sourceUri, window, checkCancelled) { fraction ->
+        synchronized(lifecycle) {
+          if (job.ticket.cancellation == null) {
+            job.progress.update(fraction, SystemClock.elapsedRealtime())?.let { emit(job, it) }
+          }
+        }
+      }
+      val frameCount = renderer.render(partial) { reservePartial(job, partial) }
+      publishResult(job, output, partial, window.length / 1_000_000.0, frameCount)
+    } catch (error: Exception) {
+      fail(job, error as? ExportFailure ?: ExportFailure("E_ENCODER", "Reverse rendering failed", error))
+    }
+  }
+
+  private fun outputFiles(uri: String): Pair<File, File> {
+    try {
+      val parsed = Uri.parse(uri)
+      require(uri.startsWith("file://") && parsed.authority.isNullOrEmpty())
+      require(parsed.query == null && parsed.fragment == null)
+      val output = File(requireNotNull(parsed.path))
+      require(output.isAbsolute && '\u0000' !in output.path)
+      val parent = requireNotNull(output.parentFile)
+      val partial = File(parent, output.name.removeSuffix(".mp4") + ".partial.mp4")
+      require(parent.isDirectory && parent.canWrite() && parent.usableSpace > 0 &&
+        !ExportFiles.entryExists(output) && !ExportFiles.entryExists(partial))
+      return output to partial
+    } catch (failure: Exception) {
+      throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot write to export destination", failure)
+    }
+  }
+
+  private fun reservePartial(job: Job, partial: File) {
+    try {
+      check(partial.createNewFile())
+      job.partial = partial
+    } catch (failure: Exception) {
+      throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot create partial output", failure)
+    }
+  }
+
+  private fun pollProgress(job: Job, transformer: Transformer) {
+    val holder = ProgressHolder()
+    val poll = object : Runnable {
+      override fun run() {
+        if (active !== job || job.ticket.cancellation != null) return
+        val state = transformer.getProgress(holder)
+        if (state != Transformer.PROGRESS_STATE_NOT_STARTED && state != Transformer.PROGRESS_STATE_UNAVAILABLE) {
+          // While waiting for Media3's first estimate, report zero.
+          val fraction = if (state == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress / 100.0 else 0.0
+          job.progress.update(fraction, SystemClock.elapsedRealtime())?.let { emit(job, it) }
+        }
+        handler.postDelayed(this, 250)
+      }
+    }
+    job.poll = poll
+    poll.run()
+  }
+
+  private fun complete(job: Job, output: File, partial: File, durationMs: Long) {
+    if (active !== job) return
+    stopPolling(job)
+    job.transformer = null
+    job.media?.releaseImages()
+    job.media = null
+    publishResult(job, output, partial, durationMs / 1000.0)
+  }
+
+  private fun publishResult(job: Job, output: File, partial: File, duration: Double, frameCount: Int? = null) {
+    try {
+      if (duration <= 0 || partial.length() == 0L) throw ExportFailure("E_ENCODER", "Empty exported video")
+      gate.publish(job.ticket) {
+        try {
+          ExportFiles.publish(partial, output)
+          job.partial = null
+        } catch (failure: Throwable) {
+          throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot publish exported video", failure)
+        }
+        if (frameCount != null && (!output.isFile || output.length() == 0L)) {
+          output.delete()
+          throw ExportFailure("E_ENCODER", "Published reverse MP4 is empty")
+        }
+      }
+    } catch (failure: ExportFailure) {
+      fail(job, failure)
+      return
+    }
+    val settle = Runnable {
+      active = null
+      synchronized(lifecycle) {
+        gate.settle(job.ticket) {
+          exportReserved = false
+          reverseReserved = false
+          job.progress.finish()?.let { emit(job, it) }
+          val result = mutableMapOf<String, Any>("uri" to job.outputUri, "durationSec" to duration)
+          if (frameCount != null) result["frameCount"] = frameCount
+          job.promise.resolve(result)
+        }
+      }
+    }
+    val delay = job.progress.remainingDelay(SystemClock.elapsedRealtime())
+    if (delay == 0L) settle.run() else handler.postDelayed(settle, delay)
+  }
+
+  private fun fail(job: Job, failure: ExportFailure) {
+    if (active !== job) return
+    stopPolling(job)
+    job.progress.cancel()
+    try {
+      job.transformer?.cancel()
+    } catch (exception: Exception) {
+      failure.addSuppressed(exception)
+    } finally {
+      job.transformer = null
+      job.media?.releaseImages()
+      job.media = null
+      try {
+        job.partial?.let { if (it.exists() && !it.delete()) {
+          failure.addSuppressed(IllegalStateException("Could not delete ${it.name}"))
+        } }
+      } catch (exception: Exception) {
+        failure.addSuppressed(exception)
+      }
+      job.partial = null
+      active = null
+      synchronized(lifecycle) {
+        rejectJob(job, failure)
+      }
+    }
+  }
+
+  private fun rejectJob(job: Job, failure: ExportFailure) {
+    gate.settle(job.ticket) { cancellation ->
+      exportReserved = false
+      reverseReserved = false
+      val error = cancellation ?: failure
+      job.promise.reject(error.code, error.message, error)
+    }
+  }
+
+  private fun stopPolling(job: Job) {
+    job.poll?.let { handler.removeCallbacks(it) }
+    job.poll = null
+  }
+
+  private fun emit(job: Job, progress: Double) {
+    synchronized(lifecycle) {
+      if (!closed) sendEvent("onProgress", mapOf("jobId" to job.ticket.id, "progress" to progress))
+    }
+  }
+
+  private fun transformerFailure(error: ExportException): ExportFailure {
+    val diskFull = generateSequence<Throwable>(error) { it.cause }.any {
+      (it is ErrnoException && it.errno == OsConstants.ENOSPC) ||
+        it.message?.contains("No space left on device") == true
+    }
+    if (diskFull) return ExportFailure("E_OUTPUT_UNWRITABLE", "Export storage is full", error)
+    val code = when (error.errorCode) {
+      ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+      ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED -> "E_CODEC_UNSUPPORTED"
+      in ExportException.ERROR_CODE_IO_UNSPECIFIED..ExportException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
+        "E_INPUT_UNREADABLE"
+      else -> "E_ENCODER"
+    }
+    return ExportFailure(code, error.cause?.message ?: error.message ?: "Encoding failed", error)
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,21 +7,91 @@ import {
   StyleSheet,
   Platform,
   Alert,
+  AppState,
+  Dimensions,
+  PixelRatio,
   GestureResponderEvent,
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   NativeTouchEvent,
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { compoundSpeedRange, isCompoundClip, nestClips, nestRangeIds, nestRejectionMessage, unnestClip } from "@/lib/compound-clips";
+import { pickedVideoDuration } from "@/lib/media-duration";
 import {
   TimelineTrack,
   TimelineClip,
   TrackType,
   TextOverlay,
+  TimelineMarker,
   getNextTrackColor,
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
+import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
+import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
+import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
+import { ownedTouchStep, trimGestureAction, type GestureTouchEvent, type TrimGesturePhase } from "@/lib/timeline-trim-gesture";
+import {
+  applyRippleTrim,
+  beginRippleTrim,
+  computeRippleTrim,
+  isRippleTrimCurrent,
+  type RippleTrimBlock,
+  type RippleTrimMode,
+  type RippleTrimPatches,
+  type RippleTrimSession,
+} from "@/lib/timeline-ripple";
+import {
+  applyRoll,
+  collectRollAnchors,
+  isRollPairCurrent,
+  projectRoll,
+  resolveRollPair,
+  type RollHandle,
+  type RollPair,
+  type RollProjection,
+  type RollRejection,
+} from "@/lib/timeline-roll";
+import {
+  SLIP_STEP_SECONDS,
+  applySlip,
+  captureSlip,
+  getSlipBlockReason,
+  isSlipCurrent,
+  resolveSelectedClip,
+  slipDeltaFromDrag,
+  slipRange,
+  type SlipBlockReason,
+  type SlipCommand,
+  type SlipSnapshot,
+} from "@/lib/timeline-slip";
+import {
+  applySlide,
+  beginSlide,
+  collectSlideAnchors,
+  isSlideCurrent,
+  projectSlide,
+  type SlideBlockReason,
+  type SlideCommand,
+  type SlidePatches,
+  type SlideSession,
+} from "@/lib/timeline-slide";
+import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
+import {
+  TIMELINE_LEADING,
+  clampMoveOffset,
+  drawableTrimRoom,
+  maxContentWidth,
+  rulerMarkTimes,
+  snapStaysDrawable,
+  timelineExtent,
+  timelineSpan,
+  type TimelineSpan,
+} from "@/lib/timeline-ruler";
 
 interface MultiTrackTimelineProps {
   tracks: TimelineTrack[];
@@ -42,6 +112,16 @@ interface MultiTrackTimelineProps {
   selectedTextId?: string | null;
   /** Callback when user drags the playhead to seek */
   onSeek?: (time: number) => void;
+  /** Timeline markers, shown read-only under the ruler */
+  markers?: TimelineMarker[];
+  /** Video source used when no video track has clips (decides which audio is linked) */
+  projectVideoUri?: string;
+  /** Commits a slip against the latest tracks; falls back to onTracksChange */
+  onSlipCommit?: (command: SlipCommand) => void;
+  /** Commits a slide against the latest tracks; falls back to onTracksChange */
+  onSlideCommit?: (command: SlideCommand) => void;
+  onNestCommit?: (trackId: string, clipIds: string[], id: string) => void;
+  onUnnestCommit?: (trackId: string, clipId: string) => void;
 }
 
 // Zoom: continuous seconds-per-screen (not discrete levels)
@@ -52,6 +132,218 @@ const TRACK_ROW_HEIGHT = 54;
 const HANDLE_HIT_SLOP = 20; // extra touch area for handles
 const LONG_PRESS_DELAY = 350;
 const PLAYHEAD_COLOR = "#FFD60A"; // Yellow playhead
+const RIPPLE_NOTICE_MS = 2500;
+const RIPPLE_BLOCK_MESSAGES: Record<RippleTrimBlock, string> = {
+  overlap: "クリップが重なっているためリップルできません",
+  invalid: "クリップ情報が不正なためリップルできません",
+};
+const RIPPLE_STALE_MESSAGE = "タイムラインが変わったためリップルを中止しました";
+const ROLL_REJECTION_MESSAGES: Record<RollRejection, string> = {
+  "no-neighbor": "ロールできません: このハンドル側に隣接クリップがありません",
+  overlap: "ロールできません: クリップが重なっています",
+  ambiguous: "ロールできません: 隣接クリップを特定できません",
+  unsupported: "ロールできません: 逆再生・静止・速度カーブは対象外です",
+  invalid: "ロールできません: クリップの範囲または速度が不正です",
+};
+const ROLL_STALE_MESSAGE = "ロールを取り消しました: クリップが変更されました";
+const SLIDE_BLOCK_MESSAGES: Record<SlideBlockReason, string> = {
+  locked: "トラックがロックされているためスライドできません",
+  overlap: "クリップが重なっているためスライドできません",
+  unsupported: "逆再生・静止・速度カーブのあるクリップはスライドできません",
+  invalid: "クリップの範囲または速度が不正なためスライドできません",
+};
+const SLIDE_STALE_MESSAGE = "タイムラインが変わったためスライドを中止しました";
+const MULTI_TOUCH_CANCEL_MESSAGE = "2本目の指が触れたためトリムを取り消しました";
+// In slip and slide modes the trim handles stay visible (dimmed) but take no input
+const DISABLED_TRIM_HANDLE_PROPS = {
+  pointerEvents: "none",
+  accessible: false,
+  focusable: false,
+  tabIndex: -1,
+  onPointerDown: undefined,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
+// Pointer travel before a press on a clip body counts as a trim drag
+const BODY_TRIM_DRAG_THRESHOLD = 8;
+// Vertical touch pans still scroll; sideways ones reach the trim drag
+const WEB_BODY_TRIM_STYLE = { touchAction: "pan-y", userSelect: "none", cursor: "ew-resize" };
+const SLIP_BLOCK_MESSAGES: Record<SlipBlockReason, string> = {
+  missing: "クリップをタップして選択してください",
+  "no-source": "素材がないため対象外です",
+  reversed: "逆再生のクリップは対象外です",
+  freeze: "静止フレームのクリップは対象外です",
+  "speed-ramp": "速度ランプのクリップは対象外です",
+  invalid: "素材の長さ・範囲が不正なため対象外です",
+  "linked-audio": "映像の音量用です。映像側をスリップしてください",
+};
+const TRACKS_MAX_HEIGHT = 290;
+const MARKER_ROW_HEIGHT = 18;
+const MARKER_LANE_PADDING = 2;
+const MARKER_TICK_STRIP_HEIGHT = 5; // exact times of summarized markers, below the flags
+
+// Native Pressable overrides the caller's responder handlers with its own press
+// handlers, so trim handles must be a raw View there. Web keeps Pressable and
+// trims through pointer events.
+const TrimHandle = (Platform.OS === "web" ? Pressable : View) as typeof View;
+const NATIVE_TRIM_HANDLE_PROPS = {
+  // Same native view defaults Pressable applied
+  accessible: true,
+  focusable: true,
+  collapsable: false,
+  // Don't let the parent ScrollViews take over mid-trim
+  onResponderTerminationRequest: () => false,
+};
+
+// Waveform rendering limits
+const WAVEFORM_MAX_BARS = 200; // cap node count for long clips
+const WAVEFORM_MIN_SLOT = 3; // minimum px per bar slot (bar + gap)
+const WAVEFORM_HEIGHT = 18;
+const WAVEFORM_MIN_BAR_HEIGHT = 2;
+
+/**
+ * Decorative waveform drawn from real decoded peaks.
+ * Renders nothing while loading, on failure, or when the source has no waveform.
+ * trimStart/trimEnd are source-axis seconds; clip speed only changes the painted
+ * width (the wrapper's measured width), never the input coordinates.
+ */
+const ClipWaveform = React.memo(function ClipWaveform({
+  uri,
+  trimStart,
+  trimEnd,
+  color,
+}: {
+  uri: string;
+  trimStart: number;
+  trimEnd: number;
+  color: string;
+}) {
+  // Result is tagged with the uri it was decoded for so a stale/late response
+  // (or a uri change before the new load finishes) can never be drawn.
+  const [loaded, setLoaded] = useState<{ uri: string; waveform: AudioWaveform | null } | null>(null);
+  const [width, setWidth] = useState(0);
+
+  // Depends only on source identity, so playback/trim/zoom rerenders don't decode again.
+  useEffect(() => {
+    if (!uri) return;
+    let cancelled = false;
+    loadAudioWaveform(uri)
+      .then((waveform) => {
+        if (!cancelled) setLoaded({ uri, waveform });
+      })
+      .catch(() => {
+        if (!cancelled) setLoaded({ uri, waveform: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uri]);
+
+  const waveform = loaded && loaded.uri === uri ? loaded.waveform : null;
+
+  const count = width > 0
+    ? Math.min(WAVEFORM_MAX_BARS, Math.max(1, Math.floor(width / WAVEFORM_MIN_SLOT)))
+    : 0;
+
+  const bars = useMemo(() => {
+    return waveform ? getWaveformBars(waveform, trimStart, trimEnd, count) : [];
+  }, [waveform, trimStart, trimEnd, count]);
+
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    setWidth((prev) => (prev === w ? prev : w));
+  }, []);
+
+  // Before the first layout (width 0) we still render the empty wrapper so onLayout can fire.
+  if (!waveform || (width > 0 && bars.length === 0)) return null;
+
+  // Wider slots (capped long clips) get slightly thicker bars; spacing is even.
+  const slot = width > 0 && bars.length > 0 ? width / bars.length : WAVEFORM_MIN_SLOT;
+  const barWidth = Math.min(4, Math.max(2, Math.floor(slot - 1)));
+
+  return (
+    <View
+      style={st.waveformContainer}
+      pointerEvents="none"
+      aria-hidden
+      onLayout={onLayout}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {bars.map((v, i) => {
+        const amp = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+        return (
+          <View
+            key={i}
+            style={[
+              st.waveformBar,
+              {
+                width: barWidth,
+                height: WAVEFORM_MIN_BAR_HEIGHT + amp * (WAVEFORM_HEIGHT - WAVEFORM_MIN_BAR_HEIGHT),
+                backgroundColor: `${color}60`,
+              },
+            ]}
+          />
+        );
+      })}
+    </View>
+  );
+});
+
+const formatTime = (seconds: number): string => {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+};
+
+type ScrollListener = (x: number) => void;
+
+/**
+ * Ruler marks near the scroll viewport only. Follows the horizontal scroll position through a
+ * subscription, so scrolling re-renders the marks and not the whole timeline.
+ */
+const RulerMarks = React.memo(function RulerMarks({
+  subscribeScroll,
+  viewportWidth,
+  contentWidth,
+  pixelsPerSecond,
+  interval,
+  maxTime,
+  lineColor,
+  textColor,
+}: {
+  subscribeScroll: (listener: ScrollListener) => () => void;
+  viewportWidth: number;
+  contentWidth: number;
+  pixelsPerSecond: number;
+  interval: number;
+  maxTime: number;
+  lineColor: string;
+  textColor: string;
+}) {
+  const [scrollX, setScrollX] = useState(0);
+  useEffect(() => subscribeScroll(setScrollX), [subscribeScroll]);
+
+  const times = rulerMarkTimes({ scrollX, viewportWidth, contentWidth, pixelsPerSecond, interval, maxTime });
+  return (
+    <>
+      {times.map((t) => (
+        // Hidden from screen readers: a list of tick labels is noise, the position is read from
+        // the timecode above the timeline.
+        <View
+          key={t}
+          style={[st.rulerMark, { left: TIMELINE_LEADING + t * pixelsPerSecond }]}
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <View style={[st.rulerLine, { backgroundColor: lineColor }]} />
+          <Text style={[st.rulerText, { color: textColor }]}>{formatTime(t)}</Text>
+        </View>
+      ))}
+    </>
+  );
+});
 
 type DragMode = "none" | "trim-left" | "trim-right" | "move";
 
@@ -65,7 +357,79 @@ interface DragState {
   isLongPress: boolean;
   startX: number;
   startY: number;
+  /** Snap targets frozen at gesture start; null when snapping is off */
+  snapAnchors: number[] | null;
 }
+
+// Clip IDs can repeat across tracks, so the drag preview needs both IDs
+type ActiveDrag = Pick<DragState, "mode" | "trackId" | "clipId">;
+
+// Ripple trim keeps its own gesture state so the ordinary drag paths never see it
+interface RippleGesture {
+  session: RippleTrimSession;
+  /** Web pointerId / native touch identifier that started the gesture, as a string */
+  pointerId: string;
+  startX: number;
+  /** Pointer position of the latest move; a release without a position commits here */
+  lastX: number;
+  /** Latest previewed updates; the release commits exactly these */
+  patches: RippleTrimPatches | null;
+  /** Removes the window listeners (web) */
+  detach: () => void;
+}
+
+/** A roll in progress. Everything here is frozen at gesture start except `projection`. */
+interface RollSession {
+  pair: RollPair;
+  pointerId: string;
+  startX: number;
+  /** Pointer position of the latest move; a release without a position commits here */
+  lastX: number;
+  pixelsPerSecond: number;
+  /** null when snapping is off */
+  anchors: number[] | null;
+  projection: RollProjection | null;
+  detach: () => void;
+}
+
+type SlideBodyTrim =
+  | { mode: "slide"; session: SlideSession; anchors: number[] | null }
+  | { mode: "slide-blocked"; reason: SlideBlockReason };
+
+type BodyTrim = SlideBodyTrim | { mode: "slip"; snapshot: SlipSnapshot | null };
+
+interface BodyTrimGesture {
+  /** Pointer id (web) or touch identifier (native) that owns the gesture */
+  ownerId: string;
+  trackId: string;
+  clipId: string;
+  edit: BodyTrim;
+  startX: number;
+  startY: number;
+  /** Zoom frozen at gesture start */
+  pixelsPerSecond: number;
+  dragging: boolean;
+  removeListeners?: () => void;
+}
+
+const slipCommandAt = (gesture: BodyTrimGesture, snapshot: SlipSnapshot, x: number): SlipCommand => ({
+  snapshot,
+  sourceDelta: slipDeltaFromDrag(x - gesture.startX, gesture.pixelsPerSecond, snapshot.speed),
+});
+
+/** What a trim handle / clip body drag does. Exactly one mode is active; snapping is independent. */
+type TrimMode = "normal" | "ripple" | "roll" | "slip" | "slide";
+
+const TRIM_MODE_OPTIONS: { mode: TrimMode; label: string; a11yLabel: string; hint: string }[] = [
+  { mode: "normal", label: "通常", a11yLabel: "通常トリム", hint: "クリップの端だけを動かします。後ろのクリップは動きません" },
+  { mode: "ripple", label: "リップル", a11yLabel: "リップルトリム", hint: "端を動かし、同じトラックの後ろのクリップを詰めたり押し出したりします" },
+  { mode: "roll", label: "ロール", a11yLabel: "ロールトリム", hint: "隣り合う2つのクリップの境界を動かします。全体の長さは変わりません" },
+  { mode: "slip", label: "スリップ", a11yLabel: "スリップ編集", hint: "クリップを横にドラッグして、位置と長さはそのままで使う素材範囲をずらします" },
+  { mode: "slide", label: "スライド", a11yLabel: "スライド編集", hint: "クリップを横に動かし、隣接クリップの端を調整します" },
+];
+
+/** Native: a second finger on the timeline cancels an in-progress ripple / roll / slip. */
+const hasExtraTouch = (evt: GestureResponderEvent) => (evt.nativeEvent.touches?.length ?? 0) > 1;
 
 // Clipboard for cut/copy/paste
 interface ClipboardData {
@@ -87,10 +451,71 @@ export function MultiTrackTimeline({
   onTextOverlaySelect,
   selectedTextId,
   onSeek,
+  markers,
+  projectVideoUri = "",
+  onSlipCommit,
+  onSlideCommit,
+  onNestCommit,
+  onUnnestCommit,
 }: MultiTrackTimelineProps) {
   const colors = useColors();
+  const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
+  const nestId = useRef("");
+  useEffect(() => {
+    setNestDraft(null);
+  }, [tracks, selectedClipId]);
+  const nestCandidate = useMemo(() => nestDraft
+    ? nestClips(tracks, nestDraft.trackId, nestDraft.ids, { id: nestId.current })
+    : null, [tracks, nestDraft]);
   const [secondsPerScreen, setSecondsPerScreen] = useState(30);
   const pixelsPerSecond = 300 / secondsPerScreen;
+  const [slidePreview, setSlidePreview] = useState<{
+    session: SlideSession;
+    patches: SlidePatches | null;
+  } | null>(null);
+  const slideTarget = slidePreview?.session.target;
+  const slideOffset = slideTarget && slidePreview?.patches?.get(slideTarget.id)?.timelineOffset;
+  const slideEnd = slideTarget && slideOffset !== undefined
+    ? clipEndTime({ ...slideTarget, timelineOffset: slideOffset })
+    : 0;
+  // Extend the ruler for a terminal slide while keeping layout within the safe range.
+  const safeTotalDuration = Math.max(safeTimelineDuration(totalDuration), slideEnd);
+  // Layout stops at a platform-safe width; later times are not drawn (nor dragged to).
+  const extent = timelineExtent(safeTotalDuration, pixelsPerSecond, maxContentWidth(PixelRatio.get()));
+  // Latest time with a drawable x, independent of the project length (clips may run past it).
+  const maxDrawnTimeRef = useRef(extent.maxWidth / pixelsPerSecond);
+  maxDrawnTimeRef.current = extent.maxWidth / pixelsPerSecond;
+
+  // Horizontal viewport, which bounds the mounted ruler marks.
+  const [viewportWidth, setViewportWidth] = useState(() => Dimensions.get("window").width);
+  const scrollXRef = useRef(0);
+  const scrollListenerRef = useRef<ScrollListener | null>(null);
+  const subscribeScroll = useCallback((listener: ScrollListener) => {
+    scrollListenerRef.current = listener;
+    listener(scrollXRef.current);
+    return () => {
+      if (scrollListenerRef.current === listener) scrollListenerRef.current = null;
+    };
+  }, []);
+  const onTimelineScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    scrollXRef.current = x;
+    scrollListenerRef.current?.(x);
+  }, []);
+  const onTimelineLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (Number.isFinite(w) && w > 0) setViewportWidth((prev) => (prev === w ? prev : w));
+  }, []);
+
+  // Playhead drag origin (page coordinates), set when the gesture starts.
+  const playheadDragRef = useRef<{ startPageX: number; startTime: number } | null>(null);
+  // Web listeners outlive the render that created them, so they read the latest values here.
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const maxSeekTimeRef = useRef(extent.maxTime);
+  maxSeekTimeRef.current = extent.maxTime;
+  const endWebSeekRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => endWebSeekRef.current?.(), []);
 
   // Clipboard state
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
@@ -113,52 +538,147 @@ export function MultiTrackTimeline({
     isLongPress: false,
     startX: 0,
     startY: 0,
+    snapAnchors: null,
   });
-  const [activeDrag, setActiveDrag] = useState<{ mode: DragMode; clipId: string } | null>(null);
+  const [activeDrag,setActiveDrag] = useState<ActiveDrag | null>(null);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [trimLeftDelta, setTrimLeftDelta] = useState(0);
   const [trimRightDelta, setTrimRightDelta] = useState(0);
+
+  // Clip-edge snapping: opt-in, not persisted. snapPatch overrides the dragged
+  // geometry in both the preview and the commit while an edge is snapped.
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [snapPatch, setSnapPatch] = useState<SnapPatch | null>(null);
 
   // Store latest pixelsPerSecond in ref for use in trim callbacks
   const ppsRef = useRef(pixelsPerSecond);
   ppsRef.current = pixelsPerSecond;
 
+  const captureSnapAnchors = (trackId: string, clipId: string) =>
+    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime) : null;
+
+  const updateSnap = useCallback((dx: number) => {
+    const { mode, originalClip, snapAnchors } = dragRef.current;
+    const snapped = mode !== "none" && snapAnchors
+      ? snapClipGesture({ mode, clip: originalClip, dx, pixelsPerSecond: ppsRef.current, anchors: snapAnchors })
+      : null;
+    // A snap that would put the edited edge past the drawable edge is not offered.
+    const patch = snapped && snapStaysDrawable(mode, originalClip, snapped, maxDrawnTimeRef.current) ? snapped : null;
+    setSnapPatch(patch);
+    return patch;
+  }, []);
+
   const haptic = useCallback((style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) => {
     if (Platform.OS !== "web") Haptics.impactAsync(style);
   }, []);
 
-  // ---- Web pointer events for trim dragging ----
+  const toggleSnap = () => {
+    setSnapEnabled((prev) => !prev);
+    haptic();
+  };
+
+  // Trim mode: opt-in, not persisted. Ripple / roll / slip are mutually exclusive.
+  const [trimMode, setTrimMode] = useState<TrimMode>("normal");
+  // Why the last ripple / roll did not write. Overlaid so the tracks don't shift.
+  const [trimNotice, setTrimNotice] = useState<string | null>(null);
+  // Web: the pointerdown that cancelled a gesture as a second pointer, so it cannot start another
+  const cancelPointerRef = useRef<PointerEvent | null>(null);
+
+  // Gestures commit against the newest props, even from listeners added at their start
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const onTracksChangeRef = useRef(onTracksChange);
+  onTracksChangeRef.current = onTracksChange;
+
   useEffect(() => {
-    if (Platform.OS !== "web") return;
-    if (!activeDrag || (activeDrag.mode !== "trim-left" && activeDrag.mode !== "trim-right")) return;
+    if (!trimNotice) return;
+    const timer = setTimeout(() => setTrimNotice(null), RIPPLE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [trimNotice]);
 
-    const onPointerMove = (e: PointerEvent) => {
-      const drag = dragRef.current;
-      if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
-      const dx = e.pageX - drag.startX;
-      const deltaSec = dx / ppsRef.current;
-      if (drag.mode === "trim-left") {
-        const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
-        const minDelta = -drag.originalClip.trimStart;
-        setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      } else {
-        const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
-        const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
-        setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-      }
-    };
+  // ---- Ripple trim (same track: followers move with the dragged edge) ----
+  // `ripple` is the one preview that both the dragged clip and its followers render from.
+  const [ripple, setRipple] = useState<Pick<RippleGesture, "session" | "patches"> | null>(null);
+  const rippleRef = useRef<RippleGesture | null>(null);
 
-    const onPointerUp = () => {
-      onTrimEnd();
-    };
+  const moveRipple = useCallback((pageX: number) => {
+    const gesture = rippleRef.current;
+    if (!gesture) return;
+    gesture.lastX = pageX;
+    const patches = computeRippleTrim(gesture.session, pageX - gesture.startX);
+    gesture.patches = patches;
+    setRipple({ session: gesture.session, patches });
+  }, []);
 
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    return () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    };
-  }, [activeDrag, onTrimEnd]);
+  const finishRipple = useCallback((commit: boolean) => {
+    const gesture = rippleRef.current;
+    if (!gesture) return;
+    rippleRef.current = null;
+    gesture.detach();
+    setRipple(null);
+    if (!commit || !gesture.patches) return;
+    const next = applyRippleTrim(tracksRef.current, gesture.session, gesture.patches);
+    if (next) onTracksChangeRef.current(next);
+    else setTrimNotice(RIPPLE_STALE_MESSAGE);
+  }, []);
+
+  // Cancel as soon as the track being rippled changes under the gesture
+  useEffect(() => {
+    const gesture = rippleRef.current;
+    if (!gesture || isRippleTrimCurrent(tracks, gesture.session)) return;
+    finishRipple(false);
+    setTrimNotice(RIPPLE_STALE_MESSAGE);
+  }, [tracks, finishRipple]);
+
+  useEffect(() => () => finishRipple(false), [finishRipple]);
+
+  // ---- Roll trim (move the cut shared by two adjacent clips) ----
+  const [rollPreview, setRollPreview] = useState<Pick<RollSession, "pair" | "projection"> | null>(null);
+  const rollRef = useRef<RollSession | null>(null);
+
+  /** Ends the current roll without writing anything. */
+  const cancelRoll = useCallback(() => {
+    const session = rollRef.current;
+    if (!session) return;
+    rollRef.current = null;
+    session.detach();
+    setRollPreview(null);
+  }, []);
+
+  const moveRoll = (pageX: number) => {
+    const session = rollRef.current;
+    if (!session) return;
+    session.lastX = pageX;
+    const { pair, startX, anchors } = session;
+    session.projection = projectRoll({
+      pair,
+      dx: pageX - startX,
+      pixelsPerSecond: session.pixelsPerSecond,
+      anchors,
+    });
+    setRollPreview({ pair, projection: session.projection });
+  };
+
+  const endRoll = () => {
+    const session = rollRef.current;
+    if (!session) return;
+    cancelRoll();
+    if (!session.projection) return; // no net movement
+    const next = applyRoll(tracksRef.current, session.pair, session.projection);
+    if (next) onTracksChangeRef.current(next);
+    else setTrimNotice(ROLL_STALE_MESSAGE);
+  };
+
+  // Cancel as soon as the grabbed cut changes underneath the gesture
+  useEffect(() => {
+    const session = rollRef.current;
+    if (session && !isRollPairCurrent(tracks, session.pair)) {
+      cancelRoll();
+      setTrimNotice(ROLL_STALE_MESSAGE);
+    }
+  }, [tracks, cancelRoll]);
+
+  useEffect(() => () => cancelRoll(), [cancelRoll]);
 
   // ---- Zoom controls ----
   const zoomIn = () => {
@@ -246,7 +766,7 @@ export function MultiTrackTimeline({
       }).then((result) => {
         if (!result.canceled && result.assets[0]) {
           const asset = result.assets[0];
-          const dur = (asset.duration ?? 0) / 1000;
+          const dur = pickedVideoDuration(asset.duration, Platform.OS);
           const existingCount = tracks.filter((t) => t.type === type).length;
           const label = type === "video" ? `ビデオ ${existingCount + 1}` : `音声 ${existingCount + 1}`;
           const newTrack: TimelineTrack = {
@@ -311,7 +831,11 @@ export function MultiTrackTimeline({
     haptic();
     onTracksChange(tracks.map((t) => {
       if (t.id !== trackId) return t;
-      return { ...t, clips: t.clips.map((c) => c.id === clipId ? { ...c, speed: Math.max(0.25, Math.min(10, newSpeed)) } : c) };
+      return { ...t, clips: t.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const { min, max } = compoundSpeedRange(c);
+        return { ...c, speed: Math.max(min, Math.min(max, newSpeed)) };
+      }) };
     }));
   };
 
@@ -330,36 +854,11 @@ export function MultiTrackTimeline({
       if (t.id !== trackId) return t;
       const clipIndex = t.clips.findIndex((c) => c.id === clipId);
       if (clipIndex === -1) return t;
-      const clip = t.clips[clipIndex];
-
-      // Calculate the source time at the playhead position
-      const clipTimelineStart = clip.timelineOffset;
-      const clipTimelineEnd = clip.timelineOffset + ((clip.trimEnd - clip.trimStart) / clip.speed);
-
-      if (currentTime <= clipTimelineStart || currentTime >= clipTimelineEnd) {
-        // Playhead is not within this clip
-        return t;
-      }
-
-      // Source time at playhead
-      const sourceTimeAtPlayhead = clip.trimStart + (currentTime - clip.timelineOffset) * clip.speed;
-
-      // Create two clips from the split
-      const clip1: TimelineClip = {
-        ...clip,
-        id: `${clip.id}_L`,
-        trimEnd: sourceTimeAtPlayhead,
-      };
-
-      const clip2: TimelineClip = {
-        ...clip,
-        id: `${clip.id}_R`,
-        trimStart: sourceTimeAtPlayhead,
-        timelineOffset: currentTime,
-      };
+      const clips = splitTimelineClip(t.clips[clipIndex], currentTime);
+      if (!clips) return t;
 
       const newClips = [...t.clips];
-      newClips.splice(clipIndex, 1, clip1, clip2);
+      newClips.splice(clipIndex, 1, ...clips);
       return { ...t, clips: newClips };
     }));
   };
@@ -409,6 +908,221 @@ export function MultiTrackTimeline({
     haptic(Haptics.ImpactFeedbackStyle.Medium);
   };
 
+  // ---- Ripple / roll press on a trim handle ----
+  /** Drops any ripple or roll in progress without writing (the clips snap back). */
+  const cancelModeTrim = () => {
+    finishRipple(false);
+    cancelRoll();
+  };
+
+  const startRippleTrim = (mode: RippleTrimMode, trackId: string, clipId: string, pageX: number, pointerId: string) => {
+    const started = beginRippleTrim({
+      tracks,
+      trackId,
+      clipId,
+      mode,
+      pixelsPerSecond: ppsRef.current,
+      snapPlayhead: snapEnabled ? currentTime : null,
+    });
+    if (!started.ok) {
+      setTrimNotice(RIPPLE_BLOCK_MESSAGES[started.reason]);
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      return;
+    }
+
+    let detach = () => {};
+    if (Platform.OS === "web") {
+      const isOwn = (e: PointerEvent) => String(e.pointerId) === pointerId;
+      const onMove = (e: PointerEvent) => {
+        if (isOwn(e)) moveRipple(e.pageX);
+      };
+      // Commits where the pointer was released, not where it last moved
+      const onUp = (e: PointerEvent) => {
+        if (isOwn(e)) modeTrimStep("end", { identifier: pointerId, pageX: e.pageX });
+      };
+      const onCancel = (e: PointerEvent) => {
+        if (isOwn(e)) finishRipple(false);
+      };
+      // A second pointer anywhere cancels the trim and restores the clips
+      const onDown = (e: PointerEvent) => {
+        if (isOwn(e)) return;
+        cancelPointerRef.current = e;
+        finishRipple(false);
+        setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+      };
+      const onBlur = () => finishRipple(false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("blur", onBlur);
+      detach = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("pointerdown", onDown, true);
+        window.removeEventListener("blur", onBlur);
+      };
+    }
+
+    rippleRef.current = { session: started.session, pointerId, startX: pageX, lastX: pageX, patches: null, detach };
+    setRipple({ session: started.session, patches: null });
+    haptic();
+  };
+
+  const listenToRollPointer = (pointerId: string) => {
+    const isOwn = (e: PointerEvent) => String(e.pointerId) === pointerId;
+    const onMove = (e: PointerEvent) => {
+      if (isOwn(e)) moveRoll(e.pageX);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (isOwn(e)) modeTrimStep("end", { identifier: pointerId, pageX: e.pageX });
+    };
+    const onCancel = (e: PointerEvent) => {
+      if (isOwn(e)) cancelRoll();
+    };
+    // A second pointer anywhere cancels the roll and restores both clips
+    const onDown = (e: PointerEvent) => {
+      if (isOwn(e)) return;
+      cancelPointerRef.current = e;
+      cancelRoll();
+      setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", cancelRoll);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", cancelRoll);
+    };
+  };
+
+  const startRoll = (handle: RollHandle, trackId: string, clipId: string, pageX: number, pointerId: string) => {
+    if (dragRef.current.longPressTimer) {
+      clearTimeout(dragRef.current.longPressTimer);
+      dragRef.current.longPressTimer = null;
+    }
+    haptic();
+    const resolution = resolveRollPair(tracks, trackId, clipId, handle);
+    if (!resolution.pair) {
+      setTrimNotice(ROLL_REJECTION_MESSAGES[resolution.rejection]);
+      return;
+    }
+    const { pair } = resolution;
+    rollRef.current = {
+      pair,
+      pointerId,
+      startX: pageX,
+      lastX: pageX,
+      pixelsPerSecond: ppsRef.current,
+      anchors: snapEnabled ? collectRollAnchors(tracks, pair, currentTime) : null,
+      projection: null,
+      detach: Platform.OS === "web" ? listenToRollPointer(pointerId) : () => {},
+    };
+    setRollPreview({ pair, projection: null });
+  };
+
+  /**
+   * A press on a trim handle in ripple / roll mode. Returns true when that mode owns
+   * the press, so the ordinary trim must not start. Only one pointer owns a gesture:
+   * a second pointer cancels it (restoring the clips) instead of taking over.
+   */
+  const startModeTrim = (
+    handle: RippleTrimMode,
+    trackId: string,
+    clipId: string,
+    pageX: number,
+    pointerId: string,
+    button = 0
+  ): boolean => {
+    const owner = rippleRef.current?.pointerId ?? rollRef.current?.pointerId;
+    if (owner !== undefined) {
+      cancelModeTrim();
+      if (owner !== pointerId) {
+        setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+        return true;
+      }
+      // The same pointer pressing again means its release was lost: start over.
+    }
+    if (trimMode === "normal") return false;
+    if (trimMode === "slip" || trimMode === "slide" || button !== 0) return true;
+
+    dragRef.current.mode = "none";
+    setActiveDrag(null);
+    setSnapPatch(null);
+    setTrimNotice(null);
+    if (trimMode === "ripple") startRippleTrim(handle, trackId, clipId, pageX, pointerId);
+    else startRoll(handle, trackId, clipId, pageX, pointerId);
+    return true;
+  };
+
+  /**
+   * One event for the ripple / roll in progress (see trimGestureAction): another finger
+   * at any phase cancels and restores the clips; the owner's end commits at its release
+   * position. Does nothing when neither gesture is active.
+   */
+  const modeTrimStep = (phase: TrimGesturePhase, event: GestureTouchEvent) => {
+    const owner = rippleRef.current ?? rollRef.current;
+    if (!owner) return;
+    const action = trimGestureAction({ id: owner.pointerId, lastX: owner.lastX }, phase, event);
+    if (action.kind === "cancel") {
+      cancelModeTrim();
+      setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+    } else if (action.kind === "preview" || action.kind === "commit") {
+      if (rippleRef.current) moveRipple(action.x);
+      else moveRoll(action.x);
+      if (action.kind === "commit") {
+        if (rippleRef.current) finishRipple(true);
+        else endRoll();
+      }
+    }
+  };
+
+  /** Native release / terminate. Only the handle that started a ripple can end it. */
+  const endTrimResponder = (
+    mode: RippleTrimMode,
+    trackId: string,
+    clipId: string,
+    commit: boolean,
+    evt?: GestureResponderEvent
+  ) => {
+    if (rollRef.current) {
+      // A terminated responder cancels a roll; a release commits only for its own finger.
+      // Either way the responder is gone, so nothing may stay in progress.
+      if (commit && evt) modeTrimStep("end", evt.nativeEvent);
+      cancelRoll();
+      return;
+    }
+    const session = rippleRef.current?.session;
+    if (!session) {
+      onTrimEnd();
+      return;
+    }
+    if (session.mode !== mode || session.trackId !== trackId || session.clipId !== clipId) return;
+    if (commit && evt) modeTrimStep("end", evt.nativeEvent);
+    finishRipple(false);
+  };
+
+  // The responder is released only after the last finger leaves the handle, so a
+  // roll also follows its finger's own touch events. Both do nothing otherwise.
+  // A second finger cancels as soon as it lands, even if no finger moves before release.
+  const nativeTrimHandleProps = {
+    ...NATIVE_TRIM_HANDLE_PROPS,
+    onResponderStart: (evt: GestureResponderEvent) => modeTrimStep("start", evt.nativeEvent),
+    onTouchEnd: (evt: GestureResponderEvent) => {
+      if (rollRef.current) modeTrimStep("end", evt.nativeEvent);
+    },
+    onTouchCancel: (evt: GestureResponderEvent) => {
+      const session = rollRef.current;
+      if (session && ownedTouchStep(session.pointerId, evt.nativeEvent).kind !== "ignore") cancelRoll();
+    },
+  };
+
   // ---- Trim handle drag (immediate, no long press needed) ----
   const startTrimDrag = (
     mode: "trim-left" | "trim-right",
@@ -416,6 +1130,9 @@ export function MultiTrackTimeline({
     clip: TimelineClip,
     evt: GestureResponderEvent
   ) => {
+    const { pageX, identifier } = evt.nativeEvent;
+    if (startModeTrim(mode, trackId, clip.id, pageX, String(identifier))) return;
+
     const trackIndex = tracks.findIndex((t) => t.id === trackId);
     dragRef.current = {
       mode,
@@ -427,29 +1144,45 @@ export function MultiTrackTimeline({
       isLongPress: false,
       startX: evt.nativeEvent.pageX,
       startY: evt.nativeEvent.pageY,
+      snapAnchors: captureSnapAnchors(trackId, clip.id),
     };
-    setActiveDrag({ mode, clipId: clip.id });
+    setActiveDrag({ mode, trackId, clipId: clip.id });
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
+    setSnapPatch(null);
     haptic();
   };
 
+  // A trimmed edge may not move past the last drawn time, where it would no longer sit at its real time.
+  const applyTrimDelta = useCallback((drag: DragState, deltaSec: number) => {
+    const c = drag.originalClip;
+    const speed = clipSpeed(c);
+    if (drag.mode === "trim-left") {
+      const maxDelta = c.trimEnd - c.trimStart - 0.5;
+      const minDelta = -c.trimStart;
+      const room = drawableTrimRoom(c.timelineOffset, speed, maxDrawnTimeRef.current);
+      setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, room, deltaSec)));
+    } else {
+      const maxDelta = c.duration - c.trimEnd;
+      const minDelta = -(c.trimEnd - c.trimStart - 0.5);
+      const end = c.timelineOffset + (c.trimEnd - c.trimStart) / speed;
+      const room = drawableTrimRoom(end, speed, maxDrawnTimeRef.current);
+      setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, room, deltaSec)));
+    }
+  }, []);
+
   const onTrimMove = (evt: GestureResponderEvent) => {
+    if (rippleRef.current || rollRef.current) {
+      modeTrimStep("move", evt.nativeEvent);
+      return;
+    }
+
     const drag = dragRef.current;
     if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
 
     const dx = evt.nativeEvent.pageX - drag.startX;
-    const deltaSec = dx / ppsRef.current;
-
-    if (drag.mode === "trim-left") {
-      const maxDelta = drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5;
-      const minDelta = -drag.originalClip.trimStart;
-      setTrimLeftDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-    } else {
-      const maxDelta = drag.originalClip.duration - drag.originalClip.trimEnd;
-      const minDelta = -(drag.originalClip.trimEnd - drag.originalClip.trimStart - 0.5);
-      setTrimRightDelta(Math.max(minDelta, Math.min(maxDelta, deltaSec)));
-    }
+    applyTrimDelta(drag, dx / ppsRef.current);
+    updateSnap(dx);
   };
 
   const onTrimEnd = useCallback(() => {
@@ -462,11 +1195,12 @@ export function MultiTrackTimeline({
         ...t,
         clips: t.clips.map((c) => {
           if (c.id !== drag.clipId) return c;
+          if (snapPatch) return { ...c, ...snapPatch };
           if (drag.mode === "trim-left") {
             const newTrimStart = Math.max(0, Math.min(c.trimEnd - 0.5, drag.originalClip.trimStart + trimLeftDelta));
             // When left-trimming, shift timelineOffset by the amount trimmed
             const trimDelta = newTrimStart - drag.originalClip.trimStart;
-            const newOffset = Math.max(0, drag.originalClip.timelineOffset + (trimDelta / c.speed));
+            const newOffset = Math.max(0, drag.originalClip.timelineOffset + (trimDelta / clipSpeed(c)));
             return { ...c, trimStart: newTrimStart, timelineOffset: newOffset };
           } else {
             const newTrimEnd = Math.max(c.trimStart + 0.5, Math.min(drag.originalClip.duration, drag.originalClip.trimEnd + trimRightDelta));
@@ -480,7 +1214,33 @@ export function MultiTrackTimeline({
     setActiveDrag(null);
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
-  }, [tracks, trimLeftDelta, trimRightDelta, onTracksChange]);
+    setSnapPatch(null);
+  }, [tracks, trimLeftDelta, trimRightDelta, snapPatch, onTracksChange]);
+
+  // ---- Web pointer events for trim dragging ----
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (!activeDrag || (activeDrag.mode !== "trim-left" && activeDrag.mode !== "trim-right")) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
+      const dx = e.pageX - drag.startX;
+      applyTrimDelta(drag, dx / ppsRef.current);
+      updateSnap(dx);
+    };
+
+    const onPointerUp = () => {
+      onTrimEnd();
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [activeDrag, onTrimEnd, updateSnap, applyTrimDelta]);
 
   // ---- Long press + drag move (horizontal only, same track) ----
   const startMoveDrag = (
@@ -488,11 +1248,12 @@ export function MultiTrackTimeline({
     clip: TimelineClip,
     evt: GestureResponderEvent
   ) => {
+    if (rippleRef.current || rollRef.current) return;
     const trackIndex = tracks.findIndex((t) => t.id === trackId);
     const timer = setTimeout(() => {
       dragRef.current.isLongPress = true;
       dragRef.current.mode = "move";
-      setActiveDrag({ mode: "move", clipId: clip.id });
+      setActiveDrag({ mode: "move", trackId, clipId: clip.id });
       haptic(Haptics.ImpactFeedbackStyle.Medium);
     }, LONG_PRESS_DELAY);
 
@@ -506,8 +1267,10 @@ export function MultiTrackTimeline({
       isLongPress: false,
       startX: evt.nativeEvent.pageX,
       startY: evt.nativeEvent.pageY,
+      snapAnchors: captureSnapAnchors(trackId, clip.id),
     };
     setDragOffsetX(0);
+    setSnapPatch(null);
   };
 
   const onMoveMove = (evt: GestureResponderEvent) => {
@@ -525,7 +1288,11 @@ export function MultiTrackTimeline({
     }
 
     if (drag.mode !== "move") return;
-    setDragOffsetX(dx);
+    const snappedOffset = updateSnap(dx)?.timelineOffset;
+    const offsetX = snappedOffset === undefined ? dx : (snappedOffset - drag.originalClip.timelineOffset) * ppsRef.current;
+    // Only near the platform layout limit: the preview stops where the commit will.
+    const limitX = (maxDrawnTimeRef.current - drag.originalClip.timelineOffset) * ppsRef.current;
+    setDragOffsetX(offsetX > limitX ? limitX : offsetX);
   };
 
   const onMoveEnd = () => {
@@ -544,7 +1311,10 @@ export function MultiTrackTimeline({
 
     // Apply horizontal move (same track only)
     const deltaSec = dragOffsetX / ppsRef.current;
-    const newOffset = Math.max(0, drag.originalClip.timelineOffset + deltaSec);
+    const newOffset = clampMoveOffset(
+      snapPatch?.timelineOffset ?? Math.max(0, drag.originalClip.timelineOffset + deltaSec),
+      maxDrawnTimeRef.current,
+    );
 
     onTracksChange(tracks.map((t) => {
       if (t.id !== drag.trackId) return t;
@@ -559,22 +1329,405 @@ export function MultiTrackTimeline({
     dragRef.current.mode = "none";
     setActiveDrag(null);
     setDragOffsetX(0);
+    setSnapPatch(null);
+  };
+
+  // ---- Slip and slide share ownership of clip-body drags ----
+  const slipMode = trimMode === "slip";
+  const slideMode = trimMode === "slide";
+  const bodyTrimMode = slipMode || slideMode;
+  const [slipPreview, setSlipPreview] = useState<SlipCommand | null>(null);
+  // Native only: which ScrollViews must hold still for the current touch
+  const [bodyTrimTouch, setBodyTrimTouch] = useState<"idle" | "pressed" | "dragging">("idle");
+  // Clip IDs can repeat across tracks, so remember which track was tapped
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const bodyTrimRef = useRef<BodyTrimGesture | null>(null);
+  // Gesture listeners outlive the render that created them
+  const bodyTrimLatest = useRef({ tracks, projectVideoUri, onTracksChange, onSlipCommit, onSlideCommit, onClipSelect });
+  bodyTrimLatest.current = { tracks, projectVideoUri, onTracksChange, onSlipCommit, onSlideCommit, onClipSelect };
+
+  /** Drops the current gesture and its preview without writing anything. */
+  const endBodyTrim = useCallback(() => {
+    bodyTrimRef.current?.removeListeners?.();
+    bodyTrimRef.current = null;
+    setSlipPreview(null);
+    setSlidePreview(null);
+    setBodyTrimTouch("idle");
+  }, []);
+
+  useEffect(() => endBodyTrim, [endBodyTrim]);
+
+  // The target was replaced or edited elsewhere while being dragged
+  useEffect(() => {
+    const edit = bodyTrimRef.current?.edit;
+    if (edit?.mode === "slip" && edit.snapshot && !isSlipCurrent(tracks, edit.snapshot, projectVideoUri)) endBodyTrim();
+    if (edit?.mode === "slide" && !isSlideCurrent(tracks, edit.session)) {
+      endBodyTrim();
+      setTrimNotice(SLIDE_STALE_MESSAGE);
+    }
+  }, [tracks, projectVideoUri, endBodyTrim]);
+
+  useEffect(() => {
+    if (!slideMode || Platform.OS === "web") return;
+    const state = AppState.addEventListener("change", (next) => {
+      if (next !== "active") endBodyTrim();
+    });
+    const blur = Platform.OS === "android" ? AppState.addEventListener("blur", endBodyTrim) : null;
+    return () => {
+      state.remove();
+      blur?.remove();
+    };
+  }, [slideMode, endBodyTrim]);
+
+  /** A second pointer drops the preview and cannot take over the drag. */
+  const cancelBodyTrimForExtraPointer = () => {
+    const dragging = bodyTrimRef.current?.dragging;
+    endBodyTrim();
+    if (dragging) setTrimNotice(MULTI_TOUCH_CANCEL_MESSAGE);
+  };
+
+  // ---- Trim mode switch ----
+  /** Selects a mode; choosing the active one returns to normal. Any gesture in progress is dropped. */
+  const changeTrimMode = (requested: TrimMode) => {
+    const next = requested === trimMode ? "normal" : requested;
+    if (next === trimMode) return;
+    cancelModeTrim();
+    endBodyTrim();
+    if (dragRef.current.longPressTimer) {
+      clearTimeout(dragRef.current.longPressTimer);
+      dragRef.current.longPressTimer = null;
+    }
+    dragRef.current.mode = "none";
+    setActiveDrag(null);
+    setDragOffsetX(0);
+    setTrimLeftDelta(0);
+    setTrimRightDelta(0);
+    setSnapPatch(null);
+    setTrimNotice(null);
+    setTrimMode(next);
+    haptic();
+  };
+
+  const selectClip = (trackId: string, clipId: string) => {
+    setSelectedTrackId(trackId);
+    bodyTrimLatest.current.onClipSelect?.(trackId, clipId);
+  };
+
+  const commitSlip = (command: SlipCommand) => {
+    const latest = bodyTrimLatest.current;
+    const next = applySlip(latest.tracks, command, latest.projectVideoUri);
+    if (next === latest.tracks) return;
+    if (latest.onSlipCommit) latest.onSlipCommit(command);
+    else latest.onTracksChange(next);
+    haptic();
+  };
+
+  const commitSlide = (session: SlideSession, patches: SlidePatches | null) => {
+    const timelineOffset = patches?.get(session.target.id)?.timelineOffset;
+    if (timelineOffset === undefined) return;
+    const latest = bodyTrimLatest.current;
+    const command = { session, timelineOffset };
+    const next = applySlide(latest.tracks, command);
+    if (next === latest.tracks) {
+      setTrimNotice(SLIDE_STALE_MESSAGE);
+      return;
+    }
+    if (latest.onSlideCommit) latest.onSlideCommit(command);
+    else latest.onTracksChange(next);
+    haptic();
+  };
+
+  const captureSlide = (trackId: string, clipId: string): SlideBodyTrim => {
+    setTrimNotice(null);
+    const latest = bodyTrimLatest.current;
+    const started = beginSlide(latest.tracks, trackId, clipId);
+    if (!started.ok) return { mode: "slide-blocked", reason: started.reason };
+    const { session } = started;
+    return {
+      mode: "slide",
+      session,
+      anchors: snapEnabled ? collectSlideAnchors(latest.tracks, session, currentTime) : null,
+    };
+  };
+
+  const beginBodyTrim = (trackId: string, clipId: string, ownerId: string, x: number, y: number) => {
+    const latest = bodyTrimLatest.current;
+    const edit: BodyTrim = slideMode ? captureSlide(trackId, clipId)
+      : { mode: "slip", snapshot: captureSlip(latest.tracks, trackId, clipId, latest.projectVideoUri) };
+    const gesture: BodyTrimGesture = {
+      ownerId,
+      trackId,
+      clipId,
+      edit,
+      startX: x,
+      startY: y,
+      pixelsPerSecond: ppsRef.current,
+      dragging: false,
+    };
+    bodyTrimRef.current = gesture;
+    if ((edit.mode === "slide" || (edit.mode === "slip" && edit.snapshot)) && Platform.OS !== "web") {
+      setBodyTrimTouch("pressed");
+    }
+    return gesture;
+  };
+
+  const moveBodyTrim = (x: number, y: number): SlidePatches | null => {
+    const gesture = bodyTrimRef.current;
+    if (!gesture) return null;
+    const { edit, startX, startY, pixelsPerSecond: pps } = gesture;
+    const dx = x - startX;
+    const dy = y - startY;
+    if (edit.mode !== "slip" && (!Number.isFinite(dx) || !Number.isFinite(dy))) {
+      endBodyTrim();
+      return null;
+    }
+    if (!gesture.dragging) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) <= BODY_TRIM_DRAG_THRESHOLD) return null;
+      if (Math.abs(dy) >= Math.abs(dx) || edit.mode === "slide-blocked" || (edit.mode === "slip" && !edit.snapshot)) {
+        if (edit.mode === "slide-blocked" && Math.abs(dx) > Math.abs(dy)) setTrimNotice(SLIDE_BLOCK_MESSAGES[edit.reason]);
+        endBodyTrim();
+        return null;
+      }
+      gesture.dragging = true;
+      if (Platform.OS !== "web") setBodyTrimTouch("dragging");
+      haptic();
+    }
+    if (edit.mode === "slip" && edit.snapshot) setSlipPreview(slipCommandAt(gesture, edit.snapshot, x));
+    if (edit.mode !== "slide") return null;
+    const patches = projectSlide(edit.session, dx / pps, edit.anchors ? { anchors: edit.anchors, pixelsPerSecond: pps } : undefined);
+    setSlidePreview({ session: edit.session, patches });
+    return patches;
+  };
+
+  /** The owning pointer lifted: a tap selects, a drag commits the release projection once. */
+  const finishBodyTrim = (x: number, y: number) => {
+    const patches = moveBodyTrim(x, y);
+    const gesture = bodyTrimRef.current;
+    if (!gesture) return;
+    endBodyTrim();
+    const { edit } = gesture;
+    if (!gesture.dragging) selectClip(gesture.trackId, gesture.clipId);
+    else if (edit.mode === "slide") commitSlide(edit.session, patches);
+    else if (edit.mode === "slip" && edit.snapshot) commitSlip(slipCommandAt(gesture, edit.snapshot, x));
+  };
+
+  const bodyTrimProps = (trackId: string, clip: TimelineClip): object => {
+    const stepSlide = (delta: number) => {
+      const edit = captureSlide(trackId, clip.id);
+      if (edit.mode === "slide") {
+        const patches = projectSlide(edit.session, delta);
+        if (patches) commitSlide(edit.session, patches);
+        else setTrimNotice("これ以上スライドできません");
+      } else setTrimNotice(SLIDE_BLOCK_MESSAGES[edit.reason]);
+    };
+    const a11y = {
+      accessible: true,
+      accessibilityHint: slideMode
+        ? Platform.OS === "web" ? "横ドラッグまたは左右の矢印キーでスライドします" : "左右へドラッグしてスライドします"
+        : undefined,
+      accessibilityRole: "button" as const,
+      accessibilityLabel: `${clip.name}を選択`,
+    };
+
+    if (Platform.OS === "web") {
+      return {
+        ...a11y,
+        tabIndex: 0,
+        onPointerDown: (e: any) => {
+          // The press that cancelled a gesture (see onDown) never starts one
+          if (e.button > 0 || e.isPrimary === false || e.nativeEvent === cancelPointerRef.current) return;
+          e.stopPropagation();
+          // The same pointer pressing again means its release was lost
+          endBodyTrim();
+          const pointerId: number = e.pointerId;
+          const gesture = beginBodyTrim(trackId, clip.id, String(pointerId), e.pageX, e.pageY);
+          const onMove = (me: PointerEvent) => {
+            if (me.pointerId === pointerId) moveBodyTrim(me.pageX, me.pageY);
+          };
+          const onUp = (ue: PointerEvent) => {
+            if (ue.pointerId === pointerId) finishBodyTrim(ue.pageX, ue.pageY);
+          };
+          const onCancel = (ce: PointerEvent) => {
+            if (ce.pointerId === pointerId) endBodyTrim();
+          };
+          const onDown = (de: PointerEvent) => {
+            if (de.pointerId === pointerId) return;
+            cancelPointerRef.current = de;
+            cancelBodyTrimForExtraPointer();
+          };
+          const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") endBodyTrim();
+          };
+          if (slideMode) window.addEventListener("keydown", onKey);
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
+          window.addEventListener("pointerdown", onDown, true);
+          window.addEventListener("blur", endBodyTrim);
+          gesture.removeListeners = () => {
+            if (slideMode) window.removeEventListener("keydown", onKey);
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+            window.removeEventListener("pointerdown", onDown, true);
+            window.removeEventListener("blur", endBodyTrim);
+          };
+        },
+        // A View has no onPress, so this is the only keyboard activation
+        onKeyDown: (e: any) => {
+          if (slideMode && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            e.preventDefault();
+            if (!e.repeat && !bodyTrimRef.current) stepSlide(e.key === "ArrowLeft" ? -0.5 : 0.5);
+          } else if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (!e.repeat) selectClip(trackId, clip.id);
+          }
+        },
+      };
+    }
+
+    const ownGesture = () => {
+      const gesture = bodyTrimRef.current;
+      return gesture?.trackId === trackId && gesture.clipId === clip.id ? gesture : null;
+    };
+    const findOwnTouch = (touches: NativeTouchEvent[]) => {
+      const ownerId = ownGesture()?.ownerId;
+      return touches.find((t) => String(t.identifier) === ownerId);
+    };
+    /** Another finger anywhere (landing, lifting or still down) cancels; true when it did. */
+    const cancelForOtherFinger = (evt: GestureResponderEvent) => {
+      const gesture = ownGesture();
+      if (!gesture || ownedTouchStep(gesture.ownerId, evt.nativeEvent).kind !== "cancel") return false;
+      cancelBodyTrimForExtraPointer();
+      return true;
+    };
+    // Only the owning finger's lift ends the gesture, at that finger's position
+    const onOwnEnd = (evt: GestureResponderEvent) => {
+      if (cancelForOtherFinger(evt)) return;
+      const touch = findOwnTouch(evt.nativeEvent.changedTouches);
+      if (touch) finishBodyTrim(touch.pageX, touch.pageY);
+    };
+    const cancelOwn = () => {
+      if (ownGesture()) endBodyTrim();
+    };
+
+    return {
+      ...a11y,
+      accessibilityActions: [
+        { name: "activate" },
+        ...(slideMode ? [{ name: "slideLeft", label: "0.5秒前へスライド" }, { name: "slideRight", label: "0.5秒後へスライド" }] : []),
+      ],
+      onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => {
+        const action = e.nativeEvent.actionName;
+        if (action === "activate") selectClip(trackId, clip.id);
+        if (slideMode && action === "slideLeft") stepSlide(-0.5);
+        if (slideMode && action === "slideRight") stepSlide(0.5);
+      },
+      onStartShouldSetResponder: () => true,
+      onResponderGrant: (evt: GestureResponderEvent) => {
+        const { identifier, pageX, pageY, touches } = evt.nativeEvent;
+        const current = bodyTrimRef.current;
+        // A second finger cancels a gesture whose finger is still down; it never takes over
+        if ((slideMode && hasExtraTouch(evt)) ||
+          (current && touches.some((t) => String(t.identifier) === current.ownerId && t.identifier !== identifier))) {
+          cancelBodyTrimForExtraPointer();
+          return;
+        }
+        endBodyTrim();
+        beginBodyTrim(trackId, clip.id, String(identifier), pageX, pageY);
+      },
+      // A second finger cancels as soon as it lands, even if no finger moves before release.
+      onResponderStart: cancelForOtherFinger,
+      onResponderMove: (evt: GestureResponderEvent) => {
+        if (slideMode && cancelForOtherFinger(evt)) return;
+        if (ownGesture() && hasExtraTouch(evt)) {
+          cancelBodyTrimForExtraPointer();
+          return;
+        }
+        const touch = findOwnTouch(evt.nativeEvent.touches);
+        if (touch) moveBodyTrim(touch.pageX, touch.pageY);
+      },
+      // Not onResponderEnd: React Native also sends it for a cancelled touch, before terminate.
+      onTouchEnd: onOwnEnd,
+      // Release fires before onTouchEnd when no finger is left; whichever comes first commits.
+      // A release for another finger leaves the owning gesture alone; its own end still commits.
+      onResponderRelease: onOwnEnd,
+      onTouchCancel: (evt: GestureResponderEvent) => {
+        if ((slideMode && ownGesture()) || findOwnTouch(evt.nativeEvent.changedTouches)) endBodyTrim();
+      },
+      onResponderTerminate: cancelOwn,
+      // ScrollViews may take over until the press becomes a horizontal trim drag
+      onResponderTerminationRequest: () => !bodyTrimRef.current?.dragging,
+    };
   };
 
   // ---- Rendering ----
-  const timelineWidth = Math.max(totalDuration * pixelsPerSecond, 300);
+  const timelineWidth = extent.width;
+  const contentWidth = timelineWidth + TIMELINE_LEADING;
 
   const rulerInterval = secondsPerScreen <= 10 ? 1 : secondsPerScreen <= 30 ? 5 : secondsPerScreen <= 60 ? 10 : 30;
-  const rulerMarks: number[] = [];
-  for (let t = 0; t <= totalDuration; t += rulerInterval) {
-    rulerMarks.push(t);
-  }
 
-  const formatTime = (seconds: number): string => {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${String(s).padStart(2, "0")}`;
+  const playheadX = currentTime * pixelsPerSecond;
+  // +1: a seek clamped to extent.maxTime must not lose the playhead (and its gesture) to rounding.
+  const showPlayhead = currentTime >= 0 && currentTime <= safeTotalDuration && playheadX <= extent.maxWidth + 1;
+
+  /** Playhead time while dragging: start time plus the pointer's page-x travel since the start. */
+  const seekFromDrag = (pageX: number) => {
+    const drag = playheadDragRef.current;
+    if (!drag) return;
+    onSeekRef.current?.(computeDraggedPlayheadTime(drag.startTime, drag.startPageX, pageX, ppsRef.current, maxSeekTimeRef.current));
   };
+
+  // One path per platform: on Web, responder and pointer events both fire for one gesture.
+  const playheadSeekHandlers = Platform.OS === "web"
+    ? {
+        onPointerDown: (e: any) => {
+          // The pointer that started the gesture owns it until it lifts or the window loses focus.
+          if (!onSeek || e.button > 0 || endWebSeekRef.current) return;
+          e.preventDefault?.();
+          const pointerId: number = e.pointerId ?? e.nativeEvent.pointerId;
+          playheadDragRef.current = { startPageX: e.pageX ?? e.nativeEvent.pageX, startTime: currentTime };
+          const onMove = (me: PointerEvent) => {
+            if (me.pointerId === pointerId) seekFromDrag(me.pageX);
+          };
+          const endSeek = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onEnd);
+            window.removeEventListener("pointercancel", onEnd);
+            window.removeEventListener("blur", endSeek);
+            playheadDragRef.current = null;
+            endWebSeekRef.current = null;
+          };
+          const onEnd = (pe: PointerEvent) => {
+            if (pe.pointerId === pointerId) endSeek();
+          };
+          endWebSeekRef.current = endSeek;
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onEnd);
+          window.addEventListener("pointercancel", onEnd);
+          window.addEventListener("blur", endSeek);
+        },
+      }
+    : {
+        onStartShouldSetResponder: () => !!onSeek,
+        onMoveShouldSetResponder: () => !!onSeek,
+        onResponderTerminationRequest: () => false,
+        onResponderGrant: (evt: GestureResponderEvent) => {
+          playheadDragRef.current = { startPageX: evt.nativeEvent.pageX, startTime: currentTime };
+          return true; // Android: keep the surrounding ScrollView from taking over the drag
+        },
+        onResponderMove: (evt: GestureResponderEvent) => seekFromDrag(evt.nativeEvent.pageX),
+        onResponderRelease: () => { playheadDragRef.current = null; },
+        onResponderTerminate: () => { playheadDragRef.current = null; },
+      };
+
+  const markerFlags = layoutRulerMarkers(markers, extent.maxTime, pixelsPerSecond, contentWidth);
+  const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
+  const markerTicks = markerFlags.flatMap(summaryTicks);
+  const markerTickTop = MARKER_LANE_PADDING + markerRows * MARKER_ROW_HEIGHT;
+  const markerLaneHeight = markerRows > 0
+    ? markerTickTop + (markerTicks.length > 0 ? MARKER_TICK_STRIP_HEIGHT : 0) + MARKER_LANE_PADDING
+    : 0;
 
   const getTrackIcon = (type: TrackType): any => {
     switch (type) {
@@ -585,29 +1738,80 @@ export function MultiTrackTimeline({
   };
 
   const renderClip = (track: TimelineTrack, clip: TimelineClip) => {
-    const isSelected = selectedClipId === clip.id;
-    const isDragging = activeDrag?.clipId === clip.id;
+    // Clip IDs can repeat across tracks.
+    const isSelected = bodyTrimMode
+      ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
+      : selectedClipId === clip.id;
+    const compound = isCompoundClip(clip) ? clip.compound : undefined;
+    const inNestTrack = nestDraft?.trackId === track.id;
+    const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
+    const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
+    const ClipBody = nestDraft ? Pressable : View;
+    const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
-    const isTrimLeft = isDragging && activeDrag?.mode === "trim-left";
-    const isTrimRight = isDragging && activeDrag?.mode === "trim-right";
+    const rippleMode = ripple?.session.trackId === track.id && ripple.session.clipId === clip.id
+      ? ripple.session.mode
+      : null;
+    const isTrimLeft = (isDragging && activeDrag?.mode === "trim-left") || rippleMode === "trim-left";
+    const isTrimRight = (isDragging && activeDrag?.mode === "trim-right") || rippleMode === "trim-right";
 
-    let visualTrimStart = clip.trimStart;
-    let visualTrimEnd = clip.trimEnd;
-    let visualOffset = clip.timelineOffset;
+    const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(clip);
+    let visualTiming = { trimStart, trimEnd, timelineOffset, speed };
 
     if (isTrimLeft) {
-      const newTrimStart = Math.max(0, Math.min(clip.trimEnd - 0.5, clip.trimStart + trimLeftDelta));
-      const trimDelta = newTrimStart - clip.trimStart;
-      visualTrimStart = newTrimStart;
-      // Visually shift the clip position to match the left trim
-      visualOffset = Math.max(0, clip.timelineOffset + (trimDelta / clip.speed));
+      const newTrimStart = Math.max(0, Math.min(trimEnd - 0.5, trimStart + trimLeftDelta));
+      visualTiming.trimStart = newTrimStart;
+      visualTiming.timelineOffset = Math.max(0, timelineOffset + (newTrimStart - trimStart) / speed);
     }
     if (isTrimRight) {
-      visualTrimEnd = Math.max(clip.trimStart + 0.5, Math.min(clip.duration, clip.trimEnd + trimRightDelta));
+      visualTiming.trimEnd = Math.max(trimStart + 0.5, Math.min(clip.duration, trimEnd + trimRightDelta));
     }
+    if ((isTrimLeft || isTrimRight) && snapPatch) {
+      visualTiming = { ...visualTiming, ...snapPatch };
+    }
+    if (ripple) {
+      // All ripple geometry, target and followers alike, comes from the shared preview
+      const patch = ripple.session.trackId === track.id ? ripple.patches?.get(clip.id) : undefined;
+      visualTiming = { trimStart, trimEnd, timelineOffset, speed, ...patch };
+    }
+    // Roll moves the shared cut: the left clip's Out and the right clip's In and start
+    const rollPair = rollPreview?.pair.trackId === track.id ? rollPreview.pair : null;
+    const isRollLeftClip = rollPair?.left.id === clip.id;
+    const isRollRightClip = rollPair?.right.id === clip.id;
+    const rolled = rollPreview?.projection;
+    if (rolled && isRollLeftClip) visualTiming.trimEnd = rolled.leftTrimEnd;
+    if (rolled && isRollRightClip) {
+      visualTiming.trimStart = rolled.rightTrimStart;
+      visualTiming.timelineOffset = rolled.rightTimelineOffset;
+    }
+    // Slip previews only the source range; position and width stay put
+    if (slipPreview?.snapshot.trackId === track.id && slipPreview.snapshot.clipId === clip.id) {
+      const range = slipRange(slipPreview.snapshot, slipPreview.sourceDelta);
+      if (range) visualTiming = { ...visualTiming, ...range };
+    }
+    const isSlideTarget = slidePreview?.session.trackId === track.id && slidePreview.session.target.id === clip.id;
+    if (slidePreview?.session.trackId === track.id) {
+      visualTiming = { ...visualTiming, ...slidePreview.patches?.get(clip.id) };
+    }
+    const slipBlocked = slipMode && getSlipBlockReason(tracks, track.id, clip.id, projectVideoUri) !== null;
+    // Both handles facing the rolled cut light up
+    const isLeftHandleActive = isTrimLeft || isRollRightClip;
+    const isRightHandleActive = isTrimRight || isRollLeftClip;
 
-    const clipWidth = ((visualTrimEnd - visualTrimStart) / clip.speed) * pixelsPerSecond;
-    const clipLeft = visualOffset * pixelsPerSecond;
+    const { trimStart: visualTrimStart, trimEnd: visualTrimEnd, timelineOffset: visualOffset } =
+      sanitizeClipTiming(visualTiming);
+    const visualDuration = Math.max(0, clipEndTime(visualTiming) - visualOffset);
+    // Own geometry check: clips past the drawable width are skipped, ones running past it are cut.
+    let span: TimelineSpan | null = timelineSpan(visualOffset, visualDuration, pixelsPerSecond, extent.maxWidth);
+    if (!span) {
+      // Unmounting a native responder mid-gesture would strand it; park the clip at the edge.
+      if (!isDragging && !isLeftHandleActive && !isRightHandleActive && !isSlideTarget) return null;
+      span = { left: extent.maxWidth, width: 0, endClipped: true };
+    }
+    const clipWidth = span.width;
+    const clipLeft = span.left;
+    // A cut end is not at its real time, so it gets no trim handle (unless being trimmed right now).
+    const showRightHandle = !span.endClipped || isRightHandleActive;
 
     return (
       <View
@@ -616,8 +1820,9 @@ export function MultiTrackTimeline({
           st.clipOuter,
           {
             left: clipLeft,
-            width: Math.max(clipWidth, 30 + HANDLE_HIT_SLOP * 2),
+            width: Math.max(clipWidth, (compound ? 44 : 30) + HANDLE_HIT_SLOP * 2),
           },
+          isSlideTarget && { zIndex: 100 },
           isDragMove && {
             transform: [{ translateX: dragOffsetX }],
             zIndex: 100,
@@ -626,10 +1831,12 @@ export function MultiTrackTimeline({
         ]}
       >
         {/* Left trim handle - large hit area */}
-        <Pressable
+        {!nestDraft && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { left: 0 },
+            (trimMode === "ripple" || trimMode === "roll") && st.trimHandleNoTouchScroll,
+            bodyTrimMode && st.trimHandleDisabled,
           ]}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
@@ -638,13 +1845,18 @@ export function MultiTrackTimeline({
           onResponderGrant={(evt) => {
             evt.stopPropagation?.();
             startTrimDrag("trim-left", track.id, clip, evt);
+            return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
-          onResponderRelease={onTrimEnd}
-          onResponderTerminate={onTrimEnd}
+          onResponderRelease={(evt) => endTrimResponder("trim-left", track.id, clip.id, true, evt)}
+          onResponderTerminate={() => endTrimResponder("trim-left", track.id, clip.id, false)}
           {...(Platform.OS === "web" ? {
             onPointerDown: (e: any) => {
               e.stopPropagation();
+              // The press that cancelled a ripple / roll / slip as a second pointer starts nothing
+              if (e.nativeEvent === cancelPointerRef.current) return;
+              if (trimMode !== "normal") e.preventDefault(); // a text selection drag would cancel the pointer
+              if (startModeTrim("trim-left", track.id, clip.id, e.pageX, String(e.pointerId), e.button)) return;
               const trackIndex = tracks.findIndex((t) => t.id === track.id);
               dragRef.current = {
                 mode: "trim-left",
@@ -656,30 +1868,33 @@ export function MultiTrackTimeline({
                 isLongPress: false,
                 startX: e.pageX,
                 startY: e.pageY,
+                snapAnchors: captureSnapAnchors(track.id, clip.id),
               };
-              setActiveDrag({ mode: "trim-left", clipId: clip.id });
+              setActiveDrag({ mode: "trim-left", trackId: track.id, clipId: clip.id });
               setTrimLeftDelta(0);
               setTrimRightDelta(0);
+              setSnapPatch(null);
               haptic();
             },
-          } : {})}
+          } : nativeTrimHandleProps)}
+          {...(bodyTrimMode ? (DISABLED_TRIM_HANDLE_PROPS as object) : {})}
         >
           <View
             style={[
               st.trimHandleVisible,
               st.trimHandleLeftShape,
               {
-                backgroundColor: isTrimLeft ? track.color : `${track.color}90`,
-                borderColor: isTrimLeft ? track.color : `${track.color}50`,
+                backgroundColor: isLeftHandleActive ? track.color : `${track.color}90`,
+                borderColor: isLeftHandleActive ? track.color : `${track.color}50`,
               },
             ]}
           >
             <View style={st.trimHandleBar} />
           </View>
-        </Pressable>
+        </TrimHandle>}
 
         {/* Clip body (long press to move horizontally) */}
-        <View
+        <ClipBody
           style={[
             st.clipBody,
             {
@@ -688,24 +1903,57 @@ export function MultiTrackTimeline({
               backgroundColor: `${track.color}${isSelected ? "50" : "25"}`,
               borderColor: isSelected ? track.color : `${track.color}60`,
             },
-            isDragMove && { borderColor: track.color, borderWidth: 2 },
+            (isDragMove || isSlideTarget) && { borderColor: track.color, borderWidth: 2 },
+            nestDraft && { marginLeft: 0, marginRight: 0 },
+            inNestRange && { borderColor: colors.foreground, borderWidth: 2 },
+            bodyTrimMode && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
+            slipBlocked && st.slipBlockedClip,
           ]}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderGrant={(evt) => startMoveDrag(track.id, clip, evt)}
-          onResponderMove={onMoveMove}
-          onResponderRelease={() => {
-            const drag = dragRef.current;
-            if (!drag.isLongPress && drag.mode !== "move") {
-              if (drag.longPressTimer) {
-                clearTimeout(drag.longPressTimer);
-                drag.longPressTimer = null;
+          {...(nestDraft ? {
+            onPress: () => setNestDraft({ ...nestDraft, ids: nestRangeIds(track, nestDraft.anchorId, clip.id) }),
+            disabled: !inNestTrack,
+            focusable: inNestTrack,
+          } : bodyTrimMode ? bodyTrimProps(track.id, clip) : {
+            ...(compound ? {
+              accessible: true,
+              accessibilityRole: "button" as const,
+              accessibilityActions: [{ name: "activate" }],
+              onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+                if (event.nativeEvent.actionName === "activate") selectClip(track.id, clip.id);
+              },
+            } : {}),
+            onStartShouldSetResponder: () => true,
+            onMoveShouldSetResponder: () => true,
+            onResponderGrant: (evt: GestureResponderEvent) => startMoveDrag(track.id, clip, evt),
+            onResponderMove: onMoveMove,
+            onResponderRelease: () => {
+              if (rollRef.current || rippleRef.current) return;
+              const drag = dragRef.current;
+              if (!drag.isLongPress && drag.mode !== "move") {
+                if (drag.longPressTimer) {
+                  clearTimeout(drag.longPressTimer);
+                  drag.longPressTimer = null;
+                }
+                selectClip(track.id, clip.id);
               }
-              onClipSelect?.(track.id, clip.id);
-            }
-            onMoveEnd();
-          }}
-          onResponderTerminate={onMoveEnd}
+              onMoveEnd();
+            },
+            onResponderTerminate: onMoveEnd,
+          })}
+          {...(nestDraft || compound ? {
+            testID: `clip-select-${track.id}-${clip.id}`,
+            accessibilityLabel: selectionLabel,
+            accessibilityRole: "button" as const,
+            accessibilityState: nestDraft ? { disabled: !inNestTrack, selected: inNestRange } : { selected: isSelected },
+          } : {})}
+          {...(Platform.OS === "web" && compound && !nestDraft ? {
+            tabIndex: 0 as const,
+            onKeyDown: (event: { nativeEvent: { key: string }; preventDefault: () => void }) => {
+              if (event.nativeEvent.key !== "Enter" && event.nativeEvent.key !== " ") return;
+              event.preventDefault();
+              selectClip(track.id, clip.id);
+            },
+          } : {})}
         >
           {/* Transition indicator */}
           {clip.transition && clip.transition.type !== "none" && (
@@ -715,16 +1963,34 @@ export function MultiTrackTimeline({
               </Text>
             </View>
           )}
-          <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>
-            {clip.name}
-          </Text>
+          {compound || inNestRange ? (
+            <View style={st.clipInfo}>
+              {compound && (
+                <Text
+                  testID={`clip-compound-badge-${clip.id}`}
+                  numberOfLines={1}
+                  style={[st.clipDuration, { color: colors.foreground, backgroundColor: colors.surface }]}
+                >
+                  複合
+                </Text>
+              )}
+              {inNestRange && <IconSymbol name="checkmark" size={12} color={colors.foreground} />}
+              <Text style={[st.clipName, { color: colors.foreground, flexShrink: 1 }]} numberOfLines={1}>
+                {clip.name}
+              </Text>
+            </View>
+          ) : (
+            <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>{clip.name}</Text>
+          )}
           <View style={st.clipInfo}>
-            <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
-              {formatTime((visualTrimEnd - visualTrimStart) / clip.speed)}
-            </Text>
-            {clip.speed !== 1.0 && (
+            {(!compound || clipWidth >= 90) && (
+              <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
+                {formatTime(visualDuration)}
+              </Text>
+            )}
+            {speed !== 1 && (
               <Text style={[st.clipSpeed, { color: `${track.color}AA` }]}>
-                {clip.speed}x
+                {speed}x
               </Text>
             )}
             {clip.speedCurve && (
@@ -733,15 +1999,13 @@ export function MultiTrackTimeline({
               </Text>
             )}
           </View>
-          {(track.type === "audio" || track.type === "bgm") && (
-            <View style={st.waveformContainer}>
-              {Array.from({ length: Math.max(Math.floor(clipWidth / 4), 5) }).map((_, i) => (
-                <View
-                  key={i}
-                  style={[st.waveformBar, { height: 4 + Math.random() * 14, backgroundColor: `${track.color}60` }]}
-                />
-              ))}
-            </View>
+          {!compound && (track.type === "audio" || track.type === "bgm") && (
+            <ClipWaveform
+              uri={clip.sourceUri}
+              trimStart={visualTrimStart}
+              trimEnd={visualTrimEnd}
+              color={track.color}
+            />
           )}
           {isDragMove && (
             <View style={[st.movingIndicator, { backgroundColor: `${track.color}30` }]}>
@@ -757,8 +2021,8 @@ export function MultiTrackTimeline({
                   return arr.findIndex((k) => Math.abs(k.time - kf.time) < 0.05) === i;
                 })
                 .map((kf) => {
-                  const clipDur = (visualTrimEnd - visualTrimStart) / clip.speed;
-                  const leftPct = clipDur > 0 ? (kf.time / clipDur) * 100 : 0;
+                  const pct = visualDuration > 0 ? (kf.time / visualDuration) * 100 : 0;
+                  const leftPct = Number.isFinite(pct) ? pct : 0;
                   return (
                     <View
                       key={kf.id}
@@ -771,13 +2035,15 @@ export function MultiTrackTimeline({
                 })}
             </View>
           )}
-        </View>
+        </ClipBody>
 
         {/* Right trim handle - large hit area */}
-        <Pressable
+        {!nestDraft && showRightHandle && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { right: 0 },
+            (trimMode === "ripple" || trimMode === "roll") && st.trimHandleNoTouchScroll,
+            bodyTrimMode && st.trimHandleDisabled,
           ]}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
@@ -786,13 +2052,18 @@ export function MultiTrackTimeline({
           onResponderGrant={(evt) => {
             evt.stopPropagation?.();
             startTrimDrag("trim-right", track.id, clip, evt);
+            return true; // Android: block native ScrollView interception
           }}
           onResponderMove={onTrimMove}
-          onResponderRelease={onTrimEnd}
-          onResponderTerminate={onTrimEnd}
+          onResponderRelease={(evt) => endTrimResponder("trim-right", track.id, clip.id, true, evt)}
+          onResponderTerminate={() => endTrimResponder("trim-right", track.id, clip.id, false)}
           {...(Platform.OS === "web" ? {
             onPointerDown: (e: any) => {
               e.stopPropagation();
+              // The press that cancelled a ripple / roll / slip as a second pointer starts nothing
+              if (e.nativeEvent === cancelPointerRef.current) return;
+              if (trimMode !== "normal") e.preventDefault(); // a text selection drag would cancel the pointer
+              if (startModeTrim("trim-right", track.id, clip.id, e.pageX, String(e.pointerId), e.button)) return;
               const trackIndex = tracks.findIndex((t) => t.id === track.id);
               dragRef.current = {
                 mode: "trim-right",
@@ -804,27 +2075,30 @@ export function MultiTrackTimeline({
                 isLongPress: false,
                 startX: e.pageX,
                 startY: e.pageY,
+                snapAnchors: captureSnapAnchors(track.id, clip.id),
               };
-              setActiveDrag({ mode: "trim-right", clipId: clip.id });
+              setActiveDrag({ mode: "trim-right", trackId: track.id, clipId: clip.id });
               setTrimLeftDelta(0);
               setTrimRightDelta(0);
+              setSnapPatch(null);
               haptic();
             },
-          } : {})}
+          } : nativeTrimHandleProps)}
+          {...(bodyTrimMode ? (DISABLED_TRIM_HANDLE_PROPS as object) : {})}
         >
           <View
             style={[
               st.trimHandleVisible,
               st.trimHandleRightShape,
               {
-                backgroundColor: isTrimRight ? track.color : `${track.color}90`,
-                borderColor: isTrimRight ? track.color : `${track.color}50`,
+                backgroundColor: isRightHandleActive ? track.color : `${track.color}90`,
+                borderColor: isRightHandleActive ? track.color : `${track.color}50`,
               },
             ]}
           >
             <View style={st.trimHandleBar} />
           </View>
-        </Pressable>
+        </TrimHandle>}
       </View>
     );
   };
@@ -834,8 +2108,11 @@ export function MultiTrackTimeline({
     const isSelected = selectedTextId === overlay.id;
     const startTime = overlay.startTime ?? 0;
     const endTime = overlay.endTime ?? totalDuration;
-    const clipWidth = (endTime - startTime) * pixelsPerSecond;
-    const clipLeft = startTime * pixelsPerSecond;
+    // Overlays are only selected here (not dragged), so a cut end just stops at the drawable edge.
+    const span = timelineSpan(startTime, endTime - startTime, pixelsPerSecond, extent.maxWidth);
+    if (!span) return null;
+    const clipWidth = span.width;
+    const clipLeft = span.left;
     const textColor = "#E879F9"; // Purple for text overlays
 
     return (
@@ -878,16 +2155,160 @@ export function MultiTrackTimeline({
     ? `${secondsPerScreen.toFixed(1)}s`
     : `${Math.round(secondsPerScreen)}s`;
 
+  const renderTrimModeSwitch = () => (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel="トリムモード"
+      style={[st.trimModeGroup, { borderColor: colors.border, backgroundColor: colors.background }]}
+    >
+      {TRIM_MODE_OPTIONS.map((option) => {
+        const active = trimMode === option.mode;
+        return (
+          <Pressable
+            key={option.mode}
+            onPress={() => changeTrimMode(option.mode)}
+            accessibilityRole="radio"
+            accessibilityLabel={option.a11yLabel}
+            accessibilityHint={
+              active && option.mode !== "normal" ? `${option.hint}。もう一度タップすると通常トリムに戻ります` : option.hint
+            }
+            accessibilityState={{ checked: active, selected: active }}
+            aria-checked={active}
+            hitSlop={{ top: 8, bottom: 8 }}
+            style={({ pressed }) => [
+              st.trimModeOption,
+              active
+                ? { backgroundColor: `${colors.primary}26`, borderColor: colors.primary }
+                : { backgroundColor: "transparent", borderColor: "transparent" },
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Text
+              style={[
+                st.trimModeLabel,
+                active ? { color: colors.primary, fontWeight: "800" } : { color: colors.muted, fontWeight: "500" },
+              ]}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const renderSlipControls = () => {
+    const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+    const track = selected?.track;
+    const clip = selected?.clip;
+    const reason = track && clip ? getSlipBlockReason(tracks, track.id, clip.id, projectVideoUri) : "missing";
+    const snapshot = track && clip ? captureSlip(tracks, track.id, clip.id, projectVideoUri) : null;
+    const previewRange = slipPreview ? slipRange(slipPreview.snapshot, slipPreview.sourceDelta) : null;
+    const range = previewRange ?? snapshot;
+    const status = range
+      ? `素材 ${range.trimStart.toFixed(1)}〜${range.trimEnd.toFixed(1)}秒`
+      : SLIP_BLOCK_MESSAGES[reason ?? "missing"];
+
+    return (
+      <>
+        <Text style={[st.slipStatus, { color: colors.muted }]} accessibilityLiveRegion="polite">
+          {status}
+        </Text>
+        {([
+          { delta: -SLIP_STEP_SECONDS, label: `‹ ${SLIP_STEP_SECONDS}秒前`, a11yLabel: `素材範囲を${SLIP_STEP_SECONDS}秒前へ` },
+          { delta: SLIP_STEP_SECONDS, label: `${SLIP_STEP_SECONDS}秒後 ›`, a11yLabel: `素材範囲を${SLIP_STEP_SECONDS}秒後へ` },
+        ]).map((step) => {
+          const enabled = !!snapshot && !!slipRange(snapshot, step.delta);
+          return (
+            <Pressable
+              key={step.a11yLabel}
+              onPress={() => {
+                if (snapshot) commitSlip({ snapshot, sourceDelta: step.delta });
+              }}
+              disabled={!enabled}
+              accessibilityRole="button"
+              accessibilityLabel={step.a11yLabel}
+              accessibilityState={{ disabled: !enabled }}
+              hitSlop={{ top: 8, bottom: 8 }}
+              style={({ pressed }) => [
+                st.slipStepButton,
+                { borderColor: colors.border, backgroundColor: colors.background },
+                !enabled && st.trimHandleDisabled,
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              <Text style={[st.snapLabel, { color: colors.foreground }]}>{step.label}</Text>
+            </Pressable>
+          );
+        })}
+      </>
+    );
+  };
+
   // Separate video and audio tracks
   const videoTracks = tracks.filter((t) => t.type === "video");
   const audioTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
 
   return (
-    <View style={[st.container, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+    <View
+      style={[st.container, { backgroundColor: colors.surface, borderTopColor: colors.border }]}
+      onStartShouldSetResponderCapture={slideMode && Platform.OS !== "web" ? (evt) => {
+        if (bodyTrimRef.current && hasExtraTouch(evt)) cancelBodyTrimForExtraPointer();
+        return false;
+      } : undefined}
+    >
       {/* Header */}
       <View style={[st.header, { borderBottomColor: colors.border }]}>
-        <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
+        <View style={st.headerTitleRow}>
+          <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
+          {/* Only when the project runs past the platform layout limit */}
+          {extent.truncated && (
+            <Text
+              style={[st.truncatedNote, { color: colors.warning }]}
+              numberOfLines={1}
+              accessibilityLabel="タイムラインが長すぎるため、表示できる位置までを表示しています"
+            >
+              途中まで表示
+            </Text>
+          )}
+        </View>
         <View style={st.headerActions}>
+          {/* Landscape has the width but not the height for a separate row */}
+          {isLandscape && renderTrimModeSwitch()}
+          <Pressable
+            onPress={toggleSnap}
+            accessibilityRole="switch"
+            accessibilityLabel="スナップ"
+            accessibilityState={{ checked: snapEnabled }}
+            aria-checked={snapEnabled}
+            style={({ pressed }) => [
+              st.snapSwitch,
+              {
+                backgroundColor: snapEnabled ? `${colors.primary}15` : "transparent",
+                borderColor: snapEnabled ? colors.primary : colors.border,
+              },
+              pressed && { opacity: 0.7 },
+            ]}
+            // react-native-web only maps Space to onPress for buttons, not switches.
+            {...(Platform.OS === "web" ? ({
+              onKeyDown: (e: any) => {
+                if (e.key !== " ") return;
+                e.preventDefault();
+                if (!e.repeat) toggleSnap();
+              },
+            } as object) : {})}
+          >
+            <View
+              style={[
+                st.snapDot,
+                {
+                  backgroundColor: snapEnabled ? colors.primary : "transparent",
+                  borderColor: snapEnabled ? colors.primary : colors.muted,
+                },
+              ]}
+            />
+            <Text style={[st.snapLabel, { color: colors.foreground }]}>スナップ</Text>
+          </Pressable>
           <Pressable onPress={zoomIn} style={({ pressed }) => [st.zoomBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}>
             <Text style={{ color: colors.foreground, fontWeight: "700", fontSize: 16 }}>+</Text>
           </Pressable>
@@ -898,14 +2319,37 @@ export function MultiTrackTimeline({
         </View>
       </View>
 
+      {(!isLandscape || slipMode) && (
+        <View style={[st.modeRow, { borderBottomColor: colors.border }]}>
+          {!isLandscape && renderTrimModeSwitch()}
+          {slipMode && renderSlipControls()}
+        </View>
+      )}
+
+      {/* Why a ripple / roll did not write. Overlaid so the tracks don't shift. */}
+      {trimNotice && (
+        <View style={st.noticeAnchor} pointerEvents="none">
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[st.notice, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.error }]}
+          >
+            {trimNotice}
+          </Text>
+        </View>
+      )}
+
       {/* Timeline content */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         style={st.scrollH}
-        scrollEnabled={!activeDrag && !pinchRef.current.active}
+        scrollEnabled={!activeDrag && !ripple && !rollPreview && !pinchRef.current.active && bodyTrimTouch === "idle"}
+        onLayout={onTimelineLayout}
+        onScroll={onTimelineScroll}
+        scrollEventThrottle={16}
       >
-        <View style={{ width: timelineWidth + 120 }}>
+        <View style={{ width: contentWidth }}>
           {/* Time ruler with pinch zoom */}
           <View
             style={[st.ruler, { borderBottomColor: colors.border }]}
@@ -914,69 +2358,91 @@ export function MultiTrackTimeline({
             onTouchEnd={onRulerTouchEnd}
             onTouchCancel={onRulerTouchEnd}
           >
-            {rulerMarks.map((t) => (
-              <View key={t} style={[st.rulerMark, { left: 120 + t * pixelsPerSecond }]}>
-                <View style={[st.rulerLine, { backgroundColor: colors.border }]} />
-                <Text style={[st.rulerText, { color: colors.muted }]}>{formatTime(t)}</Text>
-              </View>
-            ))}
+            <RulerMarks
+              subscribeScroll={subscribeScroll}
+              viewportWidth={viewportWidth}
+              contentWidth={contentWidth}
+              pixelsPerSecond={pixelsPerSecond}
+              interval={rulerInterval}
+              maxTime={extent.maxTime}
+              lineColor={colors.muted}
+              textColor={colors.foreground}
+            />
             {/* Pinch hint */}
             <View style={st.pinchHint}>
               <Text style={[st.pinchHintText, { color: `${colors.muted}80` }]}>⇔ ピンチでズーム</Text>
             </View>
           </View>
 
+          {/* Markers: display only, so scroll / seek / trim gestures pass through */}
+          {markerFlags.length > 0 && (
+            <View
+              testID="timeline-marker-lane"
+              style={[st.markerLane, { height: markerLaneHeight, borderBottomColor: colors.border }]}
+              pointerEvents="none"
+            >
+              {markerFlags.map((flag) => {
+                const grouped = flag.markers.length > 1;
+                // A summary stands for several colors, so it is drawn in neutral ones
+                const accent = grouped ? colors.foreground : flag.markers[0].color;
+                const text = describeFlag(flag);
+                return (
+                  <View
+                    key={flag.markers[0].index}
+                    testID={grouped ? "timeline-marker-group" : "timeline-marker"}
+                    style={[st.markerAnchor, { left: flag.x, top: MARKER_LANE_PADDING + flag.row * MARKER_ROW_HEIGHT }]}
+                  >
+                    <View
+                      accessible
+                      accessibilityRole="image"
+                      accessibilityLabel={text.accessibilityLabel}
+                      style={[
+                        st.markerFlag,
+                        flag.flipped ? st.markerFlagLeftward : st.markerFlagRightward,
+                        { backgroundColor: colors.background, borderColor: accent },
+                      ]}
+                    >
+                      <View style={[st.markerSwatch, { backgroundColor: accent, borderColor: colors.foreground }]} />
+                      <Text style={[st.markerLabel, { color: colors.foreground }]} numberOfLines={1}>
+                        {text.title}
+                      </Text>
+                      <Text style={[st.markerTime, { color: colors.muted }]}>{text.time}</Text>
+                    </View>
+                    <View style={[st.markerPole, { backgroundColor: accent }]} />
+                  </View>
+                );
+              })}
+              {markerTicks.map((m) => (
+                <View
+                  key={m.index}
+                  testID="timeline-marker-tick"
+                  style={[st.markerTick, { left: m.x - 1, top: markerTickTop, backgroundColor: colors.foreground }]}
+                />
+              ))}
+            </View>
+          )}
+
           {/* Playhead line (spans ruler + all tracks) - draggable */}
-          {currentTime >= 0 && currentTime <= totalDuration && (
+          {showPlayhead && (
             <View
               style={[
                 st.playhead,
-                { left: 120 + currentTime * pixelsPerSecond - 1 },
+                { left: TIMELINE_LEADING + playheadX - 1 },
               ]}
               pointerEvents="box-none"
             >
-              <View
-                style={st.playheadHead}
-                onStartShouldSetResponder={() => !!onSeek}
-                onMoveShouldSetResponder={() => !!onSeek}
-                onResponderGrant={() => {}}
-                onResponderMove={(evt) => {
-                  if (!onSeek) return;
-                  // Use pageX relative to the timeline offset
-                  const dx = evt.nativeEvent.locationX;
-                  const newTime = Math.max(0, Math.min(totalDuration, currentTime + (dx / pixelsPerSecond)));
-                  onSeek(newTime);
-                }}
-                // Web: also handle via pointer events
-                {...(Platform.OS === "web" ? {
-                  onPointerDown: (e: any) => {
-                    if (!onSeek) return;
-                    const startX = e.pageX;
-                    const startTime = currentTime;
-                    const onMove = (me: PointerEvent) => {
-                      const dx = me.pageX - startX;
-                      const newTime = Math.max(0, Math.min(totalDuration, startTime + dx / pixelsPerSecond));
-                      onSeek(newTime);
-                    };
-                    const onUp = () => {
-                      window.removeEventListener("pointermove", onMove);
-                      window.removeEventListener("pointerup", onUp);
-                    };
-                    window.addEventListener("pointermove", onMove);
-                    window.addEventListener("pointerup", onUp);
-                  },
-                } : {})}
-              />
+              <View style={st.playheadHead} {...playheadSeekHandlers} />
               <View style={st.playheadLine} pointerEvents="none" />
             </View>
           )}
 
           {/* Tracks */}
           <ScrollView
-            style={st.tracksScroll}
+            // Give up the marker lane's height so the bottom track is not clipped
+            style={[st.tracksScroll, { maxHeight: TRACKS_MAX_HEIGHT - markerLaneHeight }]}
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
-            scrollEnabled={!activeDrag}
+            scrollEnabled={!activeDrag && !ripple && !rollPreview && bodyTrimTouch !== "dragging"}
           >
             {/* Video section label */}
             {videoTracks.length > 0 && (
@@ -1136,27 +2602,75 @@ export function MultiTrackTimeline({
         </View>
       </ScrollView>
 
+      {nestDraft && (
+        <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
+          <Text style={{ color: colors.foreground }}>複合化する範囲の終端クリップをタップ</Text>
+          {nestCandidate && !nestCandidate.ok && (
+            <Text testID="clip-nest-error" accessibilityLiveRegion="polite" style={{ color: colors.foreground }}>
+              {nestRejectionMessage(nestCandidate.reason)}
+            </Text>
+          )}
+          <View style={st.compoundActions}>
+            <Pressable
+              testID="clip-action-nest-confirm"
+              accessibilityRole="button"
+              accessibilityLabel={`${nestDraft.ids.length}個を複合化`}
+              accessibilityState={{ disabled: !nestCandidate?.ok }}
+              disabled={!nestCandidate?.ok}
+              onPress={() => {
+                if (!nestCandidate?.ok) return;
+                if (onNestCommit) onNestCommit(nestDraft.trackId, nestDraft.ids, nestCandidate.clipId);
+                else {
+                  onTracksChange(nestCandidate.tracks);
+                  selectClip(nestDraft.trackId, nestCandidate.clipId);
+                }
+                setNestDraft(null);
+              }}
+              style={[st.compoundAction, { borderColor: nestCandidate?.ok ? colors.primary : colors.border }]}
+            >
+              <Text style={{ color: nestCandidate?.ok ? colors.foreground : colors.muted }}>{nestDraft.ids.length}個を複合化</Text>
+            </Pressable>
+            <Pressable
+              testID="clip-action-nest-cancel"
+              accessibilityRole="button"
+              accessibilityLabel="キャンセル"
+              onPress={() => setNestDraft(null)}
+              style={[st.compoundAction, { borderColor: colors.border }]}
+            >
+              <Text style={{ color: colors.foreground }}>キャンセル</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {/* Selected clip controls */}
-      {selectedClipId && (() => {
+      {!nestDraft && selectedClipId && (() => {
         let selectedTrack: TimelineTrack | undefined;
         let selectedClip: TimelineClip | undefined;
-        for (const t of tracks) {
-          const c = t.clips.find((cl) => cl.id === selectedClipId);
-          if (c) { selectedTrack = t; selectedClip = c; break; }
+        if (bodyTrimMode) {
+          // Clip IDs can repeat across tracks: act on the tapped pair
+          const resolved = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+          selectedTrack = resolved?.track;
+          selectedClip = resolved?.clip;
+        } else {
+          for (const t of tracks) {
+            const c = t.clips.find((cl) => cl.id === selectedClipId);
+            if (c) { selectedTrack = t; selectedClip = c; break; }
+          }
         }
         if (!selectedTrack || !selectedClip) return null;
 
-        // Check if playhead is within this clip for split
-        const clipStart = selectedClip.timelineOffset;
-        const clipEnd = selectedClip.timelineOffset + ((selectedClip.trimEnd - selectedClip.trimStart) / selectedClip.speed);
-        const canSplit = currentTime > clipStart && currentTime < clipEnd;
+        const compound = isCompoundClip(selectedClip);
+        const trackId = selectedTrack.id;
+        const clipId = selectedClip.id;
+        const canSplit = splitSourceTime(selectedClip, currentTime) !== undefined;
 
         return (
           <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
             <View style={st.clipControlsHeader}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ flexDirection: "row", flexShrink: 1, minWidth: 0, alignItems: "center", gap: 6 }}>
                 <View style={[st.clipColorDot, { backgroundColor: selectedTrack.color }]} />
-                <Text style={[st.clipControlsTitle, { color: colors.foreground }]} numberOfLines={1}>
+                <Text style={[st.clipControlsTitle, { color: colors.foreground, flexShrink: 1 }]} numberOfLines={1}>
                   {selectedClip.name}
                 </Text>
               </View>
@@ -1210,19 +2724,45 @@ export function MultiTrackTimeline({
                 </Pressable>
               </View>
             </View>
+            {(compound || selectedTrack.clips.length >= 2) && (
+              <View style={st.compoundActions}>
+                <Pressable
+                  testID={compound ? "clip-action-unnest" : "clip-action-nest"}
+                  accessibilityRole="button"
+                  accessibilityLabel={compound ? "展開" : "複合化"}
+                  onPress={() => {
+                    if (compound) {
+                      if (onUnnestCommit) onUnnestCommit(trackId, clipId);
+                      else {
+                        const result = unnestClip(tracks, clipId, trackId);
+                        if (!result.ok) return;
+                        onTracksChange(result.tracks);
+                        selectClip(trackId, result.clipIds[0] ?? "");
+                      }
+                    } else {
+                      nestId.current = `clip_${Date.now()}_${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`;
+                      setNestDraft({ trackId, anchorId: clipId, ids: [clipId] });
+                    }
+                  }}
+                  style={({ pressed }) => [st.compoundAction, { borderColor: colors.border }, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={{ color: colors.foreground }}>{compound ? "展開" : "複合化"}</Text>
+                </Pressable>
+              </View>
+            )}
             <View style={st.clipControlsRow}>
               <View style={st.clipControlItem}>
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>速度</Text>
                 <View style={st.clipControlBtns}>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, selectedClip!.speed - 0.25)}
+                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) - 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>−</Text>
                   </Pressable>
-                  <Text style={[st.clipControlValue, { color: colors.primary }]}>{selectedClip.speed}x</Text>
+                  <Text style={[st.clipControlValue, { color: colors.primary }]}>{clipSpeed(selectedClip)}x</Text>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, selectedClip!.speed + 0.25)}
+                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) + 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>+</Text>
@@ -1256,7 +2796,7 @@ export function MultiTrackTimeline({
               <View style={st.clipControlItem}>
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>長さ</Text>
                 <Text style={[st.clipControlValue, { color: colors.foreground }]}>
-                  {formatTime((selectedClip.trimEnd - selectedClip.trimStart) / selectedClip.speed)}
+                  {formatTime((selectedClip.trimEnd - selectedClip.trimStart) / clipSpeed(selectedClip))}
                 </Text>
               </View>
             </View>
@@ -1298,8 +2838,11 @@ const st = StyleSheet.create({
   },
   header: {
     flexDirection: "row",
+    // Narrow panes wrap the controls below the title instead of clipping them
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: 0.5,
@@ -1308,10 +2851,110 @@ const st = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
   },
-  headerActions: {
+  headerTitleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    flexShrink: 1,
+  },
+  truncatedNote: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  headerActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    flexShrink: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    marginLeft: "auto",
+    gap: 6,
+  },
+  snapSwitch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginRight: 4,
+  },
+  snapDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  snapLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  // Trim mode segmented control: 28pt visual height, hitSlop brings it to 44pt
+  trimModeGroup: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    flexShrink: 1,
+    alignItems: "center",
+    gap: 2,
+    padding: 2,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  trimModeOption: {
+    height: 28,
+    minWidth: 44,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  trimModeLabel: {
+    fontSize: 11,
+  },
+  modeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderBottomWidth: 0.5,
+  },
+  slipStatus: {
+    flex: 1,
+    minWidth: 120,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  slipStepButton: {
+    height: 28,
+    minWidth: 44,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  slipBlockedClip: {
+    opacity: 0.5,
+  },
+  noticeAnchor: {
+    height: 0,
+    zIndex: 200,
+  },
+  notice: {
+    position: "absolute",
+    top: 4,
+    right: 12,
+    maxWidth: "94%",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    fontSize: 11,
+    fontWeight: "600",
   },
   zoomBtn: {
     width: 28,
@@ -1334,19 +2977,23 @@ const st = StyleSheet.create({
     position: "relative",
     borderBottomWidth: 0.5,
   },
+  // Left-aligned, so the tick sits exactly at its time (where the playhead and markers use x).
   rulerMark: {
     position: "absolute",
     top: 0,
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   rulerLine: {
     width: 1,
     height: 8,
   },
   rulerText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "500",
+    fontVariant: ["tabular-nums"],
     marginTop: 1,
+    marginLeft: 2,
+    opacity: 0.75,
   },
   pinchHint: {
     position: "absolute",
@@ -1369,7 +3016,65 @@ const st = StyleSheet.create({
     letterSpacing: 1.5,
   },
   tracksScroll: {
-    maxHeight: 290,
+    maxHeight: TRACKS_MAX_HEIGHT,
+  },
+  markerLane: {
+    position: "relative",
+    borderBottomWidth: 0.5,
+  },
+  // Zero-width anchor at the marker's exact time; the flag hangs to one side of it
+  markerAnchor: {
+    position: "absolute",
+    width: 0,
+    height: MARKER_ROW_HEIGHT - 2,
+  },
+  markerPole: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: -1,
+    width: 2,
+  },
+  markerFlag: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: MARKER_FLAG_WIDTH,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 4,
+    borderWidth: 1,
+  },
+  markerFlagRightward: {
+    left: 0,
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+  },
+  markerFlagLeftward: {
+    right: 0,
+    borderTopLeftRadius: 8,
+    borderBottomLeftRadius: 8,
+  },
+  markerTick: {
+    position: "absolute",
+    width: 2,
+    height: MARKER_TICK_STRIP_HEIGHT - 1,
+  },
+  markerSwatch: {
+    width: 7,
+    height: 7,
+    borderWidth: 0.5,
+    transform: [{ rotate: "45deg" }],
+  },
+  markerLabel: {
+    flex: 1,
+    fontSize: 9,
+    fontWeight: "600",
+  },
+  markerTime: {
+    fontSize: 8,
+    fontWeight: "500",
   },
   trackRow: {
     flexDirection: "row",
@@ -1434,6 +3139,12 @@ const st = StyleSheet.create({
     // Ensure touch target is large enough on web
     ...(Platform.OS === "web" ? { cursor: "col-resize" as any } : {}),
   },
+  // Ripple / roll: stop a web touch drag turning into a scroll (which fires pointercancel)
+  trimHandleNoTouchScroll: (Platform.OS === "web" ? { touchAction: "none" } : {}) as any,
+  // Slip mode: handles stay visible but dimmed and take no input
+  trimHandleDisabled: {
+    opacity: 0.35,
+  },
   // Visible trim handle bar
   trimHandleVisible: {
     width: 10,
@@ -1459,6 +3170,20 @@ const st = StyleSheet.create({
     height: 14,
     borderRadius: 1,
     backgroundColor: "rgba(255,255,255,0.7)",
+  },
+  compoundActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  compoundAction: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 6,
   },
   clipBody: {
     flex: 1,
@@ -1522,8 +3247,8 @@ const st = StyleSheet.create({
     right: 4,
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: 1,
-    height: 18,
+    justifyContent: "space-between",
+    height: WAVEFORM_HEIGHT,
     overflow: "hidden",
   },
   waveformBar: {
@@ -1663,7 +3388,7 @@ const st = StyleSheet.create({
     backgroundColor: PLAYHEAD_COLOR,
     marginTop: 0,
     marginLeft: -7,
-    ...(Platform.OS === "web" ? { cursor: "grab" as any } : {}),
+    ...(Platform.OS === "web" ? { cursor: "grab" as any, touchAction: "none" as any } : {}),
   },
   playheadLine: {
     width: 2,

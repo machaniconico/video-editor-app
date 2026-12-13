@@ -1,0 +1,156 @@
+import type { ReverseRequest } from "./reverse";
+
+import type { BlendMode } from "../editor-context";
+
+export type Sec = number;
+export type RGBA = [number, number, number, number];
+
+/** Capabilities a plan can require from the native exporter. The union grows with each slice. */
+export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade";
+export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
+export interface OpacityKey {
+  prop: "opacity";
+  t: Sec;
+  v: number;
+  ease: KeyEase;
+}
+
+export type TransformProp = "x" | "y" | "scale" | "rotation";
+export interface TransformKey {
+  prop: TransformProp;
+  t: Sec;
+  v: number;
+  ease: KeyEase;
+}
+export type SegmentKey = OpacityKey | TransformKey;
+
+/** A 33³ table of output R′G′B′ bytes, R fastest, as unpadded Base64. */
+export interface LutEntry {
+  size: 33;
+  format: "u8rgb";
+  data: string;
+}
+
+export interface RenderPlan {
+  version: 1 | 2;
+  /** Present if and only if version === 2. Strictly ascending and equal to the features the plan uses. */
+  requires?: Feature[];
+  output: {
+    width: number;
+    height: number;
+    fps: 24 | 30 | 60;
+    videoCodec: "h264" | "hevc";
+    videoBitrate: number;
+    audioBitrate: number;
+    audioSampleRate: 48000;
+    audioChannels: 2;
+    durationSec: Sec;
+    background: RGBA;
+  };
+  videoLayers: VideoLayer[];
+  audioLayers: AudioLayer[];
+  texts: TextLayer[];
+  /** Present with "overlay.sticker" in requires. Drawn above texts, bottom first. */
+  stickers?: StickerLayer[];
+  /** Keyed by the SHA-256 of the decoded bytes. Present if and only if a video segment has a `look`. */
+  luts?: { [lutId: string]: LutEntry };
+}
+
+export interface VideoLayer {
+  id: string;
+  segments: VideoSegment[];
+}
+
+export interface TransitionIn {
+  type: "fade";
+  durationSec: Sec;
+}
+
+export interface VideoSegment {
+  clipId: string;
+  uri: string;
+  start: Sec;
+  end: Sec;
+  sourceIn: Sec;
+  sourceOut: Sec;
+  speed: number;
+  fit: "contain";
+  transitionIn?: TransitionIn;
+  /** The segment's picture pixels pass through `luts[lutId]`. Padding, background and text do not. */
+  look?: { lutId: string };
+  geom?: {
+    /** Fractions of the oriented frame in [0, 0.45]; never all zero. */
+    crop?: { t: number; r: number; b: number; l: number };
+    flipH?: true;
+    flipV?: true;
+  };
+  /**
+   * From `at` (plan timeline seconds) to `end` the picture holds what it shows at `at`. Audio is unaffected.
+   * `at` is below `end`, and can be below `start` when an earlier clip covers the freeze point.
+   */
+  freeze?: { at: Sec };
+  kind?: "video" | "still" | "reversed";
+  keyframes?: SegmentKey[];
+  blend?: BlendMode;
+  chroma?: { color: RGBA; similarity: number; smoothness: number };
+}
+
+export interface AudioLayer {
+  id: string;
+  kind: "clip" | "audio" | "bgm" | "voiceOver";
+  segments: AudioSegment[];
+}
+
+export interface AudioSegment {
+  uri: string;
+  start: Sec;
+  end: Sec;
+  sourceIn: Sec;
+  sourceOut: Sec;
+  speed: number;
+  gain: number;
+  preservePitch: true;
+}
+
+export interface TextLayer {
+  id: string;
+  text: string;
+  start: Sec;
+  end: Sec;
+  x: number;
+  y: number;
+  rotationDeg: number;
+  fontSizePx: number;
+  fontFamily: string | null;
+  bold: boolean;
+  italic: boolean;
+  align: "left" | "center" | "right";
+  letterSpacingPx: number;
+  lineHeight: number;
+  color: RGBA;
+  outline?: { color: RGBA; widthPx: number };
+  shadow?: { color: RGBA; dx: number; dy: number; blurPx: number };
+  background?: { color: RGBA; padH: number; padV: number; radiusPx: number };
+}
+
+export interface StickerLayer {
+  id: string;
+  emoji: string;
+  start: Sec;
+  end: Sec;
+  x: number;
+  y: number;
+  sizePx: number;
+  scale: number;
+  rotationDeg: number;
+}
+
+export class PlanError extends Error {
+  readonly missing: readonly ReverseRequest[] | undefined;
+
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT", missing?: readonly ReverseRequest[]) {
+    super(code);
+    this.name = "PlanError";
+    this.missing = code === "DERIVED_MISSING" ? missing : undefined;
+  }
+}
