@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.eq" | "audio.fade" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -115,6 +115,23 @@ export interface AudioSegment {
   speed: number;
   gain: number;
   preservePitch: true;
+  /** Present with "audio.eq" in requires. Never all zero. */
+  eq?: AudioEq;
+  /** Present with "audio.fade" in requires. The clip's audible window in plan seconds, the same on every piece. */
+  fade?: AudioFade;
+}
+
+export interface AudioEq {
+  lowDb: number;
+  midDb: number;
+  highDb: number;
+}
+
+export interface AudioFade {
+  start: Sec;
+  end: Sec;
+  inSec: Sec;
+  outSec: Sec;
 }
 
 export interface TextLayer {

@@ -24,6 +24,10 @@ internal data class Look(val lutId: String)
 
 internal data class TransitionIn(val type: String, val durationSec: Double)
 
+// Audio segments of a v2 plan only (audio.eq / audio.fade). The fade window is in plan time.
+internal data class AudioEq(val lowDb: Double, val midDb: Double, val highDb: Double)
+internal data class AudioFade(val start: Double, val end: Double, val inSec: Double, val outSec: Double)
+
 internal data class Segment(
   val uri: String, val start: Double, val end: Double,
   val sourceIn: Double, val sourceOut: Double, val speed: Double, val gain: Float = 1f,
@@ -34,7 +38,9 @@ internal data class Segment(
   // Plan time from which the picture holds. See FreezeMath.
   val freezeAt: Double? = null,
   val transform: List<TransformKey>? = null,
-  val transitionIn: TransitionIn? = null
+  val transitionIn: TransitionIn? = null,
+  val eq: AudioEq? = null,
+  val fade: AudioFade? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -66,7 +72,10 @@ internal object PlanParser {
   // The geometry features.
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  val capabilities: List<String> = supportedFeatures + listOf("key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion")
+  val capabilities: List<String> = listOf(
+    "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
+    "time.freeze", "trans.fade", "trans.motion"
+  )
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
@@ -113,6 +122,8 @@ internal object PlanParser {
       val video = root.objects("videoLayers").single().segments(v2 = v2)
       require(video.any { TimeMap.us(minOf(it.end, duration)) > TimeMap.us(it.start) })
       val hasStickers = v2 && root.has("stickers")
+      // Audio is parsed before the check below, because its segments add audio features to `used`.
+      val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
       // `requires` must name exactly the features the plan uses.
       val used = buildSet {
         video.mapNotNull { it.geom }.forEach {
@@ -126,9 +137,10 @@ internal object PlanParser {
         if (video.any { it.freezeAt != null }) add("time.freeze")
         if (video.any { it.transitionIn?.type == "fade" }) add("trans.fade")
         if (video.any { segment -> segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true }) add("trans.motion")
+        if (audio.any { layer -> layer.any { it.eq != null } }) add("audio.eq")
+        if (audio.any { layer -> layer.any { it.fade != null } }) add("audio.fade")
       }
       if (requires != used) throw invalid()
-      val audio = root.objects("audioLayers").map { it.segments(audio = true, v2 = v2) }
       val texts = root.objects("texts").map(::text)
       val stickers = if (hasStickers) {
         val array = root.getAsJsonArray("stickers")
@@ -339,8 +351,17 @@ internal object PlanParser {
         require(duration > 0 && duration <= end - start)
         TransitionIn(type, duration)
       } else null
+      // v1 ignores `eq` and `fade`. In v2 they are for audio segments only, and key presence counts.
+      val eq = if (v2 && segment.has("eq")) {
+        if (!audio) throw invalid()
+        parseEq(segment.get("eq"))
+      } else null
+      val fade = if (v2 && segment.has("fade")) {
+        if (!audio) throw invalid()
+        parseFade(segment.get("fade"), start, end)
+      } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade)
     }
   }
 
@@ -386,6 +407,33 @@ internal object PlanParser {
     val data = element.asJsonObject
     if (data.keySet() != setOf("at")) throw invalid()
     return number(data.get("at"))
+  }
+
+  private val eqKeys = setOf("lowDb", "midDb", "highDb")
+  private val fadeKeys = setOf("start", "end", "inSec", "outSec")
+
+  private fun parseEq(element: JsonElement): AudioEq {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (data.keySet() != eqKeys) throw invalid()
+    val (low, mid, high) = listOf("lowDb", "midDb", "highDb").map { key ->
+      number(data.get(key)).also { if (it < -12.0 || it > 12.0) throw invalid() } + 0.0
+    }
+    if (low == 0.0 && mid == 0.0 && high == 0.0) throw invalid()
+    return AudioEq(low, mid, high)
+  }
+
+  private fun parseFade(element: JsonElement, segmentStart: Double, segmentEnd: Double): AudioFade {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (data.keySet() != fadeKeys) throw invalid()
+    val (start, end, inSec, outSec) = listOf("start", "end", "inSec", "outSec").map { number(data.get(it)) + 0.0 }
+    val length = end - start
+    if (!(start >= 0 && start < end && end <= 86_400.0)) throw invalid()
+    if (!(start <= segmentStart && segmentEnd <= end)) throw invalid()
+    if (!(inSec >= 0 && outSec >= 0) || (inSec == 0.0 && outSec == 0.0)) throw invalid()
+    if (!(inSec <= length && outSec <= length && inSec + outSec <= length + 1e-9)) throw invalid()
+    return AudioFade(start, end, inSec, outSec)
   }
 
   private fun parseLook(element: JsonElement): Look {

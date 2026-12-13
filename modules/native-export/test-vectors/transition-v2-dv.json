@@ -7,6 +7,8 @@
   },
   "fps": 30,
   "capabilities": [
+    "audio.eq",
+    "audio.fade",
     "geom.crop",
     "geom.flip",
     "key.opacity",

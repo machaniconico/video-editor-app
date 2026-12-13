@@ -7,6 +7,8 @@ struct MediaComposition: @unchecked Sendable {
   let video: AVMutableVideoComposition
   let audio: AVMutableAudioMix
   let duration: CMTime
+  // One per tapped audio track copy (audio.eq). The pipeline checks their failure flags.
+  var audioFx: [AudioFxTap] = []
 
   private struct Tracks {
     let asset: AVURLAsset
@@ -182,14 +184,15 @@ struct MediaComposition: @unchecked Sendable {
       return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
     }
     var mix: [AVAudioMixInputParameters] = []
+    var taps: [AudioFxTap] = []
     for layer in audioLayers {
       let audible = layer.filter { $0.gain > 0 && tracks[$0.uri]?.audio != nil }
       if audible.isEmpty { continue }
-      mix.append(try await audioTrack(audible, assets: tracks, in: asset, offset: 0))
+      mix.append(try await audioTrack(audible, assets: tracks, in: asset, offset: 0, taps: &taps))
       // AudioMix volumes are capped at unity. A second copy adds the remaining gain for 1 < gain <= 2.
       let boosted = audible.filter { $0.gain > 1 }
       if !boosted.isEmpty {
-        mix.append(try await audioTrack(boosted, assets: tracks, in: asset, offset: 1))
+        mix.append(try await audioTrack(boosted, assets: tracks, in: asset, offset: 1, taps: &taps))
       }
     }
     // The bed supplies actual PCM across the entire timeline, including gaps and video-only inputs.
@@ -204,7 +207,7 @@ struct MediaComposition: @unchecked Sendable {
     try track(in: asset, type: .audio).insertTimeRange(CMTimeRange(start: .zero, duration: duration),
                                                       of: silentSource, at: .zero)
     audio.inputParameters = mix
-    return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
+    return MediaComposition(asset: asset, video: video, audio: audio, duration: duration, audioFx: taps)
   }
 
   // A window can span played video, a hold, or a source gap. Apply it to each existing instruction
@@ -264,18 +267,60 @@ struct MediaComposition: @unchecked Sendable {
     return track
   }
 
-  private static func audioTrack(_ segments: [Segment], assets: [String: Tracks],
-                                 in composition: AVMutableComposition, offset: Float) async throws -> AVAudioMixInputParameters {
+  // A segment without `fade` keeps the single setVolume, and a track without any `eq` gets no tap.
+  private static func audioTrack(_ segments: [Segment], assets: [String: Tracks], in composition: AVMutableComposition,
+                                 offset: Float, taps: inout [AudioFxTap]) async throws -> AVAudioMixInputParameters {
     let target = try track(in: composition, type: .audio)
     let parameters = AVMutableAudioMixInputParameters(track: target)
     parameters.audioTimePitchAlgorithm = .spectral
+    var entries: [AudioFxMath.TapEntry] = []
+    var previous: Segment?
     for segment in segments {
       try Task.checkCancellation()
       guard let source = assets[segment.uri]?.audio else { throw missingInput(segment.uri) }
       guard let inserted = try await insert(segment, from: source, into: target) else { continue }
-      parameters.setVolume(min(1, segment.gain - offset), at: outputRange(inserted).start)
+      let volume = min(1, segment.gain - offset)
+      if let fade = segment.fade {
+        setFade(fade, volume: volume, over: inserted, on: parameters)
+      } else {
+        parameters.setVolume(volume, at: outputRange(inserted).start)
+      }
+      // The run test sees the span actually inserted (SPEC 4.4).
+      let endUs = inserted.outputStartUs + inserted.outputUs
+      let placed = Segment(uri: segment.uri, start: Double(inserted.outputStartUs) / 1_000_000,
+                       end: Double(endUs) / 1_000_000, sourceIn: segment.sourceIn, sourceOut: segment.sourceOut,
+                       speed: segment.speed, gain: segment.gain, eq: segment.eq, fade: segment.fade)
+      entries.append(AudioFxMath.TapEntry(startUs: inserted.outputStartUs, endUs: endUs, eq: segment.eq,
+                                          continues: AudioFxMath.continuesRun(previous: previous, current: placed)))
+      previous = placed
+    }
+    if entries.contains(where: { $0.eq != nil }) {
+      let context = AudioFxTap(entries: entries)
+      parameters.audioTapProcessor = try context.makeTap()
+      taps.append(context)
     }
     return parameters
+  }
+
+  // The fade as volume over the inserted span: flat pieces as setVolume, sloped ones as ramps (SPEC 7.2).
+  private static func setFade(_ fade: AudioFade, volume: Float, over inserted: TimeMap.InsertRange,
+                              on parameters: AVMutableAudioMixInputParameters) {
+    let fromUs = inserted.outputStartUs
+    let toUs = inserted.outputStartUs + inserted.outputUs
+    let ramps = AudioFxMath.fadeRamps(fade, from: Double(fromUs) / 1_000_000, to: Double(toUs) / 1_000_000)
+    for ramp in ramps {
+      let startUs = min(max(TimeMap.microseconds(ramp.start), fromUs), toUs)
+      let endUs = min(max(TimeMap.microseconds(ramp.end), fromUs), toUs)
+      guard endUs > startUs else { continue }
+      let start = CMTime(value: startUs, timescale: 1_000_000)
+      let startVolume = Float(Double(volume) * ramp.startGain)
+      if ramp.startGain == ramp.endGain {
+        parameters.setVolume(startVolume, at: start)
+      } else {
+        parameters.setVolumeRamp(fromStartVolume: startVolume, toEndVolume: Float(Double(volume) * ramp.endGain),
+                                 timeRange: CMTimeRange(start: start, end: CMTime(value: endUs, timescale: 1_000_000)))
+      }
+    }
   }
 
   // Returns the inserted mapping, or nil for a skipped or rounded-empty span.

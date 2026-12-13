@@ -109,7 +109,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 }
 
 fileprivate let eightCapabilities = [
-  "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
+  "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
 fileprivate func frames(_ rows: [[Int64]]) -> [ReverseMath.Frame] {
@@ -345,7 +345,7 @@ final class ReverseMathTests: XCTestCase {
   func test_RV_IOS_14_capabilitiesAreUnchanged() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities.sorted(), eightCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 9, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.count, 11, "no duplicates and nothing extra")
     XCTAssertFalse(PlanParser.capabilities.contains("time.reverse"))
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])

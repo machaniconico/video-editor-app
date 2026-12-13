@@ -46,6 +46,24 @@ struct Segment: Equatable {
   var freezeAt: Double? = nil
   var transform: [TransformKey]? = nil
   var transitionIn: TransitionIn? = nil
+  // Audio segments of a v2 plan only. See AudioFxMath.
+  var eq: AudioEq? = nil
+  var fade: AudioFade? = nil
+}
+
+// Three-band equalizer gains in dB, each in [-12, 12], not all zero.
+struct AudioEq: Equatable {
+  let lowDb: Double
+  let midDb: Double
+  let highDb: Double
+}
+
+// Linear fade on plan time. [start, end) is the clip's audible window, the same on every piece.
+struct AudioFade: Equatable {
+  let start: Double
+  let end: Double
+  let inSec: Double
+  let outSec: Double
 }
 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
@@ -123,7 +141,10 @@ enum PlanParser {
   // The geometry features.
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
-  static let capabilities = supportedFeatures + ["key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]
+  static let capabilities = [
+    "audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker",
+    "time.freeze", "trans.fade", "trans.motion"
+  ]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
@@ -167,8 +188,12 @@ enum PlanParser {
       TimeMap.microseconds(min($0.end, duration)) > TimeMap.microseconds($0.start)
     }) else { throw invalid }
     let hasStickers = v2 && root.keys.contains("stickers")
+    // Audio is parsed before the `requires` check so that its effects count as used features.
+    let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     // `requires` must name exactly the features the plan uses.
     var used = Set<String>()
+    if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
+    if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
     for geom in video.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
       if geom.flipH || geom.flipV { used.insert("geom.flip") }
@@ -183,7 +208,6 @@ enum PlanParser {
       used.insert("trans.motion")
     }
     guard Set(requires) == used else { throw invalid }
-    let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     let texts = try objects(root["texts"]).map(text)
     let stickers = hasStickers ? try stickerLayers(stickerBytes, original: bytes) : []
     // v1 ignores `luts`. Decoding is the costliest check, so it comes after all the others.
@@ -685,11 +709,51 @@ enum PlanParser {
         guard duration > 0, duration <= end - start else { throw invalid }
         transition = TransitionIn(type: type, durationSec: duration)
       }
+      // v1 ignores `eq` and `fade`. In v2 they are for audio segments only, and key presence counts.
+      var eq: AudioEq?
+      var fade: AudioFade?
+      if v2, segment.keys.contains("eq") {
+        guard audio else { throw invalid }
+        eq = try parseEq(segment["eq"])
+      }
+      if v2, segment.keys.contains("fade") {
+        guard audio else { throw invalid }
+        fade = try parseFade(segment["fade"], start: start, end: end)
+      }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
-                     transform: transform, transitionIn: transition)
+                     transform: transform, transitionIn: transition, eq: eq, fade: fade)
     }
+  }
+
+  private static func parseEq(_ value: Any?) throws -> AudioEq {
+    guard let members = value as? JSONObject, Set(members.keys) == ["lowDb", "midDb", "highDb"] else { throw invalid }
+    // `+ 0` turns -0 into +0.
+    let bands = try ["lowDb", "midDb", "highDb"].map { name -> Double in
+      let db = try number(members[name])
+      guard (-12...12).contains(db) else { throw invalid }
+      return db + 0
+    }
+    guard bands.contains(where: { $0 != 0 }) else { throw invalid }
+    return AudioEq(lowDb: bands[0], midDb: bands[1], highDb: bands[2])
+  }
+
+  // The window covers the segment, and both fades fit inside it together.
+  private static func parseFade(_ value: Any?, start: Double, end: Double) throws -> AudioFade {
+    guard let members = value as? JSONObject, Set(members.keys) == ["start", "end", "inSec", "outSec"] else {
+      throw invalid
+    }
+    let windowStart = try number(members["start"])
+    let windowEnd = try number(members["end"])
+    let inSec = try number(members["inSec"])
+    let outSec = try number(members["outSec"])
+    let length = windowEnd - windowStart
+    guard windowStart >= 0, windowStart < windowEnd, windowEnd <= 86_400,
+          windowStart <= start, end <= windowEnd,
+          inSec >= 0, outSec >= 0, inSec > 0 || outSec > 0,
+          inSec <= length, outSec <= length, inSec + outSec <= length + 1e-9 else { throw invalid }
+    return AudioFade(start: windowStart + 0, end: windowEnd, inSec: inSec + 0, outSec: outSec + 0)
   }
 
   // Position in this table defines the canonical property order.

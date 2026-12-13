@@ -197,7 +197,9 @@ internal class MediaComposition(
       )
       if (segments.isEmpty()) continue
       val audio = EditedMediaItemSequence.Builder().experimentalSetForceAudioTrack(true)
-      appendSegments(audio, segments, ::audioItem)
+      val effects = audioFx(segments)
+      var index = 0
+      appendSegments(audio, segments) { audioItem(it, effects[index++]) }
       sequences.add(audio.build())
     }
 
@@ -743,11 +745,26 @@ internal class MediaComposition(
     return FrameSource.Image(gapPlaceholder(), gapEffects() + titles)
   }
 
-  private fun audioItem(segment: Segment): EditedMediaItem {
+  // One AudioFxProcessor per segment with `eq` or `fade`, null for the others. Contiguous segments with the same EQ
+  // share one EQ state, which only the first of them resets (SPEC 4.4).
+  private fun audioFx(segments: List<Segment>): List<AudioFxProcessor?> {
+    var run = AudioFxRun()
+    var previous: Segment? = null
+    return segments.map { segment ->
+      val continues = AudioFxMath.continuesRun(previous, segment)
+      if (!continues) run = AudioFxRun()
+      previous = segment
+      if (segment.eq == null && segment.fade == null) null
+      else AudioFxProcessor(segment, run, startsRun = !continues)
+    }
+  }
+
+  private fun audioItem(segment: Segment, fx: AudioFxProcessor? = null): EditedMediaItem {
     val (startUs, endUs) = TimeMap.sourceRangeUs(segment)
+    val processors = listOf(stereo(segment.gain), resample(segment.speed)) + listOfNotNull(fx)
     return EditedMediaItem.Builder(clippedItem(segment.uri, startUs, endUs))
       .setRemoveVideo(true)
-      .setEffects(Effects(listOf(stereo(segment.gain), resample(segment.speed)), emptyList()))
+      .setEffects(Effects(processors, emptyList()))
       .build()
   }
 

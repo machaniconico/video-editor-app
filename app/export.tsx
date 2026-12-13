@@ -37,6 +37,8 @@ import { resolveCustomSizeInput, resolveOutputSize, type CustomSizeIssue } from 
 type ExportState = "settings" | "exporting" | "complete" | "error" | "unsupported";
 
 const FEATURE_LABELS: Record<string, string> = {
+  "audio.eq": "音声イコライザー",
+  "audio.fade": "音声フェード",
   "geom.crop": "クロップ",
   "geom.flip": "反転",
   "key.opacity": "透明度キーフレーム",

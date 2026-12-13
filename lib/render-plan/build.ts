@@ -4,6 +4,7 @@ import type { ExportSettings } from "../export-service";
 import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } from "../speed-ramp";
 import type { SpeedRamp } from "../speed-ramp";
 import { compileAdjustmentLooks } from "./adjustment";
+import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
 import { parseColor } from "./color";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
@@ -112,7 +113,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -170,6 +171,26 @@ function audioSegment(range: MediaRange, clipVolume: number, trackVolume: number
     gain,
     preservePitch: true,
   };
+}
+
+type AudioFxSource = Partial<Pick<TimelineClip, "audioEq" | "audioFadeIn" | "audioFadeOut">>;
+
+// One clip's audible segments share its EQ and one fade window from the first start to the last end.
+function attachAudioFx(
+  group: readonly AudioSegment[], source: AudioFxSource, skip: ReadonlySet<Feature>, fallback?: AudioFxSource,
+): void {
+  if (group.length === 0 || !(group[0].gain > 0)) return;
+  const eq = skip.has("audio.eq") ? undefined : normalizeAudioEq(source.audioEq ?? fallback?.audioEq);
+  const fade = skip.has("audio.fade") ? undefined : normalizeAudioFade(
+    source.audioFadeIn ?? fallback?.audioFadeIn,
+    source.audioFadeOut ?? fallback?.audioFadeOut,
+    group[0].start,
+    group[group.length - 1].end,
+  );
+  for (const segment of group) {
+    if (eq) segment.eq = { ...eq };
+    if (fade) segment.fade = { ...fade };
+  }
 }
 
 function textColor(value: string | undefined, fallback: RGBA): RGBA {
@@ -457,16 +478,34 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const clipAudioActive = videoTrack ? activeTracks.includes(videoTrack) : !hasSolo;
   const audioLayers: AudioLayer[] = [];
-  const clipAudio = videoSegments.flatMap((segment) => {
+  const clipAudio: AudioSegment[] = [];
+  // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
+  let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
+  const closeGroup = () => {
+    if (group) attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
+    group = undefined;
+  };
+  for (const segment of videoSegments) {
     const clip = videoClips.get(segment);
     const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+    let audio: AudioSegment[];
     if (linkedClip && mainAudioTrack) {
-      if (!mainAudioActive) return [];
-      const audio = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
-      return audio && audio.gain > 0 ? [{ ...audio, gain: Math.min(1, audio.gain) }] : [];
+      if (!mainAudioActive) continue;
+      const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
+      audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
+    } else {
+      const own = clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) : null;
+      audio = own ? [own] : [];
     }
-    return clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, videoTrack?.volume ?? 1, duration) ?? [] : [];
-  });
+    if (audio.length === 0) continue;
+    if (!group || !clip || group.clip !== clip) {
+      closeGroup();
+      group = { clip, linked: linkedClip && mainAudioTrack ? linkedClip : undefined, segments: [] };
+    }
+    group.segments.push(...audio);
+    clipAudio.push(...audio);
+  }
+  closeGroup();
   if (clipAudio.length > 0) audioLayers.push({ id: videoId, kind: "clip", segments: clipAudio });
 
   for (const track of activeTracks) {
@@ -488,6 +527,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
         pieces = segment ? [segment] : [];
       }
       if (pieces.length === 0) continue;
+      attachAudioFx(pieces, clip, skip);
 
       // A ramped clip's pieces stay together on the layer chosen for the first one.
       const layer = layers.find((segments) => segments[segments.length - 1].end <= pieces[0].start);
@@ -556,6 +596,9 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
 
   // Only segments that survived the single-layer overlap rules count, so a fully covered clip needs nothing.
   const requires: Feature[] = [];
+  const audioSegments = audioLayers.flatMap((layer) => layer.segments);
+  if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
+  if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {

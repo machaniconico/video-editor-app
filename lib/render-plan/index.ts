@@ -28,7 +28,24 @@ export {
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
 export { PlanError } from "./types";
+export {
+  AUDIO_FEATURES,
+  AUDIO_EQ_FREQUENCIES,
+  AUDIO_EQ_MAX_DB,
+  normalizeAudioEq,
+  normalizeAudioFade,
+  audioEqCoefficients,
+  createAudioEqState,
+  audioEqProcess,
+  audioFadeGain,
+  audioFadeRamps,
+  audioEqContinues,
+  audioPcm16,
+} from "./audio-fx";
+export type { AudioEqBand, AudioEqState } from "./audio-fx";
 export type {
+  AudioEq,
+  AudioFade,
   AudioLayer,
   AudioSegment,
   Feature,
