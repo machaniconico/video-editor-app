@@ -49,3 +49,11 @@ export type {
 } from "./types";
 export { REVERSE_FEATURE, REVERSE_MAX_WINDOW_US, REVERSE_MAX_SOURCE_US, reverseLimitExceeded, omitReverse } from "./reverse";
 export type { ReverseRequest, ReverseResolver } from "./reverse";
+export {
+  SPEED_RAMP_MIN_PIECE_SEC,
+  SPEED_RAMP_MAX_PIECES,
+  speedRampNominalCuts,
+  speedRampCuts,
+  speedRampRanges,
+} from "./speed-ramp";
+export type { SpeedRampCut, SpeedRampRange } from "./speed-ramp";
