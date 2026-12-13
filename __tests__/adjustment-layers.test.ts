@@ -534,22 +534,23 @@ describe("adjustment layers (Track 3A)", () => {
     const roundTripped = JSON.parse(JSON.stringify(canonical)) as VideoProject;
     expect(deriveEditorState(roundTripped).adjustmentLayers).toEqual(layers);
 
-    // (8) golden: adjustmentLayers を足しても書き出しは変わらない(D-7 / C-5)。
+    // (8) golden: 効かないレイヤーは書き出しを変えない(本 SPEC §4.2、D-7 は廃止)。
     // 既定ビルドは planJson と一致する(HEAD で 21 entry 確認済み)。omit: "v2" は geometry を落として
     // planJson とは別物になるので、同じ omit で layers 無しのプランと一致することを見る。
     let checked = 0;
     for (const file of ["plan-v1-golden.json", "plan-v2-geom-golden.json"]) {
       for (const entry of fixtureJson(file).entries) {
-        const withLayers = { ...entry.project, adjustmentLayers: layers } as VideoProject;
+        const withLayers = { ...entry.project, adjustmentLayers: layers.map((l) => ({ ...l, isVisible: false })) } as VideoProject;
         expect(JSON.stringify(buildRenderPlan(withLayers, entry.settings)), `${file}:${entry.name}`).toBe(entry.planJson);
-        expect(JSON.stringify(buildRenderPlan(withLayers, entry.settings, { omit: "v2" })), `${file}:${entry.name} omit`).toBe(
+        const visibleLayers = { ...entry.project, adjustmentLayers: layers } as VideoProject;
+        expect(JSON.stringify(buildRenderPlan(visibleLayers, entry.settings, { omit: "v2" })), `${file}:${entry.name} omit`).toBe(
           JSON.stringify(buildRenderPlan(entry.project, entry.settings, { omit: "v2" })),
         );
         checked++;
       }
     }
     expect(checked).toBeGreaterThanOrEqual(8);
-    expect(JSON.stringify(buildRenderPlan({ ...base, adjustmentLayers: layers }, settings))).toBe(JSON.stringify(buildRenderPlan(base, settings)));
+    expect(JSON.stringify(buildRenderPlan({ ...base, adjustmentLayers: layers.map((l) => ({ ...l, isVisible: false })) }, settings))).toBe(JSON.stringify(buildRenderPlan(base, settings)));
 
     // (9) migrateProject は adjustmentLayers を素通しする
     const T = "2026-01-01T00:00:00.000Z";

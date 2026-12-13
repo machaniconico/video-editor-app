@@ -1,8 +1,8 @@
 import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
+import { compileAdjustmentLooks } from "./adjustment";
 import { parseColor } from "./color";
-import { bakeProjectLook } from "./look";
 import { normalizeOpacityKeys } from "./opacity";
 import { normalizeTransformKeys } from "./transform";
 import { normalizeTransitionIn } from "./transition";
@@ -373,13 +373,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     }
   }
 
-  // The colour controls are project level, so every video segment gets the same look.
-  const look = skip.has("look.lut33") ? null : bakeProjectLook(project.filter, project.colorAdjustments);
-  if (look) {
-    for (const segment of videoSegments) segment.look = { lutId: look.lutId };
-  }
-
-  // Added after `look` to keep the segment's key order. Legacy projects have no clips to read.
+  // Legacy projects have no clips to read.
   if (!skip.has("time.freeze")) {
     for (const segment of videoSegments) {
       const clip = videoClips.get(segment);
@@ -387,6 +381,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       if (at !== undefined) segment.freeze = { at };
     }
   }
+
+  const { segments, luts } = skip.has("look.lut33")
+    ? { segments: videoSegments, luts: undefined }
+    : compileAdjustmentLooks(videoSegments, project);
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
     project.aspectRatio,
@@ -406,7 +404,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop !== "opacity"))) {
     requires.push("key.transform");
   }
-  if (look) requires.push("look.lut33");
+  if (luts) requires.push("look.lut33");
   if (stickers.length > 0) requires.push("overlay.sticker");
   if (videoSegments.some((segment) => segment.freeze)) requires.push("time.freeze");
   if (videoSegments.some((segment) => segment.transitionIn)) requires.push("trans.fade");
@@ -423,16 +421,16 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       width,
       height,
       // Key order only: plans with a look match the shared native vectors as text, others keep their bytes.
-      ...(look ? { ...encoding, ...bitrates } : { ...bitrates, ...encoding }),
+      ...(luts ? { ...encoding, ...bitrates } : { ...bitrates, ...encoding }),
       audioSampleRate: 48000,
       audioChannels: 2,
       durationSec: duration,
       background: [0, 0, 0, 1],
     },
-    videoLayers: [{ id: videoId, segments: videoSegments }],
+    videoLayers: [{ id: videoId, segments }],
     audioLayers,
     texts: buildTexts(project, width, height, duration, settings.previewWidth),
     ...(stickers.length > 0 ? { stickers } : {}),
-    ...(look ? { luts: { [look.lutId]: { size: look.size, format: look.format, data: look.data } } } : {}),
+    ...(luts ? { luts } : {}),
   };
 }

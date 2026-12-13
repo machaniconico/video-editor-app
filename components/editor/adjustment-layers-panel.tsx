@@ -46,7 +46,7 @@ export function AdjustmentLayersPanel({
         </Pressable>
       </View>
       <Text testID="adjustment-export-notice" style={[st.notice, foreground]}>
-        調整レイヤーはプレビューのみに反映され、書き出しにはまだ反映されません
+        フィルターと色調整は書き出しに反映されます。色調整はプレビューに表示されません
       </Text>
       {addDisabled && (
         <Text style={[st.notice, foreground]}>{!range ? "タイムラインが短すぎます" : `最大${MAX_ADJUSTMENT_LAYERS}件まで追加できます`}</Text>

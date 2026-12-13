@@ -1,4 +1,5 @@
 import { ExportError, type ExportErrorCode } from "./export-runner";
+import { PlanError } from "./render-plan/types";
 
 type ExportErrorMessage = {
   title: string;
@@ -95,6 +96,14 @@ const messages: Record<ExportErrorCode, ExportErrorMessage> = {
 };
 
 export function formatExportError(error: unknown): ExportErrorMessage {
+  if (error instanceof PlanError && error.code === "LUT_LIMIT") {
+    return {
+      title: "色の設定が多すぎます",
+      message: "1 本の動画で使える色の組み合わせは 8 種類までです。",
+      recoveryHint: "調整レイヤーを減らすか、同じ設定にそろえてから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   const code = error instanceof ExportError ? error.code : "E_UNKNOWN";
   const message = Object.hasOwn(messages, code) ? messages[code] : messages.E_UNKNOWN;
   return { ...message };

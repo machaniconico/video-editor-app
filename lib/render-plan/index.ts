@@ -1,5 +1,6 @@
 export { buildRenderPlan } from "./build";
 export type { BuildOptions } from "./build";
+export { ADJUSTMENT_MIN_RUN_SEC, MAX_PLAN_LUTS } from "./adjustment";
 export { normalizeOpacityKeys, opacityAt } from "./opacity";
 export { normalizeTransformKeys, transformAt, transformMatrix, transformDestPoint } from "./transform";
 export type { Affine, TransformState } from "./transform";

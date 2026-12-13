@@ -148,7 +148,7 @@ export interface StickerLayer {
 export class PlanError extends Error {
   readonly missing: readonly ReverseRequest[] | undefined;
 
-  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING", missing?: readonly ReverseRequest[]) {
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT", missing?: readonly ReverseRequest[]) {
     super(code);
     this.name = "PlanError";
     this.missing = code === "DERIVED_MISSING" ? missing : undefined;
