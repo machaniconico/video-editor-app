@@ -1,10 +1,13 @@
 package expo.modules.nativeexport
 
 import android.content.Context
+import android.media.MediaExtractor
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Log
 import android.view.SurfaceView
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoCompositorSettings
@@ -12,6 +15,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MultipleInputVideoGraph
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.CompositionPlayer
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import expo.modules.kotlin.Promise
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
@@ -270,7 +275,7 @@ internal class PreviewSession(
         val built = MediaComposition(context, plan, checkCancelled)
         media = built
         built.checkInputs()
-        val composition = built.build()
+        val composition = forPlayer(built.build(), checkCancelled)
         checkCancelled()
         Result.success(Built(built, composition, plan.output))
       } catch (error: Throwable) {
@@ -280,6 +285,63 @@ internal class PreviewSession(
       main.post { finishBuild(generation, outcome) }
     }
     if (!posted) finishBuild(generation, Result.failure(ExportFailure("E_INTERRUPTED", "Preview build worker unavailable")))
+  }
+
+  // CompositionPlayer requires every item to carry a known duration; Transformer export does not.
+  private fun forPlayer(composition: Composition, checkCancelled: () -> Unit): Composition {
+    val sourceDurations = HashMap<String, Long>()
+    fun withDuration(item: EditedMediaItem): EditedMediaItem {
+      checkCancelled()
+      if (item.durationUs != C.TIME_UNSET) return item
+      val uri = item.mediaItem.localConfiguration?.uri
+      var durationUs = C.TIME_UNSET
+      if (uri != null) {
+        val key = uri.toString()
+        durationUs = sourceDurations[key] ?: run {
+          checkCancelled()
+          sourceDurationUs(uri).also { sourceDurations[key] = it }
+        }
+      }
+      val endUs = item.mediaItem.clippingConfiguration.endPositionUs
+      if (endUs != C.TIME_END_OF_SOURCE) durationUs = maxOf(durationUs, endUs)
+      if (durationUs == C.TIME_UNSET || durationUs <= 0) throw ExportFailure("E_INPUT_UNREADABLE", "Unknown media duration")
+      return item.buildUpon().setDurationUs(durationUs).build()
+    }
+    val sequences = composition.sequences.map { sequence ->
+      EditedMediaItemSequence.Builder(sequence.editedMediaItems.map { withDuration(it) })
+        .setIsLooping(sequence.isLooping)
+        .experimentalSetForceAudioTrack(sequence.forceAudioTrack)
+        .experimentalSetForceVideoTrack(sequence.forceVideoTrack)
+        .build()
+    }
+    return Composition.Builder(sequences)
+      .setVideoCompositorSettings(composition.videoCompositorSettings)
+      .setEffects(composition.effects)
+      .experimentalSetForceAudioTrack(composition.forceAudioTrack)
+      .setTransmuxAudio(composition.transmuxAudio)
+      .setTransmuxVideo(composition.transmuxVideo)
+      .setHdrMode(composition.hdrMode)
+      .experimentalSetRetainHdrFromUltraHdrImage(composition.retainHdrFromUltraHdrImage)
+      .build()
+  }
+
+  private fun sourceDurationUs(uri: android.net.Uri): Long {
+    val extractor = MediaExtractor()
+    return try {
+      extractor.setDataSource(context, uri, null)
+      var max = C.TIME_UNSET
+      for (i in 0 until extractor.trackCount) {
+        val format = extractor.getTrackFormat(i)
+        if (format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+          max = maxOf(max, format.getLong(android.media.MediaFormat.KEY_DURATION))
+        }
+      }
+      max
+    } catch (error: Exception) {
+      C.TIME_UNSET
+    } finally {
+      extractor.release()
+    }
   }
 
   private fun finishBuild(generation: Int, outcome: Result<Built>) {
@@ -296,6 +358,7 @@ internal class PreviewSession(
     }
     outcome.onFailure { error ->
       val code = codeOf(error)
+      if (code != PreviewSessionMath.CANCELLED) Log.w(TAG, "Preview build failed generation=$generation code=$code type=${error.javaClass.simpleName}")
       if (!released) apply(PreviewSessionMath.reducePhase(phase, PreviewSessionMath.Action.BuildFinished(generation, false, code)))
     }
   }
@@ -306,13 +369,19 @@ internal class PreviewSession(
     val media = built.media
     val composition = built.composition
     val builder = CompositionPlayer.Builder(context).setLooper(Looper.getMainLooper())
-    // More than one video sequence (layer.multi, held frames) needs the multiple-input graph.
-    if (composition.videoCompositorSettings !== VideoCompositorSettings.DEFAULT) {
+    // Custom compositor settings or more than one video-carrying sequence (layer.multi, held frames)
+    // need the multiple-input graph. A sequence carries video if forced or any item keeps its video.
+    val videoSequences = composition.sequences.count { sequence ->
+      // Gap items (no local configuration) keep removeVideo = false but carry no picture.
+      sequence.forceVideoTrack || sequence.editedMediaItems.any { !it.removeVideo && it.mediaItem.localConfiguration != null }
+    }
+    if (composition.videoCompositorSettings !== VideoCompositorSettings.DEFAULT || videoSequences > 1) {
       builder.setVideoGraphFactory(MultipleInputVideoGraph.Factory())
     }
     val player = try {
       builder.build()
     } catch (error: RuntimeException) {
+      Log.w(TAG, "CompositionPlayer build failed generation=$generation type=${error.javaClass.simpleName} cause=${error.cause?.javaClass?.simpleName}")
       media.releaseImages()
       failLoad(generation, codeOf(error))
       return
@@ -344,6 +413,7 @@ internal class PreviewSession(
 
       override fun onPlayerError(error: PlaybackException) {
         if (released) return
+        Log.w(TAG, "onPlayerError generation=${next.generation} code=${error.errorCodeName} type=${error.javaClass.simpleName} cause=${error.cause?.javaClass?.simpleName}")
         val code = if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) "E_INPUT_UNREADABLE" else "E_ENCODER"
         if (preparing === next) failLoad(next.generation, code)
         else if (loaded === next) fail(next, code)
@@ -358,6 +428,7 @@ internal class PreviewSession(
       player.setComposition(composition)
       player.prepare()
     } catch (error: RuntimeException) {
+      Log.w(TAG, "setComposition/prepare failed generation=$generation type=${error.javaClass.simpleName} cause=${error.cause?.javaClass?.simpleName}")
       if (preparing === next) failLoad(generation, codeOf(error))
     }
   }
@@ -589,6 +660,7 @@ internal class PreviewSession(
   }
 
   private companion object {
+    const val TAG = "PreviewSession"
     const val TICK_MS = 100L
     const val SEEK_SETTLE_MS = 500L
     const val SEEK_POSITION_TOLERANCE_MS = 250L

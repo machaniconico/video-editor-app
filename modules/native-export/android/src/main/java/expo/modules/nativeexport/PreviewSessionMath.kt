@@ -5,10 +5,9 @@ package expo.modules.nativeexport
 internal object PreviewSessionMath {
   const val CANCELLED = "E_CANCELLED"
 
-  // The only switch for Android preview features (SPEC 9.1). A feature is listed here only after its
-  // real-device probe (SPEC 13.2, app/dv-preview.tsx) passed. No probe has passed yet, so every plan reports
-  // `missing-features` and the editor keeps the expo-video + paused-frame path. `preview.speed`, `time.freeze`,
-  // `audio.fade` and `overlay.sticker` must never be listed (SPEC 2.2).
+  // SPEC 13.2 requires DV-A-1 and DV-A-7–9 to pass before advertising Android preview.
+  // DV-A-9 on emulator-5554 produced matching media streams but different MP4 creation
+  // and modification timestamps, failing the full-file byte equality check.
   val PREVIEW_CAPABILITIES: List<String> = emptyList()
 
   // --- time (7.1) ---
