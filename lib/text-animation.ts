@@ -232,7 +232,7 @@ function sanitizeDuration(animation: TextAnimation | undefined): number {
 }
 
 /** Entrance / exit lengths, each capped at the clip and scaled down together (overflow-safe) if they still collide. */
-function resolveDurations(overlay: TextAnimationInput, clipDuration: number): { inDur: number; outDur: number } {
+export function resolveDurations(overlay: TextAnimationInput, clipDuration: number): { inDur: number; outDur: number } {
   let inDur = Math.min(sanitizeDuration(overlay.animationIn), clipDuration);
   let outDur = Math.min(sanitizeDuration(overlay.animationOut), clipDuration);
   const maxD = Math.max(inDur, outDur);

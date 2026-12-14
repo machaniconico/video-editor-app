@@ -1,3 +1,4 @@
+import { expandBezierKeys, validBezier, type BezierPoints } from "./bezier-expand";
 import type { Sec, SegmentKey, TransformKey, TransformProp } from "./types";
 
 export interface TransformState {
@@ -30,9 +31,12 @@ export function normalizeTransformKeys(raw: unknown, clipOffset: Sec): Transform
   const groups: Record<TransformProp, Map<Sec, TransformKey>> = {
     x: new Map(), y: new Map(), scale: new Map(), rotation: new Map(),
   };
+  const curves: Record<TransformProp, Map<Sec, BezierPoints | undefined>> = {
+    x: new Map(), y: new Map(), scale: new Map(), rotation: new Map(),
+  };
   for (const entry of raw) {
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const { property: prop, time, value, easing } = entry as Record<string, unknown>;
+    const { property: prop, time, value, easing, bezier } = entry as Record<string, unknown>;
     if (prop !== "x" && prop !== "y" && prop !== "scale" && prop !== "rotation") continue;
     if (typeof time !== "number" || typeof value !== "number" ||
         !Number.isFinite(time) || !Number.isFinite(value)) continue;
@@ -42,10 +46,16 @@ export function normalizeTransformKeys(raw: unknown, clipOffset: Sec): Transform
     const v = Math.max(min, Math.min(value, max)) / (prop === "rotation" ? 1 : 100);
     const ease = easing === "ease-in" || easing === "ease-out" || easing === "ease-in-out" ? easing : "linear";
     groups[prop].set(t, { prop, t: t || 0, v: v || 0, ease });
+    curves[prop].set(t, validBezier(easing, bezier));
   }
   return PROPS.flatMap((prop) => {
     const keys = [...groups[prop].values()];
-    return keys.some((key) => key.v !== IDENTITY[prop]) ? keys.sort((a, b) => a.t - b.t) : [];
+    if (!keys.some((key) => key.v !== IDENTITY[prop])) return [];
+    keys.sort((a, b) => a.t - b.t);
+    const [min, max] = RANGES[prop];
+    const scale = prop === "rotation" ? 1 : 100;
+    return expandBezierKeys(keys, keys.map((key) => curves[prop].get(key.t)), [min / scale, max / scale],
+      (t, v, ease) => ({ prop, t, v, ease }));
   });
 }
 
