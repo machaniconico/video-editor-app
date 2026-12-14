@@ -1,4 +1,4 @@
-export { buildRenderPlan } from "./build";
+export { buildRenderPlan, planDuckSources } from "./build";
 export type { BuildOptions } from "./build";
 export { ADJUSTMENT_MIN_RUN_SEC, MAX_PLAN_LUTS } from "./adjustment";
 export { normalizeOpacityKeys, opacityAt } from "./opacity";
@@ -46,7 +46,24 @@ export {
   audioPcm16,
 } from "./audio-fx";
 export type { AudioEqBand, AudioEqState } from "./audio-fx";
+export {
+  AUDIO_DUCK_FEATURE,
+  MAX_DUCK_POINTS,
+  DUCK_ATTACK_SEC,
+  DUCK_RELEASE_SEC,
+  DUCK_DEFAULT_AMOUNT,
+  DUCK_STEPS,
+  normalizeDuckAmount,
+  duckDepth,
+  normalizeDuckSpeech,
+  duckGainAt,
+  buildDuckPoints,
+  duckPointGain,
+  audioDuckProcess,
+} from "./audio-duck";
+export type { DuckInput, DuckRange, DuckSource } from "./audio-duck";
 export type {
+  AudioDuck,
   AudioEq,
   AudioFade,
   AudioLayer,

@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, DevSettings, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
+import { loadAudioWaveform } from "@/lib/audio-waveform";
 import { DEFAULT_COLOR_ADJUSTMENTS, type AdjustmentLayer, type TimelineClip, type VideoProject } from "@/lib/editor-context";
+import { resolveDuckingSpeechIntervals } from "@/lib/export-ducking";
 import type { ExportSettings } from "@/lib/export-service";
 import type { FrameImage } from "@/lib/preview/paused-frame";
-import { buildRenderPlan, PlanError, type ReverseRequest } from "@/lib/render-plan";
+import { buildRenderPlan, PlanError, planDuckSources, type ReverseRequest } from "@/lib/render-plan";
 import { reverseRequestKey } from "@/lib/render-plan/reverse";
 import type { AudioSegment, RenderPlan, StickerLayer, TextLayer, VideoSegment } from "@/lib/render-plan/types";
 import NativeExport from "@/modules/native-export";
@@ -35,6 +37,9 @@ const layerMultiVectors: Pick<LayerMultiVectors, "cases" | "frameCases"> =
 type AudioFxVectors = typeof import("@/modules/native-export/test-vectors/audio-fx-v2-dv.json");
 const audioFxVectors: Pick<AudioFxVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/audio-fx-v2-dv.json") : { cases: [], frameCases: [] };
+type AudioDuckVectors = typeof import("@/modules/native-export/test-vectors/audio-duck-v2-dv.json");
+const audioDuckVectors: Pick<AudioDuckVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/audio-duck-v2-dv.json") : { cases: [], frameCases: [] };
 
 function stickerCases() {
   const duration = 3;
@@ -145,6 +150,7 @@ const planVectors = {
   transition: transitionVectors,
   "trans-motion": motionVectors,
   "audio-fx": audioFxVectors,
+  "audio-duck": audioDuckVectors,
   chroma: chromaVectors,
   "layer-multi": layerMultiVectors,
   sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
@@ -838,6 +844,59 @@ async function runKeyFrameCase(
   if (cleanup?.after?.includes(entry.name)) recordSnapshot(dir, native, entry.name);
 }
 
+type DuckResolveSpec = { project: unknown; settings: unknown; omit?: string[] };
+type BuildOptions = NonNullable<Parameters<typeof buildRenderPlan>[2]>;
+
+// AD-DV-05..08: the same front half as the export runner (SPEC 5.3), with every step logged. The plan sent to
+// native.export and its control (the same build without options.duck) are both exported for the checker.
+async function runDuckResolve(dir: Directory, native: KeyNative, name: string, spec: DuckResolveSpec, id: string) {
+  const project = JSON.parse(resolvedJson(dir, spec.project)) as VideoProject;
+  const settings = spec.settings as ExportSettings;
+  const started = performance.now();
+  const events: { type: "renderReverse" | "readWaveform"; uri: string; atMs: number }[] = [];
+  const stamp = (type: "renderReverse" | "readWaveform", uri: string) =>
+    events.push({ type, uri: uri.split("/").pop() ?? uri, atMs: performance.now() - started });
+  let options: BuildOptions = spec.omit ? { omit: spec.omit } : {};
+  const requests: ReverseRequest[] = [];
+  try {
+    buildRenderPlan(project, settings, options);
+  } catch (error) {
+    if (!(error instanceof PlanError) || error.code !== "DERIVED_MISSING" || !error.missing?.length) throw error;
+    requests.push(...error.missing);
+  }
+  const files = requests.map((_request, index) => new File(dir, `derived_${name}${index ? `_${index + 1}` : ""}.mp4`));
+  for (const file of files) if (file.exists) file.delete();
+  const uris = new Map(requests.map((request, index) => [reverseRequestKey(request), files[index].uri]));
+  if (requests.length) options = { ...options, derived: (request) => uris.get(reverseRequestKey(request)) };
+  const control = buildRenderPlan(project, settings, options);
+  const sources = planDuckSources(project, settings, options);
+  try {
+    for (const [index, request] of requests.entries()) {
+      if (native.reverseVersion !== 1 || !native.renderReverse) throw new Error("reverseVersion 1 is unavailable");
+      await native.renderReverse(request.uri, request.inUs, request.outUs, files[index].uri, `${id}-derived-${index}`);
+      stamp("renderReverse", files[index].uri);
+    }
+    const speech = await resolveDuckingSpeechIntervals(sources, (uri) => {
+      stamp("readWaveform", uri);
+      return loadAudioWaveform(uri);
+    });
+    const plan = speech.length > 0 ? buildRenderPlan(project, settings, { ...options, duck: { speech } }) : control;
+    const planJson = JSON.stringify(plan);
+    const controlJson = JSON.stringify(control);
+    new File(dir, `plan_${name}.json`).write(planJson);
+    new File(dir, `plan_${name}_ctl.json`).write(controlJson);
+    const outcome = await settleKeyExport(native, planJson, new File(dir, `out_${name}.mp4`), id);
+    const controlOutcome = await settleKeyExport(native, controlJson, new File(dir, `out_${name}_ctl.mp4`), `${id}-ctl`);
+    return {
+      ...outcome, filesAfter: outputFiles(dir, name),
+      control: { ...controlOutcome, filesAfter: outputFiles(dir, `${name}_ctl`) },
+      resolve: { sources, events, speech, rebuilt: speech.length > 0 },
+    };
+  } finally {
+    for (const file of files) if (file.exists) file.delete();
+  }
+}
+
 async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof planVectors, name: string) {
   const vectors = planVectors[set];
   const frame = vectors.frameCases.find((candidate) => candidate.name === name);
@@ -847,7 +906,10 @@ async function runPlanCase(dir: Directory, native: KeyNative, set: keyof typeof 
   if (logFile.exists) logFile.delete();
   const id = `dv-${set}-${name}-${Date.now()}`;
   let details;
-  if (frame && "plan" in entry) {
+  const duckResolve = (entry as unknown as { resolve?: DuckResolveSpec }).resolve;
+  if (duckResolve) {
+    details = await runDuckResolve(dir, native, name, duckResolve, id);
+  } else if (frame && "plan" in entry) {
     const json = resolvedJson(dir, { ...entry.plan, texts: [] });
     const specs = "frames" in frame
       ? frame.frames.map((index) => frameAttempt(name, index))
@@ -1072,7 +1134,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
       : planSet === "adjust"
         ? "Documents/dv-adjust に counter.mp4、tone_a.mp4、tone_b.mp4、short_video.mp4 を配置してください。"
-        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
+        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -1136,6 +1198,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     transition: "フェード切替検証",
     "trans-motion": "ワイプ・スライド・ズーム切替検証",
     "audio-fx": "音声イコライザー・フェード検証",
+    "audio-duck": "自動ダッキング検証",
     chroma: "クロマキー書き出し検証",
     "layer-multi": "映像トラック重ね合わせ書き出し検証",
     sticker: "ステッカー書き出し検証",
@@ -1189,7 +1252,7 @@ export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
   if (set === "trans-motion" || set === "transition-motion") return <KeyVerifyScreen key="trans-motion" planSet="trans-motion" />;
-  if (set === "audio-fx" || set === "chroma" || set === "layer-multi") return <KeyVerifyScreen key={set} planSet={set} />;
+  if (set === "audio-fx" || set === "audio-duck" || set === "chroma" || set === "layer-multi") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;

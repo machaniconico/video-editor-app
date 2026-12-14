@@ -332,8 +332,8 @@ describe("共有ベクタ: プラン・capabilities・窓・種の判定 (TM-01�
   it("TM-09 capabilities と種・ズーム量", () => {
     loadMotion();
     const vectors = loadVectors();
-    expect(vectors.capabilities).toStrictEqual(["audio.eq", "audio.fade", "fx.chroma", ...NINE, "layer.multi"].sort());
-    expect(vectors.capabilities.length).toBe(13);
+    expect(vectors.capabilities).toStrictEqual(["audio.duck", "audio.eq", "audio.fade", "fx.chroma", ...NINE, "layer.multi"].sort());
+    expect(vectors.capabilities.length).toBe(14);
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
     expect(vectors.types).toStrictEqual(MOTION);
     expect(vectors.zoomGain).toBe(1);

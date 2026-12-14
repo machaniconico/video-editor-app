@@ -3,6 +3,7 @@
   "source": ".omc/plans/render-plan-v2-layer-multi-spec.md sections 4, 11.2 and 13.2",
   "description": "Device vectors for multi-layer video (layer.multi) export (spec 13.2). Plans are stored (templates over file://{DIR}/<fixture>.mp4); LM-DV-17 and LM-DV-18 are the only `build` cases (two visible video tracks, array order = bottom to top). LM-DV-19 (cadence) and the LM-DV-F0/SELF/LOG gates are not cases: they are the `cadence` and `f0` members and logContract below. LM-DV-07 inlines the table ROTGBR ((r,g,b) -> (g,b,r), 33^3 u8rgb, lutId = SHA-256 of the bytes) because the generic plan path of app/dv-export.tsx does not expand {{blob}} placeholders. Layers are bottom first; every overlay carries no transitionIn; 4 layers is the limit.",
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",

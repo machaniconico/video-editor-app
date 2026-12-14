@@ -51,6 +51,8 @@ struct Segment: Equatable {
   var fade: AudioFade? = nil
   // Video segments of a v2 plan only. See ChromaKeyMath.
   var chroma: ChromaKey? = nil
+  // Audio segments of a v2 plan only. See AudioFxMath.duckGain.
+  var duck: AudioDuck? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -66,6 +68,17 @@ struct AudioFade: Equatable {
   let end: Double
   let inSec: Double
   let outSec: Double
+}
+
+// One node of the duck envelope: plan time `t`, gain `g` in [0, 1].
+struct DuckPoint: Equatable {
+  let t: Double
+  let g: Double
+}
+
+// Piecewise-linear gain over the segment, from `start` to `end`, strictly ascending and never all 1.
+struct AudioDuck: Equatable {
+  let points: [DuckPoint]
 }
 
 // The segment's picture pixels pass through the table `RenderPlan.luts[lutId]`.
@@ -146,8 +159,8 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
-    "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
+    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform",
+    "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
@@ -209,6 +222,7 @@ enum PlanParser {
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     // `requires` must name exactly the features the plan uses.
     var used = Set<String>()
+    if audio.contains(where: { $0.contains { $0.duck != nil } }) { used.insert(AudioFxMath.duckFeature) }
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
     if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
@@ -746,11 +760,38 @@ enum PlanParser {
         guard audio else { throw invalid }
         fade = try parseFade(segment["fade"], start: start, end: end)
       }
+      // `duck` follows the same rules as `eq`.
+      var duck: AudioDuck?
+      if v2, segment.keys.contains("duck") {
+        guard audio else { throw invalid }
+        duck = try parseDuck(segment["duck"], start: start, end: end)
+      }
       previousEnd = end
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
-                     transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma)
+                     transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
+                     duck: duck)
     }
+  }
+
+  // SPEC audio-duck 3.3: 2...maxDuckPoints pairs [t, g], from `start` to `end`, strictly ascending, not all 1.
+  private static func parseDuck(_ value: Any?, start: Double, end: Double) throws -> AudioDuck {
+    guard let members = value as? JSONObject, Set(members.keys) == ["points"],
+          let raw = members["points"] as? [Any], (2...AudioFxMath.maxDuckPoints).contains(raw.count) else {
+      throw invalid
+    }
+    // `+ 0` turns -0 into +0.
+    let points = try raw.map { item -> DuckPoint in
+      guard let pair = item as? [Any], pair.count == 2 else { throw invalid }
+      let t = try number(pair[0])
+      let g = try number(pair[1])
+      guard (0...1).contains(g) else { throw invalid }
+      return DuckPoint(t: t + 0, g: g + 0)
+    }
+    guard points[0].t == start, points[points.count - 1].t == end,
+          zip(points, points.dropFirst()).allSatisfy({ $0.t < $1.t }),
+          points.contains(where: { $0.g != 1 }) else { throw invalid }
+    return AudioDuck(points: points)
   }
 
   private static func parseEq(_ value: Any?) throws -> AudioEq {

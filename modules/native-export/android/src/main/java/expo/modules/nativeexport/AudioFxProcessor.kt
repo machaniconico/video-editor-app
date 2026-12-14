@@ -25,7 +25,7 @@ internal class AudioFxRun {
   }
 }
 
-// EQ then fade on the output of [stereo(gain), resample(speed)]. The math is AudioFxMath.process.
+// EQ, then fade and duck, on the output of [stereo(gain), resample(speed)]. The math is AudioFxMath.process.
 //
 // Media3 contract: configure() only stages the new format (onConfigure validates it); flush() promotes it to
 // inputAudioFormat and calls onFlush. Input queued before that flush still belongs to the previous format, so the
@@ -85,7 +85,7 @@ internal class AudioFxProcessor(
   }
 
   private fun process(input: ByteBuffer, output: ByteBuffer, state: AudioFxMath.EqState): Int =
-    AudioFxMath.process(input, output, float, channels, sampleRate, frames, segment.start, biquads, segment.fade, state)
+    AudioFxMath.process(input, output, float, channels, sampleRate, frames, segment.start, biquads, segment.fade, state, segment.duck)
 
   override fun onFlush() {
     // inputAudioFormat is now the format staged by the last configure().

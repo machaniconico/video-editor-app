@@ -9,6 +9,7 @@
   },
   "fps": 30,
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",

@@ -1,15 +1,18 @@
 import AVFoundation
 import MediaToolbox
 
-// audio.eq on one composition track copy: a PreEffects MTAudioProcessingTap driven by a fixed table of
+// audio.eq and audio.duck on one composition track copy: a PreEffects MTAudioProcessingTap driven by a fixed table of
 // the segments inserted into that track (SPEC 7.2, configuration T). The table is immutable after
-// creation. The fade is a volume ramp and never passes through here.
+// creation. The duck gain follows the EQ here (audio-duck SPEC 8.2); the fade is a volume ramp and never passes
+// through here.
 //
 // Ownership: clientInfo is an unretained pointer to this object. The init callback retains it into
 // the tap storage and finalize releases it exactly once. If creation fails before init runs, nothing
 // was retained. The created tap itself is ARC-managed (the SDK annotates the out parameter as retained). Coefficients and state are allocated in prepare; process neither allocates, locks nor logs.
 final class AudioFxTap {
   let entries: [AudioFxMath.TapEntry]
+  // The duck points of each entry (empty without a duck), fixed at creation so process only reads them.
+  private let ducks: [[DuckPoint]]
 
   // Set by prepare (unsupported format) or process (no usable time range) on the tap's render thread and read
   // by MediaPipeline on another thread, so every access is a lock-free full-barrier atomic. Swift.Atomic needs
@@ -26,6 +29,7 @@ final class AudioFxTap {
 
   init(entries: [AudioFxMath.TapEntry]) {
     self.entries = entries
+    ducks = entries.map { $0.duck?.points ?? [] }
     failureFlag = .allocate(capacity: 1)
     failureFlag.initialize(to: 0)
   }
@@ -152,22 +156,28 @@ final class AudioFxTap {
         if !carries { state.reset() }
         current = index
       }
-      if let index, entries[index].eq != nil {
+      if let index, entries[index].eq != nil || entries[index].duck != nil {
         let table = biquads[index]
+        let duck = ducks[index]
         let span = end - frame
+        // Frame times on the composition clock, as the entry lookup above sees them.
+        let firstTime = startSec + Double(frame) * durationSec / Double(count)
+        let timeStep = durationSec / Double(count)
         if interleaved {
           if let data = list.first?.mData {
             let base = data.advanced(by: frame * channels * bytes)
             for channel in 0..<channels {
-              AudioFxMath.equalize(base, format: format, frames: span, stride: channels, offset: channel,
-                                   channel: channel, biquads: table, state: &state)
+              AudioFxMath.process(base, format: format, frames: span, stride: channels, offset: channel,
+                                  channel: channel, biquads: table, state: &state,
+                                  duck: duck, firstTime: firstTime, timeStep: timeStep)
             }
           }
         } else {
           for channel in 0..<min(channels, list.count) {
             guard let data = list[channel].mData else { continue }
-            AudioFxMath.equalize(data.advanced(by: frame * bytes), format: format, frames: span, stride: 1, offset: 0,
-                                 channel: channel, biquads: table, state: &state)
+            AudioFxMath.process(data.advanced(by: frame * bytes), format: format, frames: span, stride: 1, offset: 0,
+                                channel: channel, biquads: table, state: &state,
+                                duck: duck, firstTime: firstTime, timeStep: timeStep)
           }
         }
       }

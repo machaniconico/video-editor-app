@@ -37,6 +37,7 @@ import { resolveCustomSizeInput, resolveOutputSize, type CustomSizeIssue } from 
 type ExportState = "settings" | "exporting" | "complete" | "error" | "unsupported";
 
 const FEATURE_LABELS: Record<string, string> = {
+  "audio.duck": "自動ダッキング",
   "audio.eq": "音声イコライザー",
   "audio.fade": "音声フェード",
   "fx.chroma": "クロマキー（背景透過）",

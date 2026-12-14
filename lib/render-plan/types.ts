@@ -6,7 +6,7 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -121,6 +121,13 @@ export interface AudioSegment {
   eq?: AudioEq;
   /** Present with "audio.fade" in requires. The clip's audible window in plan seconds, the same on every piece. */
   fade?: AudioFade;
+  /** Present with "audio.duck" in requires. Spans exactly `[start, end]`, never all 1. */
+  duck?: AudioDuck;
+}
+
+/** Piecewise-linear gain over the segment, [plan seconds, gain]. Never all 1. */
+export interface AudioDuck {
+  points: [Sec, number][];
 }
 
 export interface AudioEq {
@@ -172,7 +179,7 @@ export interface StickerLayer {
 export class PlanError extends Error {
   readonly missing: readonly ReverseRequest[] | undefined;
 
-  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT" | "LAYER_LIMIT", missing?: readonly ReverseRequest[]) {
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT" | "LAYER_LIMIT" | "DUCK_LIMIT", missing?: readonly ReverseRequest[]) {
     super(code);
     this.name = "PlanError";
     this.missing = code === "DERIVED_MISSING" ? missing : undefined;

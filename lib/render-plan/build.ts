@@ -5,6 +5,16 @@ import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } 
 import type { SpeedRamp } from "../speed-ramp";
 import { MAX_PLAN_LUTS, compileAdjustmentLooks } from "./adjustment";
 import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
+import {
+  AUDIO_DUCK_FEATURE,
+  DUCK_STEPS,
+  MAX_DUCK_POINTS,
+  buildDuckPoints,
+  normalizeDuckAmount,
+  normalizeDuckSpeech,
+  type DuckInput,
+  type DuckSource,
+} from "./audio-duck";
 import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
@@ -22,6 +32,8 @@ import type { AudioLayer, AudioSegment, Feature, LutEntry, RenderPlan, RGBA, Sti
 export interface BuildOptions {
   omit?: readonly string[] | "v2";
   derived?: ReverseResolver;
+  /** Speech in plan seconds. Without it `autoDuck` is never read. */
+  duck?: DuckInput;
 }
 
 type SegmentGeom = NonNullable<VideoSegment["geom"]>;
@@ -115,7 +127,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -193,6 +205,45 @@ function attachAudioFx(
     if (eq) segment.eq = { ...eq };
     if (fade) segment.fade = { ...fade };
   }
+}
+
+type AudioDuckSource = Partial<Pick<TimelineClip, "autoDuck" | "autoDuckAmount">>;
+
+/** One clip's audible segments with its resolved ducking fields. */
+interface DuckGroup {
+  segments: readonly AudioSegment[];
+  autoDuck: unknown;
+  amount: unknown;
+}
+
+function duckGroup(segments: readonly AudioSegment[], source: AudioDuckSource, fallback?: AudioDuckSource): DuckGroup {
+  return {
+    segments,
+    autoDuck: source.autoDuck ?? fallback?.autoDuck,
+    amount: source.autoDuckAmount ?? fallback?.autoDuckAmount,
+  };
+}
+
+// A group ducks when it is audible, opted in, and its amount is above zero.
+function ducks(group: DuckGroup): boolean {
+  return group.segments.length > 0 && group.segments[0].gain > 0 && group.autoDuck === true &&
+    normalizeDuckAmount(group.amount) > 0;
+}
+
+// The finest knot count at which every segment of the group fits; the points go on the segments not left at 1.
+function attachAudioDuck(group: DuckGroup, speech: ReturnType<typeof normalizeDuckSpeech>): void {
+  if (!ducks(group) || speech.length === 0) return;
+  const amount = normalizeDuckAmount(group.amount);
+  for (const steps of DUCK_STEPS) {
+    const results = group.segments.map((segment) => buildDuckPoints(speech, amount, segment.start, segment.end, steps));
+    if (results.some((points) => points && points.length > MAX_DUCK_POINTS)) continue;
+    group.segments.forEach((segment, index) => {
+      const points = results[index];
+      if (points) segment.duck = { points };
+    });
+    return;
+  }
+  throw new PlanError("DUCK_LIMIT");
 }
 
 function textColor(value: string | undefined, fallback: RGBA): RGBA {
@@ -369,7 +420,30 @@ function byOffset(a: TimelineClip, b: TimelineClip): number {
 }
 
 export function buildRenderPlan(project: ProjectInput, settings: ExportSettings, options?: BuildOptions): RenderPlan {
+  return compilePlan(project, settings, options).plan;
+}
+
+/**
+ * The speech sources ducking listens to: the audible segments of `buildRenderPlan` without `duck`, outside
+ * every `autoDuck` group, in plan order. Empty when ducking is omitted or no clip would duck.
+ */
+export function planDuckSources(project: ProjectInput, settings: ExportSettings, options?: BuildOptions): DuckSource[] {
+  if (omitted(options).has(AUDIO_DUCK_FEATURE)) return [];
+  const { plan, duckGroups } = compilePlan(project, settings, { ...options, duck: undefined }, true);
+  if (!duckGroups.some(ducks)) return [];
+  const ducked = new Set(duckGroups.filter((group) => group.autoDuck === true).flatMap((group) => group.segments));
+  return plan.audioLayers.flatMap((layer) => layer.segments)
+    .filter((segment) => !ducked.has(segment) && segment.gain > 0)
+    .map(({ uri, start, end, sourceIn, sourceOut, speed, gain }) => ({ uri, start, end, sourceIn, sourceOut, speed, gain }));
+}
+
+function compilePlan(
+  project: ProjectInput, settings: ExportSettings, options?: BuildOptions, collectDuckGroups = false,
+): { plan: RenderPlan; duckGroups: DuckGroup[] } {
   const skip = omitted(options);
+  // `autoDuck` / `autoDuckAmount` are read only when ducking is requested (or planDuckSources asks for the groups).
+  const duckActive = options?.duck !== undefined && !skip.has(AUDIO_DUCK_FEATURE);
+  const readDuck = duckActive || (collectDuckGroups && !skip.has(AUDIO_DUCK_FEATURE));
   const tracks = flattenCompoundClips(project.tracks ?? []);
   const availableTracks = tracks.filter((track) => !track.isMuted && !track.isHidden);
   const hasSolo = availableTracks.some((track) => track.isSolo);
@@ -513,6 +587,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   }
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const audioLayers: AudioLayer[] = [];
+  const duckGroups: DuckGroup[] = [];
 
   // The sound of one video layer's own clips, or of their linked clips on the first audio track.
   function clipAudioSegments(segments: readonly VideoSegment[], track: Track | undefined): AudioSegment[] {
@@ -521,7 +596,10 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
     let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
     const closeGroup = () => {
-      if (group) attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
+      if (group) {
+        attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
+        if (readDuck) duckGroups.push(duckGroup(group.segments, group.clip ?? {}, group.linked));
+      }
       group = undefined;
     };
     for (const segment of segments) {
@@ -572,6 +650,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       }
       if (pieces.length === 0) continue;
       attachAudioFx(pieces, clip, skip);
+      if (readDuck) duckGroups.push(duckGroup(pieces, clip));
 
       // A ramped clip's pieces stay together on the layer chosen for the first one.
       const layer = layers.find((segments) => segments[segments.length - 1].end <= pieces[0].start);
@@ -605,6 +684,12 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
       const segment = audioSegment(range, voice.volume, 1, duration);
       if (segment) audioLayers.push({ id: `voice-over-${index}`, kind: "voiceOver", segments: [segment] });
     }
+  }
+
+  // Legacy `bgmTrack` and `voiceOvers` have no ducking fields, so they never form a group.
+  if (duckActive) {
+    const speech = normalizeDuckSpeech((options.duck as { speech?: unknown } | null)?.speech);
+    for (const group of duckGroups) attachAudioDuck(group, speech);
   }
 
   // Legacy projects have no clips to read.
@@ -663,6 +748,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
   const requires: Feature[] = [];
   const videoSegments = layers.flatMap((layer) => layer.segments);
   const audioSegments = audioLayers.flatMap((layer) => layer.segments);
+  if (audioSegments.some((segment) => segment.duck)) requires.push(AUDIO_DUCK_FEATURE);
   if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
   if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);
@@ -686,7 +772,7 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     fps: settings.fps === 24 || settings.fps === 60 ? settings.fps : 30,
     videoCodec: settings.codec === "h265" ? "hevc" : "h264",
   };
-  return {
+  const plan: RenderPlan = {
     version: requires.length > 0 ? 2 : 1,
     ...(requires.length > 0 ? { requires } : {}),
     output: {
@@ -705,4 +791,5 @@ export function buildRenderPlan(project: ProjectInput, settings: ExportSettings,
     ...(stickers.length > 0 ? { stickers } : {}),
     ...(luts ? { luts } : {}),
   };
+  return { plan, duckGroups };
 }

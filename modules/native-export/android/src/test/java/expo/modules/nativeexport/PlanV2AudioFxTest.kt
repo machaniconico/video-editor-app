@@ -96,13 +96,13 @@ class PlanV2AudioFxTest {
   private fun AudioEq?.unsigned(): AudioEq? = this?.let { AudioEq(it.lowDb + 0.0, it.midDb + 0.0, it.highDb + 0.0) }
 
   private val elevenCapabilities = listOf(
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
+    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
     "time.freeze", "trans.fade", "trans.motion"
   )
 
   // The rejecting groups of SPEC 11.3 and the ids each one must contain.
   private val requiredInvalid: Map<String, List<String>> = mapOf(
-    "unknown-feature" to listOf("future_audio_duck", "future_and_eq_with_broken_eq"),
+    "unknown-feature" to listOf("future_audio_zzz", "future_and_eq_with_broken_eq"),
     "version" to listOf("v1_with_requires", "v2_without_requires"),
     "requires-mismatch" to listOf(
       "eq_without_requires", "requires_without_eq", "fade_without_requires", "requires_without_fade", "eq_with_fade_requires",
@@ -280,7 +280,7 @@ class PlanV2AudioFxTest {
 
   @Test fun AF_AND_09_capabilitiesExact() {
     assertEquals("literal ascending, no sort", elevenCapabilities, PlanParser.capabilities)
-    assertEquals("no duplicates and nothing extra", 13, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 14, PlanParser.capabilities.size)
     assertEquals("vector file", elevenCapabilities, root.getAsJsonArray("capabilities").map { it.asString })
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures)
     assertEquals(2, PlanParser.supportedFeatures.size)

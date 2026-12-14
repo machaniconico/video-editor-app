@@ -177,12 +177,12 @@ function loadGolden(): GoldenFile {
 describe("共有ベクタ: capabilities と規模 (LM-01 / LM-C-11)", () => {
   it("LM-01 capabilities: 13 名・昇順・layer.multi は index 7・ベクタと一致", () => {
     const v = loadVectors();
-    expect(v.capabilities).toStrictEqual(THIRTEEN);
-    expect(v.capabilities).toHaveLength(13);
+    expect(v.capabilities).toStrictEqual(["audio.duck", ...THIRTEEN]);
+    expect(v.capabilities).toHaveLength(14);
     expect([...v.capabilities].sort()).toStrictEqual(v.capabilities);
-    expect(v.capabilities[7]).toBe("layer.multi");
-    expect(v.capabilities[6]).toBe("key.transform");
-    expect(v.capabilities[8]).toBe("look.lut33");
+    expect(v.capabilities[8]).toBe("layer.multi");
+    expect(v.capabilities[7]).toBe("key.transform");
+    expect(v.capabilities[9]).toBe("look.lut33");
     expect(v.maxLayers).toBe(4);
   });
 
