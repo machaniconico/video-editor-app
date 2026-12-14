@@ -40,6 +40,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "audio.duck": "自動ダッキング",
   "audio.eq": "音声イコライザー",
   "audio.fade": "音声フェード",
+  "fx.blend": "ブレンドモード",
   "fx.chroma": "クロマキー（背景透過）",
   "geom.crop": "クロップ",
   "geom.flip": "反転",

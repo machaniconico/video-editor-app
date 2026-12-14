@@ -181,9 +181,12 @@ final class MediaPipeline {
   }
 
   static func failure(_ error: Error?, defaultCode: String = "E_ENCODER") -> ExportFailure {
+    if let failure = ExportFailure.find(in: error) { return failure }
     var code = defaultCode
     var wrapped = error as NSError?
+    var visited = Set<ObjectIdentifier>()
     while let current = wrapped {
+      if !visited.insert(ObjectIdentifier(current)).inserted { break }
       if current.domain == AVFoundationErrorDomain {
         switch current.code {
         case AVError.encoderNotFound.rawValue, AVError.decoderNotFound.rawValue:
