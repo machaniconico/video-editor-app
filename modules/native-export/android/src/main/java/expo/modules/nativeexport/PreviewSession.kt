@@ -272,7 +272,7 @@ internal class PreviewSession(
       val outcome: Result<Built> = try {
         checkCancelled()
         val plan = PlanParser.parse(json)
-        val built = MediaComposition(context, plan, checkCancelled)
+        val built = MediaComposition(context, plan, checkCancelled, forPreview = true)
         media = built
         built.checkInputs()
         val composition = forPlayer(built.build(), checkCancelled)

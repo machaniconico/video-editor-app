@@ -18,6 +18,7 @@ import {
   type RealtimePreviewState,
 } from "@/lib/preview/realtime-preview";
 import { createEditorRealtimePreview } from "@/lib/preview/realtime-preview-service";
+import { bytesEqual, normalizeMp4Times } from "@/lib/preview/mp4-normalize";
 import { buildRenderPlan } from "@/lib/render-plan";
 import NativeExport, { addPreviewEventListener } from "@/modules/native-export";
 
@@ -337,8 +338,27 @@ function DVPreviewScreen() {
       if (!mounted.current) return;
       const controlBytes = control.size;
       const controlMd5 = control.md5;
-      const matches = bytes > 0 && bytes === controlBytes && md5 !== null && md5 === controlMd5;
-      record("export-control", { ...controlResult, bytes: controlBytes, md5: controlMd5, matches });
+      const contendedBytes = await output.bytes();
+      const controlFileBytes = await control.bytes();
+      let normalizedMatches: boolean;
+      let normalizedBoxes = 0;
+      let matches: boolean;
+      if (Platform.OS === "android") {
+        // SPEC 13.2 DV-A-9: two Android exports differ only in the mvhd / tkhd / mdhd creation and modification
+        // times, so compare the files byte for byte with those fields zeroed.
+        const exported = normalizeMp4Times(contendedBytes);
+        const controlled = normalizeMp4Times(controlFileBytes);
+        normalizedMatches = bytesEqual(exported.bytes, controlled.bytes);
+        normalizedBoxes = Math.min(exported.boxes, controlled.boxes);
+        matches = bytes > 0 && bytes === controlBytes && normalizedMatches && normalizedBoxes >= 3;
+      } else {
+        // SPEC 13.1 DV-I-9 (iOS): strict raw byte equality, no timestamp normalization.
+        normalizedMatches = bytesEqual(contendedBytes, controlFileBytes);
+        matches = bytes > 0 && bytes === controlBytes && md5 === controlMd5 && normalizedMatches;
+      }
+      record("export-control", {
+        ...controlResult, bytes: controlBytes, md5, controlMd5, normalizedMatches, normalizedBoxes, matches,
+      });
       if (!matches || previewErrorsDuringExport) throw new Error("Export parity or preview error check failed");
       setStatus("Export contention passed");
     } catch (error) {

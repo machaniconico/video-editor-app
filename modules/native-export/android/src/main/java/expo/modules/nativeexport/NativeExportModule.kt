@@ -294,7 +294,7 @@ class NativeExportModule : Module() {
         ?: throw ExportFailure("E_INTERRUPTED", "Android context unavailable")
       ExportTempImages.sweep(context.cacheDir)
       ReverseTempFiles.sweep(context.cacheDir)
-      val media = MediaComposition(context, plan) { job.ticket.cancellation?.let { throw it } }
+      val media = MediaComposition(context, plan, checkCancelled = { job.ticket.cancellation?.let { throw it } })
       job.media = media
       media.checkInputs()
       job.ticket.cancellation?.let { throw it }

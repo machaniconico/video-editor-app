@@ -387,7 +387,14 @@ class PreviewSessionMathTest {
     assertEquals("no duplicates", capabilities.size, capabilities.toSet().size)
   }
 
-  @Test fun previewCapabilitiesStayEmptyAfterMandatoryProbeFailure() {
-    assertTrue("SPEC 13.2 gates all capabilities on DV-A-1 and DV-A-7–9", PreviewSessionMath.PREVIEW_CAPABILITIES.isEmpty())
+  @Test fun previewCapabilitiesAreTheDeviceVerifiedSet() {
+    // SPEC 13.2: exactly the features that passed DV-A-1, DV-A-2/3/4 and DV-A-7–9 on emulator-5554 with probe off.
+    assertEquals(
+      listOf("fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion"),
+      PreviewSessionMath.PREVIEW_CAPABILITIES,
+    )
+    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "layer.multi")) {
+      assertFalse("$name has no passing device check", PreviewSessionMath.PREVIEW_CAPABILITIES.contains(name))
+    }
   }
 }
