@@ -45,7 +45,9 @@ private class LookEffect(private val table: Bitmap) : GlEffect {
 internal class MediaComposition(
   private val context: Context,
   private val plan: RenderPlan,
-  private val checkCancelled: () -> Unit
+  private val checkCancelled: () -> Unit,
+  // Realtime preview only (CompositionPlayer). False keeps the export and renderFrame composition unchanged.
+  private val forPreview: Boolean = false
 ) {
   private data class Tracks(
     val video: Boolean, val audio: Boolean, val frameRate: Double?,
@@ -221,7 +223,11 @@ internal class MediaComposition(
       val audio = EditedMediaItemSequence.Builder().experimentalSetForceAudioTrack(true)
       val effects = audioFx(segments)
       var index = 0
-      appendSegments(audio, segments) { audioItem(it, effects[index++]) }
+      val audioEndUs = appendSegments(audio, segments) { audioItem(it, effects[index++]) }
+      // CompositionPlayer 1.8.0 throws an NPE in AudioGraphInputAudioSink.playToEndOfStream when a seek lands past
+      // the end of a sequence that has not queued any audio yet, so the preview pads it with silence to the end.
+      val outputEndUs = TimeMap.us(plan.output.duration)
+      if (forPreview && audioEndUs < outputEndUs) audio.addGap(outputEndUs - audioEndUs)
       sequences.add(audio.build())
     }
 
@@ -594,7 +600,9 @@ internal class MediaComposition(
 
   private fun appendBackground(sequence: LayerSequence, durationUs: Long) {
     if (durationUs <= 0) return
-    val image = background
+    // CompositionPlayer 1.8.0 keeps showing the previous item's last frame over a gap, so the preview always
+    // draws the background as an image item.
+    val image = if (forPreview) background ?: motionGap else background
     if (image == null) sequence.addGap(durationUs)
     else sequence.addItem(imageItem(image, durationUs, 30, gapEffects()))
   }

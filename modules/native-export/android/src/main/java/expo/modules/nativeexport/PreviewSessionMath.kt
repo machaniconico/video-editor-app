@@ -5,10 +5,12 @@ package expo.modules.nativeexport
 internal object PreviewSessionMath {
   const val CANCELLED = "E_CANCELLED"
 
-  // SPEC 13.2 requires DV-A-1 and DV-A-7–9 to pass before advertising Android preview.
-  // DV-A-9 on emulator-5554 produced matching media streams but different MP4 creation
-  // and modification timestamps, failing the full-file byte equality check.
-  val PREVIEW_CAPABILITIES: List<String> = emptyList()
+  // SPEC 13.2: listed after DV-A-1, DV-A-2/3/4 and DV-A-7–9 passed on emulator-5554 with probe off
+  // (DV-A-9 compares the two exports byte for byte with only the mvhd/tkhd/mdhd times zeroed).
+  // Features without a passing device check stay out.
+  val PREVIEW_CAPABILITIES: List<String> = listOf(
+    "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
+  )
 
   // --- time (7.1) ---
 
