@@ -1,0 +1,267 @@
+/**
+ * DV screen for the realtime GPU preview (SPEC realtime-gpu-preview-3a §13). Development builds only.
+ * Put 1080p30 H.264 clips named a.mp4 and b.mp4 in <Documents>/dv-preview/ before running.
+ * Every run appends its result (state, events, debug stats) to <Documents>/dv-preview/log.json.
+ */
+import { Directory, File, Paths } from "expo-file-system";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import { NativePreviewView } from "@/components/editor/native-preview-view";
+import { ScreenContainer } from "@/components/screen-container";
+import { useColors } from "@/hooks/use-colors";
+import type { VideoProject } from "@/lib/editor-context";
+import type { NativePreviewEvent, RealtimePreviewController, RealtimePreviewState } from "@/lib/preview/realtime-preview";
+import { createEditorRealtimePreview } from "@/lib/preview/realtime-preview-service";
+import NativeExport, { addPreviewEventListener } from "@/modules/native-export";
+
+type Obj = Record<string, unknown>;
+const T0 = "2026-01-01T00:00:00.000Z";
+const dvDirectory = () => new Directory(Paths.document, "dv-preview");
+const media = (name: string) => new File(dvDirectory(), name).uri;
+
+const clip = (id: string, name: string, o: Obj = {}): Obj => ({
+  id, sourceUri: media(name), name: id, duration: 4, trimStart: 0, trimEnd: 4, timelineOffset: 0, speed: 1, volume: 1, ...o,
+});
+const track = (id: string, clips: Obj[], o: Obj = {}): Obj => ({
+  id, type: "video", label: id, isMuted: false, isSolo: false, volume: 1, color: "#000", isHidden: false, clips, ...o,
+});
+function project(tracks: Obj[], o: Obj = {}): VideoProject {
+  return {
+    id: "dv-preview", title: "dv-preview", videoUri: media("a.mp4"), thumbnailUri: null, duration: 12, createdAt: T0, updatedAt: T0,
+    trimStart: 0, trimEnd: 12, filter: null, textOverlay: null, textOverlays: [], bgmTrack: null, speed: 1,
+    frameLayout: "single", frameSlots: [], aspectRatio: "16:9", tracks, ...o,
+  } as unknown as VideoProject;
+}
+const kf = (time: number, value: number, property: string): Obj => ({ id: `kf_${property}_${time}`, time, property, value, easing: "linear" });
+
+/** One case per SPEC 13 item that needs a specific plan. */
+const CASES: Record<string, () => VideoProject> = {
+  "base (DV-I-1 / DV-A-1)": () => project([track("v1", [clip("a", "a.mp4"), clip("b", "b.mp4", { timelineOffset: 5 })])]),
+  "geom.crop": () => project([track("v1", [clip("a", "a.mp4", { crop: { top: 10, right: 10, bottom: 0, left: 0 } })])]),
+  "geom.flip": () => project([track("v1", [clip("a", "a.mp4", { isFlippedH: true })])]),
+  "look.lut33": () => project([track("v1", [clip("a", "a.mp4")])], { filter: { id: "warm", name: "warm", intensity: 60 } }),
+  "fx.chroma": () => project([track("v1", [clip("a", "a.mp4", {
+    chromaKey: { enabled: true, keyColor: "#00FF00", similarity: 35, smoothness: 15, spillSuppression: 50 },
+  })])]),
+  "key.opacity (DV-A-3)": () => project([track("v1", [clip("a", "a.mp4", { keyframes: [kf(0, 0, "opacity"), kf(2, 100, "opacity")] })])]),
+  "key.transform": () => project([track("v1", [clip("a", "a.mp4", { keyframes: [kf(0, -100, "x"), kf(2, 0, "x")] })])]),
+  "trans.fade": () => project([track("v1", [
+    clip("a", "a.mp4"), clip("b", "b.mp4", { timelineOffset: 4, transition: { type: "fade", duration: 1 } }),
+  ])]),
+  "trans.motion": () => project([track("v1", [
+    clip("a", "a.mp4"), clip("b", "b.mp4", { timelineOffset: 4, transition: { type: "slide-left", duration: 1 } }),
+  ])]),
+  "layer.multi + LUT (DV-I-11 / DV-A-5)": () => project([
+    track("v1", [clip("a", "a.mp4", { trimEnd: 4 })]),
+    track("v2", [clip("b", "b.mp4", { timelineOffset: 1, trimEnd: 2 })]),
+  ], { filter: { id: "warm", name: "warm", intensity: 40 } }),
+  "time.freeze": () => project([track("v1", [clip("a", "a.mp4", { freezeFrameAt: 1 })])]),
+  "audio.eq + audio.fade (DV-I-10)": () => project([track("v1", [clip("a", "a.mp4", {
+    audioEq: { lowDb: -6, midDb: 6, highDb: 3 }, audioFadeIn: 1.5, audioFadeOut: 1.5,
+  })])]),
+  "speed 2x (preview.speed)": () => project([track("v1", [clip("a", "a.mp4", { speed: 2 })])]),
+  "reverse (DV-E-2, expect fallback)": () => project([track("v1", [clip("a", "a.mp4", { isReversed: true })])]),
+};
+
+type LogEntry = { at: string; kind: string; detail: unknown };
+
+/** Android probe (SPEC 13.2): every candidate feature, so plans load before PREVIEW_CAPABILITIES lists them. */
+const PROBE_CAPABILITIES = [
+  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+  "look.lut33", "preview.base", "preview.speed", "time.freeze", "trans.fade", "trans.motion",
+];
+
+function DVPreviewScreen() {
+  const colors = useColors();
+  const [controller, setController] = useState<RealtimePreviewController | null>(null);
+  const [state, setState] = useState<RealtimePreviewState>({ status: "idle" });
+  const [timeSec, setTimeSec] = useState(0);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [probe, setProbe] = useState(false);
+  const log = useRef<LogEntry[]>([]);
+
+  const record = useCallback((kind: string, detail: unknown) => {
+    log.current.push({ at: new Date().toISOString(), kind, detail });
+  }, []);
+
+  const flush = useCallback(() => {
+    try {
+      const dir = dvDirectory();
+      if (!dir.exists) dir.create();
+      const file = new File(dir, "log.json");
+      file.write(JSON.stringify({
+        platform: Platform.OS,
+        previewVersion: NativeExport?.previewVersion ?? null,
+        previewCapabilities: NativeExport?.previewCapabilities ?? null,
+        entries: log.current,
+      }, null, 2));
+    } catch (error) {
+      setStatus(`log write failed: ${String(error)}`);
+    }
+  }, []);
+
+  const stats = useCallback(async (label: string) => {
+    try {
+      const value = await NativeExport?.previewDebugStats?.();
+      record("stats", { label, value });
+      return value;
+    } catch (error) {
+      record("stats-error", { label, error: String(error) });
+      return undefined;
+    }
+  }, [record]);
+
+  const open = useCallback(() => {
+    const created = createEditorRealtimePreview(true, probe ? { probeCapabilities: PROBE_CAPABILITIES } : {});
+    const unsubscribe = created.subscribe((next) => {
+      setState(next);
+      record("state", next);
+    });
+    const unsubscribeTime = created.subscribeTime(setTimeSec);
+    setController(created);
+    setState(created.getState());
+    record("open", { sessionId: created.sessionId, probe });
+    return { created, close: async () => { unsubscribe(); unsubscribeTime(); await created.dispose(); } };
+  }, [record, probe]);
+
+  const session = useRef<{ created: RealtimePreviewController; close: () => Promise<void> } | null>(null);
+  useEffect(() => {
+    session.current = open();
+    const removeEvents = addPreviewEventListener((event: NativePreviewEvent) => {
+      if (event.type !== "time") record("event", event);
+    });
+    return () => {
+      removeEvents();
+      void session.current?.close();
+      session.current = null;
+    };
+  }, [open, record]);
+
+  const runCase = (name: string) => {
+    const make = CASES[name];
+    if (!controller || !make) return;
+    record("case", name);
+    controller.update(make());
+    setStatus(`loaded ${name}`);
+  };
+
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  /** DV-I-4 / DV-A-7: ten trim changes while playing. */
+  const editStorm = async () => {
+    if (!controller) return;
+    setBusy(true);
+    record("case", "edit storm");
+    controller.update(CASES["base (DV-I-1 / DV-A-1)"]!());
+    await sleep(1500);
+    controller.play();
+    for (let i = 0; i < 10; i++) {
+      controller.update(project([track("v1", [clip("a", "a.mp4", { trimEnd: 4 - i * 0.2 })])]));
+      await sleep(60);
+    }
+    await sleep(3000);
+    await stats("after edit storm");
+    setBusy(false);
+    flush();
+  };
+
+  /** DV-I-5: 60 seeks per second for 5 seconds. */
+  const scrub = async () => {
+    if (!controller) return;
+    setBusy(true);
+    record("case", "scrub");
+    for (let i = 0; i < 300; i++) {
+      controller.seek((Math.sin(i / 20) + 1) * 3);
+      await sleep(1000 / 60);
+    }
+    controller.seek(1.5);
+    await sleep(1000);
+    record("scrub-end", { timeSec: controller.getTime() });
+    setBusy(false);
+    flush();
+  };
+
+  /** DV-I-7 / DV-A-8: open and close the session 20 times. */
+  const openClose = async () => {
+    setBusy(true);
+    record("case", "open/close x20");
+    for (let i = 0; i < 20; i++) {
+      await session.current?.close();
+      session.current = open();
+      session.current.created.update(CASES["base (DV-I-1 / DV-A-1)"]!());
+      await sleep(1200);
+    }
+    await session.current?.close();
+    await sleep(500);
+    await stats("after open/close x20 (expect all 0)");
+    session.current = open();
+    setBusy(false);
+    flush();
+  };
+
+  const buttons: [string, () => void][] = [
+    ...Object.keys(CASES).map((name): [string, () => void] => [name, () => runCase(name)]),
+    ["play", () => controller?.play()],
+    ["pause", () => controller?.pause()],
+    ["seek 1.0s", () => controller?.seek(1)],
+    ["seek end", () => controller?.seek(Number.POSITIVE_INFINITY)],
+    ["edit storm (DV-I-4)", () => void editStorm()],
+    ["scrub (DV-I-5)", () => void scrub()],
+    ["open/close x20 (DV-I-7)", () => void openClose()],
+    [probe ? "probe: ON (all features)" : "probe: OFF (advertised features)", () => setProbe((value) => !value)],
+    ["debug stats", () => void stats("manual").then(flush)],
+    ["write log", flush],
+  ];
+
+  const stateText = JSON.stringify(state);
+  return (
+    <ScreenContainer>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>DV realtime preview</Text>
+        <Text style={{ color: colors.muted }}>
+          {NativeExport ? `previewVersion=${String(NativeExport.previewVersion)} caps=${JSON.stringify(NativeExport.previewCapabilities ?? null)}`
+            : "NativeExport を含む開発ビルドが必要です。"}
+        </Text>
+        <View style={styles.surface}>
+          {controller && <NativePreviewView sessionId={controller.sessionId} style={StyleSheet.absoluteFill} />}
+        </View>
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.foreground }}>
+          {stateText} · t={timeSec.toFixed(3)}s
+        </Text>
+        <Text style={{ color: colors.muted }}>{status}</Text>
+        <View style={styles.buttons}>
+          {buttons.map(([name, onPress]) => (
+            <Pressable
+              key={name}
+              accessibilityRole="button"
+              disabled={busy || !NativeExport}
+              onPress={onPress}
+              style={({ pressed }) => [
+                styles.button,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                (pressed || busy || !NativeExport) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={{ color: colors.foreground }}>{name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    </ScreenContainer>
+  );
+}
+
+export default function DVPreviewRoute() {
+  if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
+  return <DVPreviewScreen />;
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 20, gap: 12 },
+  title: { fontSize: 22, fontWeight: "700" },
+  surface: { width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" },
+  buttons: { gap: 8 },
+  button: { justifyContent: "center", minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8 },
+});

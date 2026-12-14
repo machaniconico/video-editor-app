@@ -10,13 +10,24 @@ struct MediaComposition: @unchecked Sendable {
   // One per tapped audio track copy (audio.eq). The pipeline checks their failure flags.
   var audioFx: [AudioFxTap] = []
 
+  // How the audio bed is laid. `.export` is the original behavior of both existing callers.
+  enum AudioMode {
+    // One silent PCM file covering the whole duration (written to the scratch directory).
+    case export
+    // Realtime preview: one short silent file inserted repeatedly up to the duration, so playback
+    // never writes a bed as long as the timeline.
+    case playback
+  }
+
+  private static let playbackBedSeconds: Int64 = 10
+
   private struct Tracks {
     let asset: AVURLAsset
     let video: AVAssetTrack?
     let audio: AVAssetTrack?
   }
 
-  static func build(_ plan: RenderPlan, scratch: URL? = nil) async throws -> MediaComposition {
+  static func build(_ plan: RenderPlan, scratch: URL? = nil, audioMode: AudioMode = .export) async throws -> MediaComposition {
     let duration = time(plan.output.durationSec)
     var tracks: [String: Tracks] = [:]
     for item in plan.video {
@@ -221,13 +232,18 @@ struct MediaComposition: @unchecked Sendable {
     try Task.checkCancellation()
     try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
     let bed = scratch.appendingPathComponent("silence.caf")
-    try addSilence(at: bed, duration: duration)
-    let silence = AVURLAsset(url: bed)
-    guard let silentSource = try await silence.loadTracks(withMediaType: .audio).first else {
-      throw ExportFailure("E_ENCODER", "Could not read the generated audio bed")
+    switch audioMode {
+    case .export:
+      try addSilence(at: bed, duration: duration)
+      let silence = AVURLAsset(url: bed)
+      guard let silentSource = try await silence.loadTracks(withMediaType: .audio).first else {
+        throw ExportFailure("E_ENCODER", "Could not read the generated audio bed")
+      }
+      try track(in: asset, type: .audio).insertTimeRange(CMTimeRange(start: .zero, duration: duration),
+                                                        of: silentSource, at: .zero)
+    case .playback:
+      try await addRepeatedSilence(at: bed, duration: duration, into: asset)
     }
-    try track(in: asset, type: .audio).insertTimeRange(CMTimeRange(start: .zero, duration: duration),
-                                                      of: silentSource, at: .zero)
     audio.inputParameters = mix
     return MediaComposition(asset: asset, video: video, audio: audio, duration: duration, audioFx: taps)
   }
@@ -428,6 +444,29 @@ struct MediaComposition: @unchecked Sendable {
     }
     cache[uri] = range
     return range
+  }
+
+  // Playback bed: at most `playbackBedSeconds` of silence, inserted back to back until `duration`,
+  // so the asset duration equals the plan duration without writing a timeline-long file.
+  private static func addRepeatedSilence(at url: URL, duration: CMTime, into asset: AVMutableComposition) async throws {
+    let chunkLimit = CMTime(value: playbackBedSeconds * 1_000_000, timescale: 1_000_000)
+    let chunk = CMTimeMinimum(duration, chunkLimit)
+    try addSilence(at: url, duration: chunk)
+    let silence = AVURLAsset(url: url)
+    guard let silentSource = try await silence.loadTracks(withMediaType: .audio).first else {
+      throw ExportFailure("E_ENCODER", "Could not read the generated audio bed")
+    }
+    let available = try await silentSource.load(.timeRange).duration
+    let piece = CMTimeMinimum(chunk, available)
+    guard piece > .zero else { return }
+    let bedTrack = try track(in: asset, type: .audio)
+    var cursor = CMTime.zero
+    while cursor < duration {
+      try Task.checkCancellation()
+      let length = CMTimeMinimum(piece, duration - cursor)
+      try bedTrack.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: silentSource, at: cursor)
+      cursor = cursor + length
+    }
   }
 
   private static func addSilence(at url: URL, duration: CMTime) throws {

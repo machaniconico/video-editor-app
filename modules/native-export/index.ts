@@ -3,9 +3,24 @@ import { Platform } from "react-native";
 import type { NativeExportModule } from "../../lib/export-runner";
 
 import type { FrameNativeModule } from "../../lib/preview/paused-frame";
+import type { NativePreviewEvent, RealtimePreviewNative } from "../../lib/preview/realtime-preview";
 
-type NativeModule = NativeExportModule & Partial<FrameNativeModule>;
+/** Realtime preview surface of the module (SPEC realtime-gpu-preview-3a §6). Older builds lack all of it. */
+export interface PreviewNativeModule extends Partial<RealtimePreviewNative> {
+  previewDebugStats?(): Promise<{ sessions: number; players: number; builds: number; scratch: number }>;
+  addListener(name: "onPreviewEvent", listener: (event: NativePreviewEvent) => void): { remove(): void };
+}
 
-export default Platform.OS === "android" || Platform.OS === "ios"
-  ? requireOptionalNativeModule<NativeModule>("NativeExport")
-  : null;
+type NativeModule = NativeExportModule & Partial<FrameNativeModule> & PreviewNativeModule;
+
+const native: NativeModule | null =
+  Platform.OS === "android" || Platform.OS === "ios" ? requireOptionalNativeModule<NativeModule>("NativeExport") : null;
+
+export default native;
+
+/** Subscribes to `onPreviewEvent`. Without the native module it is a no-op. */
+export function addPreviewEventListener(listener: (event: NativePreviewEvent) => void): () => void {
+  if (!native || typeof native.addListener !== "function") return () => {};
+  const subscription = native.addListener("onPreviewEvent", listener);
+  return () => subscription.remove();
+}

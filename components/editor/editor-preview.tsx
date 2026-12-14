@@ -10,6 +10,7 @@ import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type StickerOverlay, type TextOver
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
+import { NativePreviewView } from "./native-preview-view";
 import { editorStyles as styles, PREVIEW_ON_VIDEO } from "./editor-styles";
 
 type EditorPreviewProps = {
@@ -44,6 +45,11 @@ type EditorPreviewProps = {
   setStickers: Dispatch<SetStateAction<StickerOverlay[]>>;
   /** Portrait only: guaranteed preview height so the transport never collapses into the header. */
   minHeight?: number;
+  /**
+   * Session shown by the realtime native preview, or null for the expo-video surface (SPEC 3A §10).
+   * The native frames already carry the look, so the paused frame and the filter tint are not drawn.
+   */
+  nativePreviewSessionId?: string | null;
 };
 
 export function EditorPreview({
@@ -52,8 +58,10 @@ export function EditorPreview({
   player, isPlaying, togglePlay, pausedImage, selectedFilter, filterIntensity,
   textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
   textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers, minHeight,
+  nativePreviewSessionId = null,
 }: EditorPreviewProps) {
-  const filterOverlay = FILTERS.find((f) => f.id === selectedFilter);
+  const nativeSurface = nativePreviewSessionId !== null;
+  const filterOverlay = nativeSurface ? undefined : FILTERS.find((f) => f.id === selectedFilter);
   // Compute aspect ratio for preview
   const projectAspectRatio = (() => {
     const ar = aspectRatio;
@@ -104,6 +112,8 @@ export function EditorPreview({
           <IconSymbol name="eye.slash" size={48} color={PREVIEW_ON_VIDEO.hiddenIcon} />
           <Text style={styles.videoHiddenText}>ビデオ非表示</Text>
         </View>
+      ) : nativeSurface ? (
+        <NativePreviewView sessionId={nativePreviewSessionId} style={videoFrame ?? styles.videoView} />
       ) : (
         <VideoView
           style={videoFrame ?? styles.videoView}
@@ -112,7 +122,7 @@ export function EditorPreview({
           nativeControls={false}
         />
       )}
-      {pausedImage && (
+      {pausedImage && !nativeSurface && (
         <View
           pointerEvents="none"
           accessibilityElementsHidden
