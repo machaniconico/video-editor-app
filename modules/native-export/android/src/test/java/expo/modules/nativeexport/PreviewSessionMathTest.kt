@@ -386,4 +386,8 @@ class PreviewSessionMathTest {
     assertEquals("ascending", capabilities.sorted(), capabilities)
     assertEquals("no duplicates", capabilities.size, capabilities.toSet().size)
   }
+
+  @Test fun previewCapabilitiesStayEmptyAfterMandatoryProbeFailure() {
+    assertTrue("SPEC 13.2 gates all capabilities on DV-A-1 and DV-A-7–9", PreviewSessionMath.PREVIEW_CAPABILITIES.isEmpty())
+  }
 }
