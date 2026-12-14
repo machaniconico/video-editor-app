@@ -20,6 +20,10 @@ import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
 import { normalizeOpacityKeys } from "./opacity";
+import {
+  clampTextPixels, compileAnimatedText, isAnimatedText, isSafeTextScale,
+  MAX_ANIMATED_TEXT_SLICES, MAX_TEXT_SLICES_PER_OVERLAY,
+} from "./text-animation-export";
 import { normalizeTransformKeys } from "./transform";
 import { normalizeTransitionIn } from "./transition";
 import { isMotionTransitionType, normalizeMotionTransitionIn } from "./transition-motion";
@@ -247,33 +251,56 @@ function attachAudioDuck(group: DuckGroup, speech: ReturnType<typeof normalizeDu
   throw new PlanError("DUCK_LIMIT");
 }
 
-function textColor(value: string | undefined, fallback: RGBA): RGBA {
-  return parseColor(value ?? "") ?? fallback;
-}
-
-function buildTexts(project: ProjectInput, width: number, height: number, duration: number, previewWidth?: number): TextLayer[] {
+function buildTexts(project: ProjectInput, width: number, height: number, duration: number, fps: number, previewWidth?: number): TextLayer[] {
   const defaultScale = width / TEXT_PREVIEW_REF_WIDTH;
-  const scale = finite(width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH), defaultScale);
-  const px = (value: number | undefined, fallback = 0) =>
-    finite(Math.round(finite(value, fallback) * scale), Math.round(fallback * defaultScale));
+  const previewScale = width / positive(previewWidth, TEXT_PREVIEW_REF_WIDTH);
+  const scale = isSafeTextScale(previewScale) ? previewScale : defaultScale;
+  const px = (value: number | undefined, fallback = 0) => clampTextPixels(Math.round(finite(value, fallback) * scale));
   const overlays = project.textOverlays ?? [];
   const legacy = overlays.length === 0;
   const inputs = legacy && project.textOverlay ? [project.textOverlay] : overlays;
 
-  const texts: TextLayer[] = [];
-  for (const [index, overlay] of inputs.entries()) {
-    if (!overlay.text.trim()) continue;
-    const window = legacy ? { start: 0, end: duration } : resolveWindow(overlay.startTime, overlay.endTime, duration);
-    if (!window) continue;
+  const explicitIds = new Set(inputs.map((overlay) => overlay.id));
+  const usedIds = new Set<string>();
+  // Reserve overlay IDs before emitting slices. Generated IDs also avoid authored IDs later in the list.
+  const ids = inputs.map((overlay, index) => {
+    const explicit = typeof overlay.id === "string" && overlay.id ? overlay.id : undefined;
+    if (explicit && !usedIds.has(explicit)) {
+      usedIds.add(explicit);
+      return explicit;
+    }
+    const stem = explicit ?? (legacy ? "legacy-text" : `text-${index}`);
+    let id = stem;
+    for (let suffix = 1; usedIds.has(id) || explicitIds.has(id); suffix++) id = `${stem}_${suffix}`;
+    usedIds.add(id);
+    return id;
+  });
 
+  const prepared = inputs.flatMap((overlay, index) => {
+    if (!overlay.text.trim()) return [];
+    const window = legacy ? { start: 0, end: duration } : resolveWindow(overlay.startTime, overlay.endTime, duration);
+    if (!window) return [];
+    // Animation and karaoke run on the overlay's own [startTime, endTime], as in the preview.
+    const timeline = legacy ? window : { start: finite(overlay.startTime, 0), end: finite(overlay.endTime, duration) };
+    return [{ overlay, id: ids[index], window, timeline, animated: isAnimatedText(overlay, timeline) }];
+  });
+  let remainingOverlays = prepared.filter(({ animated }) => animated).length;
+  let remainingSlices = MAX_ANIMATED_TEXT_SLICES;
+
+  const texts: TextLayer[] = [];
+  for (const { overlay, id, window, timeline, animated } of prepared) {
+    const textColor = (value: string | undefined, fallback: RGBA): RGBA => {
+      if (animated && typeof value !== "string") return fallback;
+      return parseColor(value ?? "") ?? fallback;
+    };
     const x = legacy ? 10 : finite(overlay.x, 50);
     const y = legacy ? LEGACY_Y[overlay.position ?? "center"] ?? 45 : finite(overlay.y, 50);
     const text: TextLayer = {
-      id: overlay.id || (legacy ? "legacy-text" : `text-${index}`),
+      id,
       text: overlay.text,
       ...window,
-      x: finite(Math.round(width * (x / 100)), width / 2),
-      y: finite(Math.round(height * (y / 100)), height / 2),
+      x: clampTextPixels(Math.round(width * (x / 100))),
+      y: clampTextPixels(Math.round(height * (y / 100))),
       rotationDeg: finite(overlay.rotation, 0),
       fontSizePx: Math.max(1, px(overlay.fontSize, 24)),
       fontFamily: overlay.fontFamily ?? null,
@@ -310,7 +337,16 @@ function buildTexts(project: ProjectInput, width: number, height: number, durati
         radiusPx: Math.max(0, px(background.borderRadius)),
       };
     }
-    texts.push(text);
+    if (!animated || remainingSlices === 0) {
+      texts.push(text);
+      continue;
+    }
+    // Share the remaining bitmap budget and let later overlays use any unspent slots.
+    const limit = Math.min(MAX_TEXT_SLICES_PER_OVERLAY, Math.ceil(remainingSlices / remainingOverlays));
+    const layers = compileAnimatedText(text, overlay, timeline, fps, scale, usedIds, limit);
+    remainingOverlays--;
+    remainingSlices -= layers.length;
+    texts.push(...layers);
   }
   return texts;
 }
@@ -796,7 +832,7 @@ function compilePlan(
     },
     videoLayers: layers.map((layer, index) => ({ id: layer.id, segments: layerSegments[index] })),
     audioLayers,
-    texts: buildTexts(project, width, height, duration, settings.previewWidth),
+    texts: buildTexts(project, width, height, duration, encoding.fps, settings.previewWidth),
     ...(stickers.length > 0 ? { stickers } : {}),
     ...(luts ? { luts } : {}),
   };
