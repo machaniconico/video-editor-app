@@ -7,6 +7,7 @@
     "geom.flip"
   ],
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",
@@ -438,10 +439,10 @@
     ],
     "invalid": [
       {
-        "id": "future_audio_duck",
+        "id": "future_audio_zzz",
         "group": "unknown-feature",
         "expect": "E_PLAN_VERSION",
-        "plan": "{\"version\":2,\"requires\":[\"audio.duck\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
+        "plan": "{\"version\":2,\"requires\":[\"audio.zzz\"],\"output\":{\"width\":1280,\"height\":720,\"videoBitrate\":4000000,\"audioBitrate\":128000,\"fps\":30,\"videoCodec\":\"h264\",\"audioSampleRate\":48000,\"audioChannels\":2,\"durationSec\":4,\"background\":[0,0,0,1]},\"videoLayers\":[{\"id\":\"v1\",\"segments\":[{\"clipId\":\"c1\",\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"fit\":\"contain\"}]}],\"audioLayers\":[{\"id\":\"v1\",\"kind\":\"clip\",\"segments\":[{\"uri\":\"file:///tone.mp4\",\"start\":0,\"end\":4,\"sourceIn\":0,\"sourceOut\":4,\"speed\":1,\"gain\":1,\"preservePitch\":true}]}],\"texts\":[]}"
       },
       {
         "id": "future_and_eq_with_broken_eq",

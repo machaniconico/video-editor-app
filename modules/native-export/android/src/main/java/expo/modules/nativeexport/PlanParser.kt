@@ -27,6 +27,9 @@ internal data class TransitionIn(val type: String, val durationSec: Double)
 // Audio segments of a v2 plan only (audio.eq / audio.fade). The fade window is in plan time.
 internal data class AudioEq(val lowDb: Double, val midDb: Double, val highDb: Double)
 internal data class AudioFade(val start: Double, val end: Double, val inSec: Double, val outSec: Double)
+// audio.duck: a piecewise-linear gain over the segment, [plan seconds, gain]. Never all 1.
+internal data class DuckPoint(val t: Double, val g: Double)
+internal data class AudioDuck(val points: List<DuckPoint>)
 
 internal data class Segment(
   val uri: String, val start: Double, val end: Double,
@@ -42,7 +45,9 @@ internal data class Segment(
   val eq: AudioEq? = null,
   val fade: AudioFade? = null,
   // Video segments of a v2 plan only (fx.chroma).
-  val chroma: ChromaKey? = null
+  val chroma: ChromaKey? = null,
+  // Audio segments of a v2 plan only (audio.duck).
+  val duck: AudioDuck? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -77,7 +82,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -155,6 +160,7 @@ internal object PlanParser {
         if (video.any { segment -> segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true }) add("trans.motion")
         if (audio.any { layer -> layer.any { it.eq != null } }) add("audio.eq")
         if (audio.any { layer -> layer.any { it.fade != null } }) add("audio.fade")
+        if (audio.any { layer -> layer.any { it.duck != null } }) add(AudioFxMath.DUCK_FEATURE)
       }
       if (requires != used) throw invalid()
       val texts = root.objects("texts").map(::text)
@@ -372,7 +378,7 @@ internal object PlanParser {
         require(duration > 0 && duration <= end - start)
         TransitionIn(type, duration)
       } else null
-      // v1 ignores `eq` and `fade`. In v2 they are for audio segments only, and key presence counts.
+      // v1 ignores `eq`, `fade` and `duck`. In v2 they are for audio segments only, and key presence counts.
       val eq = if (v2 && segment.has("eq")) {
         if (!audio) throw invalid()
         parseEq(segment.get("eq"))
@@ -381,8 +387,12 @@ internal object PlanParser {
         if (!audio) throw invalid()
         parseFade(segment.get("fade"), start, end)
       } else null
+      val duck = if (v2 && segment.has("duck")) {
+        if (!audio) throw invalid()
+        parseDuck(segment.get("duck"), start, end)
+      } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck)
     }
   }
 
@@ -476,6 +486,26 @@ internal object PlanParser {
     if (!(inSec >= 0 && outSec >= 0) || (inSec == 0.0 && outSec == 0.0)) throw invalid()
     if (!(inSec <= length && outSec <= length && inSec + outSec <= length + 1e-9)) throw invalid()
     return AudioFade(start, end, inSec, outSec)
+  }
+
+  // Exactly `points`: 2..MAX_DUCK_POINTS pairs of two finite numbers [t, g]. The first t is the segment start, the
+  // last the segment end, the times strictly ascend, 0 <= g <= 1, and not every g is 1. Adding 0.0 turns -0 into +0.
+  private fun parseDuck(element: JsonElement, segmentStart: Double, segmentEnd: Double): AudioDuck {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (data.keySet() != setOf("points")) throw invalid()
+    val array = data.get("points").takeIf { it.isJsonArray }?.asJsonArray ?: throw invalid()
+    if (array.size() !in 2..AudioFxMath.MAX_DUCK_POINTS) throw invalid()
+    val points = array.map { entry ->
+      val pair = entry.takeIf { it.isJsonArray }?.asJsonArray ?: throw invalid()
+      if (pair.size() != 2) throw invalid()
+      DuckPoint(number(pair[0]) + 0.0, number(pair[1]) + 0.0)
+    }
+    if (points.first().t != segmentStart || points.last().t != segmentEnd) throw invalid()
+    if (points.zipWithNext().any { (a, b) -> !(a.t < b.t) }) throw invalid()
+    if (points.any { !(it.g >= 0.0 && it.g <= 1.0) }) throw invalid()
+    if (points.all { it.g == 1.0 }) throw invalid()
+    return AudioDuck(points)
   }
 
   private fun parseLook(element: JsonElement): Look {

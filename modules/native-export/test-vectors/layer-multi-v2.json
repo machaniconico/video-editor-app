@@ -2,6 +2,7 @@
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-layer-multi-spec.md sections 3 to 7 and 9 to 11, hand transcribed by scripts/gen-layer-multi-vectors.mjs (node built-ins only, never lib/)",
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",

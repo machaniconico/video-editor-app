@@ -6,10 +6,14 @@ import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// audio.eq / audio.fade math (SPEC render-plan-v2-audio-fx sections 4 and 9.3). Pure Kotlin and java.nio only,
+// audio.eq / audio.fade math (SPEC render-plan-v2-audio-fx sections 4 and 9.3) and the audio.duck gain
+// (SPEC render-plan-v2-audio-duck sections 4.5, 4.6 and 8.3). Pure Kotlin and java.nio only,
 // so the JVM unit tests cover it. AudioFxProcessor only connects it to Media3.
 internal object AudioFxMath {
   val features: List<String> = listOf("audio.eq", "audio.fade")
+
+  const val DUCK_FEATURE = "audio.duck"
+  const val MAX_DUCK_POINTS = 8192
 
   private const val MAX_FLOAT = 3.4028234663852886e38
 
@@ -97,6 +101,29 @@ internal object AudioFxMath {
     return if (g > 0) g else 0.0
   }
 
+  // Duck SPEC 4.5: the polyline at `time`, held flat outside the points, clamped to [0, 1]. 1 for a non-finite time.
+  fun duckGain(points: List<DuckPoint>, time: Double): Double {
+    if (!time.isFinite() || points.isEmpty()) return 1.0
+    val last = points.size - 1
+    if (time <= points[0].t) return points[0].g.coerceIn(0.0, 1.0)
+    if (time >= points[last].t) return points[last].g.coerceIn(0.0, 1.0)
+    // The largest k with t_k <= time (points[0].t < time < points[last].t, so 0 <= k < last).
+    var low = 0
+    var high = last
+    while (high - low > 1) {
+      val middle = (low + high) ushr 1
+      if (points[middle].t <= time) low = middle else high = middle
+    }
+    val a = points[low]
+    val b = points[low + 1]
+    val u = (time - a.t) / (b.t - a.t)
+    val g = a.g + (b.g - a.g) * u
+    return minOf(1.0, maxOf(0.0, g))
+  }
+
+  // Duck SPEC 8.3: a segment gets an AudioFxProcessor when it carries any audio effect.
+  fun needsProcessor(segment: Segment): Boolean = segment.eq != null || segment.fade != null || segment.duck != null
+
   // SPEC 4.4. Primitive comparisons, so -0.0 equals 0.0.
   fun continuesRun(previous: Segment?, current: Segment): Boolean {
     val before = previous?.eq ?: return false
@@ -112,17 +139,25 @@ internal object AudioFxMath {
     return rounded.coerceIn(-32768.0, 32767.0).toInt().toShort()
   }
 
-  // Interleaved 16 bit or float PCM: EQ, then fade, written to `output`. Frame n (counted from `firstFrame`) sits at
+  // Interleaved 16 bit or float PCM: EQ, then fade and duck (one gain, fade * duck in double precision, duck SPEC 4.6),
+  // written to `output`; 16 bit is quantized once, at the end. Frame n (counted from `firstFrame`) sits at
   // segmentStart + n / sampleRate. Consumes whole frames only and returns their count: a trailing partial frame
   // (fewer than channels * sample bytes) stays unread in `input` for the caller to carry into the next chunk.
   fun process(
     input: ByteBuffer, output: ByteBuffer, float: Boolean, channels: Int, sampleRate: Int,
-    firstFrame: Long, segmentStart: Double, biquads: List<Biquad?>?, fade: AudioFade?, state: EqState
+    firstFrame: Long, segmentStart: Double, biquads: List<Biquad?>?, fade: AudioFade?, state: EqState,
+    duck: AudioDuck? = null
   ): Int {
     val bytesPerSample = if (float) 4 else 2
     val frames = input.remaining() / (bytesPerSample * channels)
     for (frame in 0 until frames) {
-      val gain = fade?.let { fadeGain(it, segmentStart + (firstFrame + frame).toDouble() / sampleRate) }
+      val time = segmentStart + (firstFrame + frame).toDouble() / sampleRate
+      val fadeGain = fade?.let { fadeGain(it, time) }
+      val gain = when {
+        duck == null -> fadeGain
+        fadeGain == null -> duckGain(duck.points, time)
+        else -> fadeGain * duckGain(duck.points, time)
+      }
       for (channel in 0 until channels) {
         var value = if (float) input.getFloat() else (input.getShort().toDouble() / 32768).toFloat()
         if (biquads != null) value = equalizeSample(value, channel, biquads, state)

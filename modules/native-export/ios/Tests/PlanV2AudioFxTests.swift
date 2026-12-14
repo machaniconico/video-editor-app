@@ -163,7 +163,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 
 // The rejecting groups of SPEC 11.3 and the ids each one must contain.
 fileprivate let requiredInvalid: [String: [String]] = [
-  "unknown-feature": ["future_audio_duck", "future_and_eq_with_broken_eq"],
+  "unknown-feature": ["future_audio_zzz", "future_and_eq_with_broken_eq"],
   "version": ["v1_with_requires", "v2_without_requires"],
   "requires-mismatch": [
     "eq_without_requires", "requires_without_eq", "fade_without_requires", "requires_without_fade", "eq_with_fade_requires",
@@ -203,7 +203,7 @@ fileprivate let requiredV1Ignored: [String] = [
 ]
 
 fileprivate let elevenCapabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
+  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
   "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -387,7 +387,7 @@ final class PlanV2AudioFxTests: XCTestCase {
   func test_AF_IOS_09_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities, elevenCapabilities, "literal ascending, no sort")
-    XCTAssertEqual(PlanParser.capabilities.count, 13, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.count, 14, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, elevenCapabilities, "vector file")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities, "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures, ["geom.crop", "geom.flip"])

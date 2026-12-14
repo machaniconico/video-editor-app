@@ -3,6 +3,7 @@
   "source": ".omc/plans/render-plan-v2-chroma-spec.md sections 4 and 13.2",
   "description": "Device vectors for the chroma key export (spec 13.2). Plans are stored (templates over file://{DIR}/chroma.mp4); CK-DV-16 is the only `build` case. The look cases carry the table ROTGBR inlined ((r,g,b) -> (g,b,r), 33^3 u8rgb, lutId = SHA-256 of the bytes), because the generic plan path of app/dv-export.tsx does not expand {{blob}} placeholders. It moves the key colour (0,255,0) to (255,0,0), which has alpha 1 under #00FF00 35/15/50, so a look-before-key order is visible on G (and on B, which it turns green).",
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",

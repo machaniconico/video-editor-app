@@ -112,6 +112,14 @@ export function formatExportError(error: unknown): ExportErrorMessage {
       canRetry: false,
     };
   }
+  if (error instanceof PlanError && error.code === "DUCK_LIMIT") {
+    return {
+      title: "自動ダッキングの区間が多すぎます",
+      message: "1 本のクリップに掛けられる自動ダッキングの回数を超えました。",
+      recoveryHint: "クリップを分割するか、自動ダッキングをオフにしてから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   const code = error instanceof ExportError ? error.code : "E_UNKNOWN";
   const message = Object.hasOwn(messages, code) ? messages[code] : messages.E_UNKNOWN;
   return { ...message };

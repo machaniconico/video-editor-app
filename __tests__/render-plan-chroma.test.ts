@@ -208,10 +208,10 @@ const decodeInput = (value: unknown): unknown => {
 describe("共有ベクタ: capabilities・画素・バイト (CK-01 / CK-09 / CK-10)", () => {
   it("CK-01 capabilities: 12 名・昇順・fx.chroma は index 2・ベクタと一致", () => {
     const vectors = loadVectors();
-    expect(vectors.capabilities).toStrictEqual([...TWELVE, "layer.multi"].sort());
-    expect(vectors.capabilities).toHaveLength(13);
+    expect(vectors.capabilities).toStrictEqual(["audio.duck", ...TWELVE, "layer.multi"].sort());
+    expect(vectors.capabilities).toHaveLength(14);
     expect([...vectors.capabilities].sort()).toStrictEqual(vectors.capabilities);
-    expect(vectors.capabilities[2]).toBe("fx.chroma");
+    expect(vectors.capabilities[3]).toBe("fx.chroma");
   });
 
   it("CK-01 ベクタの規模と必須 key / id が揃っている", () => {

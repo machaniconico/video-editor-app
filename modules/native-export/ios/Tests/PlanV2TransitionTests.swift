@@ -145,7 +145,7 @@ fileprivate let requiredInvalid: [String: [String]] = [
 ]
 
 fileprivate let eightCapabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
+  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
 // MARK: - Tests
@@ -308,7 +308,7 @@ final class PlanV2TransitionTests: XCTestCase {
   func test_TF_IOS_10_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities.sorted(), eightCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 13, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.count, 14, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)

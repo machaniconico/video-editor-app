@@ -1,5 +1,8 @@
+import type { AudioWaveform } from "./audio-waveform";
 import type { VideoProject } from "./editor-context";
+import { resolveDuckingSpeechIntervals } from "./export-ducking";
 import type { ExportProgress, ExportSettings } from "./export-service";
+import { AUDIO_DUCK_FEATURE, type DuckInput, type DuckSource } from "./render-plan/audio-duck";
 import { checkPlanSupport } from "./render-plan/support";
 import { REVERSE_FEATURE, reverseLimitExceeded, reverseRequestKey, type ReverseRequest, type ReverseResolver } from "./render-plan/reverse";
 import { PlanError, type RenderPlan } from "./render-plan/types";
@@ -66,9 +69,14 @@ export interface NativeExportModule {
   ): { remove(): void };
 }
 
+type BuildPlanOptions = ExportRunOptions & { derived?: ReverseResolver };
+
 export interface ExportDeps {
   native: NativeExportModule | null;
-  buildPlan(project: VideoProject, settings: ExportSettings, opts?: ExportRunOptions & { derived?: ReverseResolver }): RenderPlan;
+  buildPlan(project: VideoProject, settings: ExportSettings, opts?: BuildPlanOptions & { duck?: DuckInput }): RenderPlan;
+  /** With `readWaveform`, enables automatic ducking: the speech sources of the plan built with the same arguments. */
+  planDuckSources?(project: VideoProject, settings: ExportSettings, opts?: BuildPlanOptions): readonly DuckSource[];
+  readWaveform?(uri: string): Promise<AudioWaveform | null>;
   requestSavePermission(): Promise<boolean>;
   newJobId(): string;
   newOutputUri(): string;
@@ -214,6 +222,8 @@ export function createExportRunner(deps: ExportDeps) {
       reportProgress({ phase: "preparing", progress: 0, message: "書き出しを準備中…" });
       await ignoreFailure(() => deps.sweepStale());
       const buildOptions = opts?.omit === undefined ? undefined : { omit: opts.omit };
+      // The options of the last successful `buildPlan` call; undefined when it took two arguments.
+      let planOptions: BuildPlanOptions | undefined = buildOptions;
       let derivedUris: string[] = [];
       let requests: readonly ReverseRequest[] = [];
       let plan: RenderPlan;
@@ -236,19 +246,29 @@ export function createExportRunner(deps: ExportDeps) {
             const key = reverseRequestKey(request);
             if (!uriByRequest.has(key)) uriByRequest.set(key, derivedUris[index]);
           }
-          plan = deps.buildPlan(project, settings, {
+          const derivedOptions: BuildPlanOptions = {
             ...buildOptions,
             derived: (request) => uriByRequest.get(reverseRequestKey(request)),
-          });
+          };
+          plan = deps.buildPlan(project, settings, derivedOptions);
+          planOptions = derivedOptions;
         } catch (cause) {
           if (cause instanceof PlanError && cause.code === "DERIVED_MISSING") throw new ExportError("E_PLAN_INVALID");
           throw cause;
         }
       }
+      const { planDuckSources, readWaveform } = deps;
+      let duckSources: readonly DuckSource[] = [];
+      if (planDuckSources && readWaveform) {
+        duckSources = planOptions ? planDuckSources(project, settings, planOptions) : planDuckSources(project, settings);
+      }
+      const duckPending = duckSources.length > 0;
       if (job.cancelled) throw new ExportError("E_CANCELLED");
       const missing = missingPlanFeatures(plan, native);
       const reason = reverseUnsupported(native, requests);
       if (reason) missing.push(REVERSE_FEATURE);
+      // Negotiated before any speech is found: a clip that may duck needs the feature.
+      if (duckPending && !readCapabilities(native).includes(AUDIO_DUCK_FEATURE)) missing.push(AUDIO_DUCK_FEATURE);
       if (missing.length > 0) throw new ExportUnsupportedError([...new Set(missing)].sort(), reason);
       if (!(await deps.requestSavePermission())) throw new ExportError("E_PERMISSION");
       if (job.cancelled) throw new ExportError("E_CANCELLED");
@@ -265,7 +285,7 @@ export function createExportRunner(deps: ExportDeps) {
           if (error instanceof ExportError) throw error;
           throw new ExportError("E_UNKNOWN", errorMessage(error));
         }
-        const planJson = JSON.stringify(plan);
+        let planJson = JSON.stringify(plan);
         let lastProgress = 0;
         const reverseMessage = "逆再生を準備中…";
         listener = native.addListener("onProgress", (event) => {
@@ -325,6 +345,26 @@ export function createExportRunner(deps: ExportDeps) {
           lastProgress = -Infinity;
         }
         if (job.cancelled) throw new ExportError("E_CANCELLED");
+
+        if (duckPending && readWaveform) {
+          reportProgress({ phase: "preparing", progress: requests.length ? 0.4 : 0.05, message: "音声を解析中…" });
+          const speech = await resolveDuckingSpeechIntervals(duckSources, readWaveform, {
+            isCancelled: () => job.cancelled,
+          });
+          if (job.cancelled) throw new ExportError("E_CANCELLED");
+          if (speech.length > 0) {
+            let ducked: RenderPlan;
+            try {
+              ducked = deps.buildPlan(project, settings, { ...planOptions, duck: { speech } });
+            } catch (error) {
+              if (error instanceof PlanError && error.code === "DERIVED_MISSING") throw new ExportError("E_PLAN_INVALID");
+              throw error;
+            }
+            const unsupported = missingPlanFeatures(ducked, native);
+            if (unsupported.length > 0) throw new ExportUnsupportedError([...new Set(unsupported)].sort());
+            planJson = JSON.stringify(ducked);
+          }
+        }
 
         job.stage = { phase: "encoding", jobId };
         let result: Awaited<ReturnType<NativeExportModule["export"]>>;

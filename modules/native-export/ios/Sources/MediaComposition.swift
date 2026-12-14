@@ -331,7 +331,7 @@ struct MediaComposition: @unchecked Sendable {
     return track
   }
 
-  // A segment without `fade` keeps the single setVolume, and a track without any `eq` gets no tap.
+  // A segment without `fade` keeps the single setVolume, and a track without any `eq` or `duck` gets no tap.
   private static func audioTrack(_ segments: [Segment], assets: [String: Tracks], in composition: AVMutableComposition,
                                  offset: Float, taps: inout [AudioFxTap]) async throws -> AVAudioMixInputParameters {
     let target = try track(in: composition, type: .audio)
@@ -355,10 +355,11 @@ struct MediaComposition: @unchecked Sendable {
                        end: Double(endUs) / 1_000_000, sourceIn: segment.sourceIn, sourceOut: segment.sourceOut,
                        speed: segment.speed, gain: segment.gain, eq: segment.eq, fade: segment.fade)
       entries.append(AudioFxMath.TapEntry(startUs: inserted.outputStartUs, endUs: endUs, eq: segment.eq,
-                                          continues: AudioFxMath.continuesRun(previous: previous, current: placed)))
+                                          continues: AudioFxMath.continuesRun(previous: previous, current: placed),
+                                          duck: segment.duck))
       previous = placed
     }
-    if entries.contains(where: { $0.eq != nil }) {
+    if AudioFxMath.needsTap(entries) {
       let context = AudioFxTap(entries: entries)
       parameters.audioTapProcessor = try context.makeTap()
       taps.append(context)

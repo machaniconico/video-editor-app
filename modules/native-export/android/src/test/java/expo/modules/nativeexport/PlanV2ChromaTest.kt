@@ -79,7 +79,7 @@ class PlanV2ChromaTest {
   private val defaultBlue = ChromaKey(0, 71, 255, 20.0, 10.0, 30.0)
 
   private val twelveCapabilities = listOf(
-    "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
+    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
     "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -143,9 +143,9 @@ class PlanV2ChromaTest {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(vectorCapabilities, PlanParser.capabilities)
     assertEquals(twelveCapabilities, PlanParser.capabilities)
-    assertEquals(13, PlanParser.capabilities.size)
+    assertEquals(14, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("fx.chroma", PlanParser.capabilities[2])
+    assertEquals("fx.chroma", PlanParser.capabilities[3])
   }
 
   @Test fun `CK-01 the vector file has the required size and ids`() {

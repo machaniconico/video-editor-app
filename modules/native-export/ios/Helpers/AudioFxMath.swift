@@ -5,6 +5,9 @@ import Foundation
 // no division is replaced by a multiplication with the reciprocal.
 enum AudioFxMath {
   static let features = ["audio.eq", "audio.fade"]
+  // audio.duck is a separate feature (SPEC audio-duck D6); `features` stays at two names.
+  static let duckFeature = "audio.duck"
+  static let maxDuckPoints = 8192
 
   enum SampleFormat {
     case float32
@@ -56,6 +59,7 @@ enum AudioFxMath {
     let endUs: Int64
     let eq: AudioEq?
     let continues: Bool
+    var duck: AudioDuck? = nil
   }
 
   private static let frequencies: [String: Double] = ["low": 200, "mid": 1000, "high": 6000]
@@ -132,6 +136,84 @@ enum AudioFxMath {
         let index = offset + frame * stride
         let input = Float(Double(samples[index]) / 32768)
         samples[index] = pcm16(Double(cascade(input, channel: channel, biquads: biquads, state: &state)))
+      }
+    }
+  }
+
+  // The duck envelope at plan time `time` (SPEC audio-duck 4.5). A time that is not finite is 1.
+  static func duckGain(_ points: [DuckPoint], at time: Double) -> Double {
+    guard time.isFinite, let first = points.first, let last = points.last else { return 1 }
+    let g: Double
+    if time <= first.t {
+      g = first.g
+    } else if time >= last.t {
+      g = last.g
+    } else {
+      // The largest k with t_k <= time; here 0 <= k < n - 1.
+      var low = 0
+      var high = points.count - 1
+      while high - low > 1 {
+        let middle = (low + high) / 2
+        if points[middle].t <= time { low = middle } else { high = middle }
+      }
+      let a = points[low]
+      let b = points[low + 1]
+      let u = (time - a.t) / (b.t - a.t)
+      g = a.g + (b.g - a.g) * u
+    }
+    return min(1, max(0, g))
+  }
+
+  // Whether a track needs the tap: one entry with an `eq` or a `duck` is enough.
+  static func needsTap(_ entries: [TapEntry]) -> Bool {
+    entries.contains { $0.eq != nil || $0.duck != nil }
+  }
+
+  // EQ (when a band is active), then the duck gain of the frame time (SPEC audio-duck 4.6). Frame i sits at
+  // `firstTime + Double(i) * timeStep`. A gain of 1 leaves the value bit for bit. Never touches `state` without an EQ.
+  @inline(__always)
+  private static func eqDuck(_ sample: Float, frame: Int, channel: Int, equalizes: Bool, biquads: [Biquad?],
+                             state: inout EqState, duck: [DuckPoint], firstTime: Double, timeStep: Double) -> Float {
+    let value = equalizes ? cascade(sample, channel: channel, biquads: biquads, state: &state) : sample
+    guard !duck.isEmpty else { return value }
+    let gain = duckGain(duck, at: firstTime + Double(frame) * timeStep)
+    return gain == 1 ? value : Float(Double(value) * gain)
+  }
+
+  // One channel in place, carrying `state`.
+  static func process(_ samples: inout [Float], channel: Int, biquads: [Biquad?], state: inout EqState,
+                      duck: [DuckPoint], firstTime: Double, timeStep: Double) {
+    let equalizes = channel >= 0 && channel < state.channels && biquads.contains(where: { $0 != nil })
+    guard equalizes || !duck.isEmpty else { return }
+    for index in samples.indices {
+      samples[index] = eqDuck(samples[index], frame: index, channel: channel, equalizes: equalizes, biquads: biquads,
+                              state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep)
+    }
+  }
+
+  // The buffer layout of the pointer `equalize`. Int16 is quantised once, after the duck. With `duck` empty this
+  // is the pointer `equalize`. No allocation: safe on the real-time thread.
+  static func process(_ buffer: UnsafeMutableRawPointer, format: SampleFormat, frames: Int, stride: Int, offset: Int,
+                      channel: Int, biquads: [Biquad?], state: inout EqState,
+                      duck: [DuckPoint], firstTime: Double, timeStep: Double) {
+    let equalizes = channel >= 0 && channel < state.channels && biquads.contains(where: { $0 != nil })
+    guard frames > 0, equalizes || !duck.isEmpty else { return }
+    switch format {
+    case .float32:
+      let samples = buffer.assumingMemoryBound(to: Float.self)
+      for frame in 0..<frames {
+        let index = offset + frame * stride
+        samples[index] = eqDuck(samples[index], frame: frame, channel: channel, equalizes: equalizes, biquads: biquads,
+                                state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep)
+      }
+    case .int16:
+      let samples = buffer.assumingMemoryBound(to: Int16.self)
+      for frame in 0..<frames {
+        let index = offset + frame * stride
+        let input = Float(Double(samples[index]) / 32768)
+        samples[index] = pcm16(Double(eqDuck(input, frame: frame, channel: channel, equalizes: equalizes,
+                                             biquads: biquads, state: &state, duck: duck, firstTime: firstTime,
+                                             timeStep: timeStep)))
       }
     }
   }

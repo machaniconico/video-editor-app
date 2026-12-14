@@ -21,9 +21,9 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-// §2 D1: 13 名・昇順。layer.multi は index 7(key.transform と look.lut33 の間)
+// §2 D1: 14 名・昇順(audio.duck SPEC §2)。layer.multi は index 8(key.transform と look.lut33 の間)
 const capabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const MAX_LAYERS = 4;
@@ -782,10 +782,10 @@ const built = builtCases;
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 13);
-assert.equal(capabilities[7], "layer.multi");
-assert.equal(capabilities[6], "key.transform");
-assert.equal(capabilities[8], "look.lut33");
+assert.equal(capabilities.length, 14);
+assert.equal(capabilities[8], "layer.multi");
+assert.equal(capabilities[7], "key.transform");
+assert.equal(capabilities[9], "look.lut33");
 
 {
   const ids = [...valid, ...invalid].map(({ id }) => id);

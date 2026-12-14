@@ -3,6 +3,7 @@
   "source": ".omc/plans/render-plan-v2-chroma-spec.md sections 3 to 6 and 11, hand transcribed by scripts/gen-chroma-vectors.mjs (node built-ins only, never lib/)",
   "nonFiniteEncoding": "normalize[].input writes NaN / Infinity / -Infinity / -0 as {\"$number\": \"NaN\" | \"Infinity\" | \"-Infinity\" | \"-0\"} because JSON cannot carry them; plans.*.json is text and may contain tokens such as -0, 2.55e2 and 1e999 on purpose",
   "capabilities": [
+    "audio.duck",
     "audio.eq",
     "audio.fade",
     "fx.chroma",

@@ -21,7 +21,7 @@ for (let i = 0; i < args.length; i++) {
 
 const supportedFeatures = ["geom.crop", "geom.flip"];
 const capabilities = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const frequencies = { low: 200, mid: 1000, high: 6000 };
@@ -285,7 +285,7 @@ function reject(group, id, body, expect, replacements = []) {
 }
 
 // unknown-feature
-reject("unknown-feature", "future_audio_duck", withFx({}, ["audio.duck"]));
+reject("unknown-feature", "future_audio_zzz", withFx({}, ["audio.zzz"]));
 reject("unknown-feature", "future_and_eq_with_broken_eq", withFx({ eq: "broken" }, ["audio.eq", "zzz.future"]));
 // version
 reject("version", "v1_with_requires", wire({ version: 1, requires: ["audio.eq"], audio: [layer([aseg(0, 4, { eq: VOICE })])] }), "E_PLAN_INVALID");

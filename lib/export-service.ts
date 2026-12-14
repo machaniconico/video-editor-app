@@ -2,8 +2,9 @@ import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library";
 import { Platform } from "react-native";
 import native from "../modules/native-export";
+import { loadAudioWaveform } from "./audio-waveform";
 import { createExportRunner } from "./export-runner";
-import { buildRenderPlan } from "./render-plan";
+import { buildRenderPlan, planDuckSources } from "./render-plan";
 
 export interface ExportSettings {
   quality: "uhd" | "high" | "medium" | "low";
@@ -26,6 +27,8 @@ let lastTimestamp = 0;
 const runner = createExportRunner({
   native,
   buildPlan: buildRenderPlan,
+  planDuckSources,
+  readWaveform: loadAudioWaveform,
   async requestSavePermission() {
     return (await MediaLibrary.requestPermissionsAsync(Platform.OS !== "ios")).granted;
   },

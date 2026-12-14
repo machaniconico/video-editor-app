@@ -902,7 +902,7 @@ internal class MediaComposition(
     return null
   }
 
-  // One AudioFxProcessor per segment with `eq` or `fade`, null for the others. Contiguous segments with the same EQ
+  // One AudioFxProcessor per segment with `eq`, `fade` or `duck`, null for the others. Contiguous segments with the same EQ
   // share one EQ state, which only the first of them resets (SPEC 4.4).
   private fun audioFx(segments: List<Segment>): List<AudioFxProcessor?> {
     var run = AudioFxRun()
@@ -911,7 +911,7 @@ internal class MediaComposition(
       val continues = AudioFxMath.continuesRun(previous, segment)
       if (!continues) run = AudioFxRun()
       previous = segment
-      if (segment.eq == null && segment.fade == null) null
+      if (!AudioFxMath.needsProcessor(segment)) null
       else AudioFxProcessor(segment, run, startsRun = !continues)
     }
   }
