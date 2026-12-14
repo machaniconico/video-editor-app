@@ -132,7 +132,7 @@ fileprivate let requiredKeys: [String] = [
 ]
 
 fileprivate let twelveCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
   "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -206,9 +206,9 @@ final class PlanV2ChromaTests: XCTestCase {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
     XCTAssertEqual(PlanParser.capabilities, twelveCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 14)
+    XCTAssertEqual(PlanParser.capabilities.count, 15)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[3], "fx.chroma")
+    XCTAssertEqual(PlanParser.capabilities[4], "fx.chroma")
     XCTAssertEqual(ChromaKeyMath.feature, "fx.chroma")
     XCTAssertTrue(PlanParser.capabilities.contains(ChromaKeyMath.feature))
   }

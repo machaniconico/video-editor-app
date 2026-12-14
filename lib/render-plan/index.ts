@@ -27,9 +27,11 @@ export {
 } from "./transition-motion";
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
+export { BLEND_FEATURE, BLEND_MODES, blendChannel, blendOver, normalizeBlend } from "./blend";
 export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 export { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
 export type { SegmentChroma } from "./chroma";
+export type { BlendModeWire } from "./types";
 export { PlanError } from "./types";
 export {
   AUDIO_FEATURES,

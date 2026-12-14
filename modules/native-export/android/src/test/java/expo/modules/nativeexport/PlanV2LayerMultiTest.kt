@@ -88,7 +88,7 @@ class PlanV2LayerMultiTest {
   private fun layersOf(plan: RenderPlan): List<List<Segment>> = listOf(plan.video) + plan.overlays
 
   private val thirteenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
     "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -148,11 +148,11 @@ class PlanV2LayerMultiTest {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(vectorCapabilities, PlanParser.capabilities)
     assertEquals(thirteenCapabilities, PlanParser.capabilities)
-    assertEquals(14, PlanParser.capabilities.size)
+    assertEquals(15, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("layer.multi", PlanParser.capabilities[8])
-    assertEquals("key.transform", PlanParser.capabilities[7])
-    assertEquals("look.lut33", PlanParser.capabilities[9])
+    assertEquals("layer.multi", PlanParser.capabilities[9])
+    assertEquals("key.transform", PlanParser.capabilities[8])
+    assertEquals("look.lut33", PlanParser.capabilities[10])
     assertEquals("layer.multi", LayerMath.FEATURE)
     assertEquals(4, LayerMath.MAX_LAYERS)
     assertEquals(root.get("maxLayers").asInt, LayerMath.MAX_LAYERS)

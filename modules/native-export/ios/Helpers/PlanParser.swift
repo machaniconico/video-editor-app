@@ -12,6 +12,18 @@ struct ExportFailure: Error {
 
   static let cancelled = ExportFailure("E_CANCELLED", "Export cancelled")
   static let interrupted = ExportFailure("E_INTERRUPTED", "Export interrupted")
+
+  /// Finds an ExportFailure at any depth of an NSUnderlyingErrorKey chain (AVAssetReader wraps errors thrown by a custom compositor).
+  static func find(in error: Error?) -> ExportFailure? {
+    var current: Any? = error
+    var visited = Set<ObjectIdentifier>()
+    while let level = current {
+      if let failure = level as? ExportFailure { return failure }
+      guard let nsError = level as? NSError, visited.insert(ObjectIdentifier(nsError)).inserted else { return nil }
+      current = nsError.userInfo[NSUnderlyingErrorKey]
+    }
+    return nil
+  }
 }
 
 struct Output {
@@ -53,6 +65,8 @@ struct Segment: Equatable {
   var chroma: ChromaKey? = nil
   // Audio segments of a v2 plan only. See AudioFxMath.duckGain.
   var duck: AudioDuck? = nil
+  // Video segments of layers 1... of a v2 plan only. See BlendMath.
+  var blend: LayerBlend? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -159,13 +173,13 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform",
-    "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity",
+    "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private static let reservedRootKeys = ["adjustments"]
-  private static let reservedSegmentKeys = ["kind", "blend"]
+  private static let reservedSegmentKeys = ["kind"]
 
   // Check order: JSON/root, version, requires shape, unknown feature, everything else, output.
   static func parse(_ json: String) throws -> RenderPlan {
@@ -204,7 +218,7 @@ enum PlanParser {
     // Each layer is ordered on its own, from 0.
     let parsedLayers = try layers.enumerated().map { index, layer in
       try segments(layer, audio: false, v2: v2, bytes: bytes,
-                   members: members.indices.contains(index) ? members[index] : [])
+                   members: members.indices.contains(index) ? members[index] : [], overlay: index > 0)
     }
     let video = parsedLayers[0]
     let overlays = Array(parsedLayers.dropFirst())
@@ -225,6 +239,7 @@ enum PlanParser {
     if audio.contains(where: { $0.contains { $0.duck != nil } }) { used.insert(AudioFxMath.duckFeature) }
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
+    if allVideo.contains(where: { $0.blend != nil }) { used.insert(BlendMath.feature) }
     if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
     for geom in allVideo.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
@@ -688,9 +703,10 @@ enum PlanParser {
     return !inString
   }
 
-  // `members` holds the raw values of each video segment, as ranges of `bytes`.
+  // `members` holds the raw values of each video segment, as ranges of `bytes`. `overlay` marks layers 1...
   private static func segments(
-    _ layer: JSONObject, audio: Bool, v2: Bool, bytes: [UInt8] = [], members: [[String: Range<Int>]] = []
+    _ layer: JSONObject, audio: Bool, v2: Bool, bytes: [UInt8] = [], members: [[String: Range<Int>]] = [],
+    overlay: Bool = false
   ) throws -> [Segment] {
     var previousEnd = 0.0
     return try objects(layer["segments"]).enumerated().map { index, segment in
@@ -723,6 +739,14 @@ enum PlanParser {
       if v2, segment.keys.contains("chroma") {
         guard !audio, members.indices.contains(index), let value = members[index]["chroma"] else { throw invalid }
         chroma = try parseChroma(bytes, value)
+      }
+      // `blend` follows the same rules as `look`, on the segments of layers 1... only. The value is one of
+      // the eleven wire names exactly; "normal" is the absence of the key.
+      var blend: LayerBlend?
+      if v2, segment.keys.contains("blend") {
+        guard !audio, overlay, members.indices.contains(index), let value = members[index]["blend"],
+              let mode = try LayerBlend(rawValue: string(parseValue(bytes, value))) else { throw invalid }
+        blend = mode
       }
       if v2, reservedSegmentKeys.contains(where: { segment.keys.contains($0) }) { throw invalid }
       let start = try time(segment["start"])
@@ -770,7 +794,7 @@ enum PlanParser {
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
                      transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
-                     duck: duck)
+                     duck: duck, blend: blend)
     }
   }
 

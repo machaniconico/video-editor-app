@@ -99,7 +99,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 }
 
 fileprivate let thirteenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -191,11 +191,11 @@ final class PlanV2LayerMultiTests: XCTestCase {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
     XCTAssertEqual(PlanParser.capabilities, thirteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 14)
+    XCTAssertEqual(PlanParser.capabilities.count, 15)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[8], "layer.multi")
-    XCTAssertEqual(PlanParser.capabilities[7], "key.transform")
-    XCTAssertEqual(PlanParser.capabilities[9], "look.lut33")
+    XCTAssertEqual(PlanParser.capabilities[9], "layer.multi")
+    XCTAssertEqual(PlanParser.capabilities[8], "key.transform")
+    XCTAssertEqual(PlanParser.capabilities[10], "look.lut33")
     XCTAssertEqual(LayerMath.feature, "layer.multi")
     XCTAssertEqual(LayerMath.maxLayers, 4)
     XCTAssertEqual(LayerMath.maxLayers, vectors.maxLayers)

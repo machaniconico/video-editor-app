@@ -21,7 +21,7 @@ for (let i = 0; i < args.length; i++) {
 
 const supportedFeatures = ["geom.crop", "geom.flip"];
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const MAX_POINTS = 8192;

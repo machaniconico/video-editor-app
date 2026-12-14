@@ -72,6 +72,8 @@ internal class MediaComposition(
 
   // layer.multi (SPEC 7.3): only a plan with layers above layer 0 uses the clock layout. Single-layer plans never do.
   private val multiLayer = plan.overlays.isNotEmpty()
+  // fx.blend (SPEC 7.3): only a plan whose upper layers carry a blend mode uses the atlas and the post-compositor pass.
+  private val blendsLayers = plan.overlays.any { layer -> layer.any { it.blend != null } }
 
   private val heldWindows = plan.video.mapIndexedNotNull { index, segment ->
     if (segment.transitionIn?.type != "fade") return@mapIndexedNotNull null
@@ -189,6 +191,7 @@ internal class MediaComposition(
       LayerBackdrop.Color
     )
     appendLayer(video, plannedVideo, parts)
+    var blendEffects = emptyList<Effect>()
     val settings = if (multiLayer) {
       // Bottom first; layers that show nothing inside the output are left out.
       val overlays = overlaySequences()
@@ -196,7 +199,12 @@ internal class MediaComposition(
       overlays.asReversed().forEach { sequences.add(it.first) }
       sequences.add(video.build())
       if (held != null) sequences.add(held.first)
-      layerSettings(overlays.map { it.second }, held?.second, held != null)
+      val layered = layerSettings(overlays.map { it.second }, held?.second, held != null)
+      if (blendsLayers && overlays.isNotEmpty()) {
+        val atlas = BlendMath.atlas(overlays.size + 1, plan.output.width, plan.output.height)
+        blendEffects = listOf(BlendCompositeEffect(atlas, overlays.map { it.third }, plan.output.width, plan.output.height))
+        atlasSettings(layered, atlas, LayerMath.inputs(overlays.size, held != null))
+      } else layered
     } else {
       sequences.add(video.build())
       if (held != null) sequences.add(held.first)
@@ -217,7 +225,7 @@ internal class MediaComposition(
       sequences.add(audio.build())
     }
 
-    val effects = presentation() + titleEffects(plan.texts, plan.stickers)
+    val effects = blendEffects + presentation() + titleEffects(plan.texts, plan.stickers)
     return Composition.Builder(sequences)
       .setEffects(Effects(listOf(stereo(1f), resample()), effects))
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -244,8 +252,9 @@ internal class MediaComposition(
     appendBackground(sequence, videoEnd, TimeMap.us(plan.output.duration))
   }
 
-  // Layers 1..k, bottom first, each with the [start, end) intervals where it has an item. A layer with none is left out.
-  private fun overlaySequences(): List<Pair<EditedMediaItemSequence, List<LongRange>>> {
+  // Layers 1..k, bottom first, each with the [start, end) intervals where it has an item and those intervals split by
+  // segment with the segment's blend mode (fx.blend). A layer with none is left out.
+  private fun overlaySequences(): List<Triple<EditedMediaItemSequence, List<LongRange>, List<BlendMath.Span>>> {
     val endUs = TimeMap.us(plan.output.duration)
     return plan.overlays.mapNotNull { layer ->
       checkCancelled()
@@ -261,7 +270,17 @@ internal class MediaComposition(
         fromUs = maxOf(fromUs, gap.last + 1)
       }
       if (endUs > fromUs) coverage.add(fromUs until endUs)
-      if (coverage.isEmpty()) null else sequence.build() to coverage
+      // A segment's items run from its start to the next segment's start at most, so these bounds split the coverage.
+      val spans = planned.flatMapIndexed { index, segment ->
+        val startUs = TimeMap.us(segment.start)
+        val nextUs = planned.getOrNull(index + 1)?.let { TimeMap.us(it.start) } ?: endUs
+        coverage.mapNotNull { range ->
+          val from = maxOf(range.first, startUs)
+          val to = minOf(range.last + 1, nextUs)
+          if (from < to) BlendMath.Span(from, to, segment.blend) else null
+        }
+      }
+      if (coverage.isEmpty()) null else Triple(sequence.build(), coverage, spans)
     }
   }
 
@@ -304,6 +323,25 @@ internal class MediaComposition(
         if (inputId == inputs.main) return main?.invoke(presentationTimeUs) ?: opaque
         val layer = layers[inputId] ?: return opaque
         return if (LayerMath.alphaScale(layer, presentationTimeUs) > 0f) opaque else hidden
+      }
+    }
+  }
+
+  // fx.blend (SPEC 7.3): [layered] on an atlas-sized output, each input moved to its tile. Layer n is tile n; layer 0, the
+  // held pictures under it and the clock share tile 0. Alpha scales are those of [layered].
+  private fun atlasSettings(
+    layered: VideoCompositorSettings, atlas: BlendMath.Atlas, inputs: LayerMath.Inputs
+  ): VideoCompositorSettings {
+    val tiles = inputs.overlays.mapIndexed { index, inputId -> inputId to atlas.tiles[index + 1] }.toMap()
+    return object : VideoCompositorSettings {
+      override fun getOutputSize(inputSizes: List<Size>): Size = Size(atlas.width, atlas.height)
+
+      override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        val tile = tiles[inputId] ?: atlas.tiles[0]
+        return StaticOverlaySettings.Builder()
+          .setAlphaScale(layered.getOverlaySettings(inputId, presentationTimeUs).alphaScale)
+          .setBackgroundFrameAnchor(tile.anchorX, tile.anchorY)
+          .build()
       }
     }
   }
@@ -754,7 +792,9 @@ internal class MediaComposition(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
       keyed = segment.chroma != null,
       opacity = { timestamp -> KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime) },
-      backdrop = backdrop
+      backdrop = backdrop,
+      // renderFrame blends in this pass (SPEC 7.3); the export blends in BlendCompositeEffect instead.
+      blend = if (backdrop is LayerBackdrop.Picture) segment.blend else null
     )
     val chroma = segment.chroma ?: return look(segment.look) + geometry
     return listOf(ChromaKeyEffect(ChromaKeyMath.uniforms(chroma))) + look(segment.look) +

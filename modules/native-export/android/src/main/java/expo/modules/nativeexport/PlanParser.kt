@@ -47,7 +47,9 @@ internal data class Segment(
   // Video segments of a v2 plan only (fx.chroma).
   val chroma: ChromaKey? = null,
   // Audio segments of a v2 plan only (audio.duck).
-  val duck: AudioDuck? = null
+  val duck: AudioDuck? = null,
+  // Video segments of layers 1.. of a v2 plan only (fx.blend). Null is normal (source-over).
+  val blend: LayerBlend? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -82,13 +84,13 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
   // Keys a later slice will own. A v2 plan that carries one is not understood yet.
   private val reservedRootKeys = listOf("adjustments")
-  private val reservedSegmentKeys = listOf("kind", "blend")
+  private val reservedSegmentKeys = listOf("kind")
   private val featureName = Regex("[\\x21-\\x7E]{1,64}")
   private const val MAX_LUTS = 8
   private val lutKeys = setOf("size", "format", "data")
@@ -137,7 +139,7 @@ internal object PlanParser {
       // (key presence counts, even for null). Ordering is checked within each layer.
       val overlays = layers.drop(1).map { layer ->
         require(layer.objects("segments").none { it.has("transitionIn") })
-        layer.segments(v2 = v2).also { require(it.isNotEmpty()) }
+        layer.segments(v2 = v2, overlay = true).also { require(it.isNotEmpty()) }
       }
       val allVideo = video + overlays.flatten()
       val hasStickers = v2 && root.has("stickers")
@@ -149,6 +151,7 @@ internal object PlanParser {
           if (it.crop != null) add("geom.crop")
           if (it.flipH || it.flipV) add("geom.flip")
         }
+        if (overlays.any { layer -> layer.any { it.blend != null } }) add(BlendMath.FEATURE)
         if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
         if (allVideo.any { it.opacity != null }) add("key.opacity")
         if (allVideo.any { it.transform != null }) add("key.transform")
@@ -325,7 +328,13 @@ internal object PlanParser {
     return names.toSet()
   }
 
-  private fun JsonObject.segments(audio: Boolean = false, v2: Boolean = false): List<Segment> {
+  // One of the 11 wire names exactly (SPEC 3.2). "normal", other spellings and non-strings are invalid.
+  private fun parseBlend(value: JsonElement): LayerBlend {
+    if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) throw invalid()
+    return LayerBlend.fromWire(value.asString) ?: throw invalid()
+  }
+
+  private fun JsonObject.segments(audio: Boolean = false, v2: Boolean = false, overlay: Boolean = false): List<Segment> {
     var previousEnd = 0.0
     return objects("segments").map { segment ->
       // geom is for video segments of a v2 plan only. Key presence counts, even for null.
@@ -351,6 +360,11 @@ internal object PlanParser {
       val chroma = if (v2 && segment.has("chroma")) {
         if (audio) throw invalid()
         parseChroma(segment.get("chroma"))
+      } else null
+      // v1 ignores `blend`. In v2 it is for video segments of layers 1.. only, and key presence counts.
+      val blend = if (v2 && segment.has("blend")) {
+        if (audio || !overlay) throw invalid()
+        parseBlend(segment.get("blend"))
       } else null
       if (v2 && reservedSegmentKeys.any(segment::has)) throw invalid()
       val start = segment.time("start")
@@ -392,7 +406,7 @@ internal object PlanParser {
         parseDuck(segment.get("duck"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend)
     }
   }
 

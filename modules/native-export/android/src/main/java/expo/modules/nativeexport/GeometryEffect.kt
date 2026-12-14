@@ -41,10 +41,19 @@ internal class GeometryEffect(
   private val keyed: Boolean = false,
   // Layer 0 keeps Color. Stays before `opacity` so the trailing-lambda call sites are unchanged.
   private val backdrop: LayerBackdrop = LayerBackdrop.Color,
+  // fx.blend (SPEC 7.3): only with a Picture backdrop. Null keeps the BASE shaders. Stays before `opacity`, like
+  // `backdrop`, so the trailing-lambda call sites are unchanged.
+  private val blend: LayerBlend? = null,
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
+  init {
+    require(blend == null || backdrop is LayerBackdrop.Picture) { "A blend mode needs a Picture backdrop" }
+  }
+
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    GeometryShaderProgram(useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop)
+    GeometryShaderProgram(
+      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend
+    )
 
   companion object {
     // The SDR background is written as is, with no transfer function conversion. The encoder drops
@@ -67,7 +76,8 @@ private class GeometryShaderProgram(
   private val transform: ((Long) -> TransformState)?,
   private val opacity: (Long) -> Float,
   private val keyed: Boolean,
-  private val backdrop: LayerBackdrop
+  private val backdrop: LayerBackdrop,
+  private val blend: LayerBlend?
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val program: GlProgram = createProgram()
   // The backdrop picture of a Picture pass, uploaded once on the GL thread. 0 when there is none.
@@ -112,6 +122,7 @@ private class GeometryShaderProgram(
         LayerBackdrop.Transparent -> Unit
         is LayerBackdrop.Picture -> program.setSamplerTexIdUniform("uBackdrop", backdropTexId, 1)
       }
+      if (blend != null) program.setFloatUniform("uBlendMode", BlendGlsl.code(blend))
       program.setFloatUniform("uOpacity", opacity(presentationTimeUs))
       transform?.invoke(presentationTimeUs)?.let { state ->
         val (cosine, sine) = TransformMath.unitRotation(state.rotation)
@@ -172,7 +183,7 @@ private class GeometryShaderProgram(
       GlProgram(VERTEX_SHADER, when (backdrop) {
         LayerBackdrop.Color -> if (keyed) KEYED_FRAGMENT_SHADER else FRAGMENT_SHADER
         LayerBackdrop.Transparent -> TRANSPARENT_FRAGMENT_SHADER
-        is LayerBackdrop.Picture -> PICTURE_FRAGMENT_SHADER
+        is LayerBackdrop.Picture -> if (blend != null) BLEND_PICTURE_FRAGMENT_SHADER else PICTURE_FRAGMENT_SHADER
       })
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
@@ -294,5 +305,20 @@ void main() {
         "gl_FragColor = vec4(picture.rgb * uOpacity + backdropTexel().rgb * (1.0 - picture.a * uOpacity), 1.0);"
       )
       .also { check("uBackground" !in it) }
+
+    // PICTURE_FRAGMENT_SHADER with only the final output changed (fx.blend, SPEC 7.3): the straight colour of the picture
+    // blended with the backdrop texel by the mode `uBlendMode`, weighted by the picture's alpha times the opacity.
+    val BLEND_PICTURE_FRAGMENT_SHADER = PICTURE_FRAGMENT_SHADER
+      .replacing(
+        "vec4 backdropTexel() {\n",
+        "uniform float uBlendMode;\n" + BlendGlsl.FUNCTIONS + "vec4 backdropTexel() {\n"
+      )
+      .replacing(
+        "gl_FragColor = vec4(picture.rgb * uOpacity + backdropTexel().rgb * (1.0 - picture.a * uOpacity), 1.0);",
+        "float a = picture.a * uOpacity;\n" +
+          "  vec3 cs = picture.a > 0.0 ? clamp(picture.rgb / picture.a, 0.0, 1.0) : vec3(0.0);\n" +
+          "  vec3 cb = backdropTexel().rgb;\n" +
+          "  gl_FragColor = vec4(clamp(cb * (1.0 - a) + a * blendColor(uBlendMode, cb, cs), 0.0, 1.0), 1.0);"
+      )
   }
 }

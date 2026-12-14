@@ -43,6 +43,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   // The pictures of video layers 1... over this span, bottom first, without their gaps (layer.multi).
   // Each is composited over the result below it, after this picture's fade and before the titles.
   let overlays: [PlanInstruction]
+  // Layers 1... only: how this picture meets the result below it (fx.blend). nil is source-over.
+  let blend: LayerBlend?
   let enablePostProcessing = false
   let containsTweening = true
   let passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -60,8 +62,9 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil, chroma: ChromaKey? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
-       fade: Fade? = nil, overlays: [PlanInstruction] = []) {
+       fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil) {
     self.fade = fade
+    self.blend = blend
     self.overlays = overlays
     self.requiresFrame = requiresFrame
     self.timeRange = range
@@ -81,7 +84,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
              overlays: [PlanInstruction]? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
                     chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
-                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays)
+                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend)
   }
 }
 
@@ -150,8 +153,9 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
                                  bounds: bounds, time: request.compositionTime, prior: prior,
                                  overlayInputs: overlayInputs) else {
       let keyed = instruction.chroma != nil || instruction.overlays.contains { $0.chroma != nil }
+      let blended = instruction.overlays.contains { $0.blend != nil }
       request.finish(with: ExportFailure("E_ENCODER", keyed
-        ? "Could not apply the chroma key" : "Could not apply the color table"))
+        ? "Could not apply the chroma key" : blended ? "Could not apply the blend mode" : "Could not apply the color table"))
       return
     }
     context.render(frame, to: buffer, bounds: bounds, colorSpace: nil)
@@ -314,7 +318,16 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       if let picture {
         let alpha = instruction.opacity.map { min(1, max(0, KeyMath.opacity($0, at: time))) } ?? 1
-        if alpha == 1 {
+        if let blend = instruction.blend {
+          // fx.blend replaces source-over for this layer (SPEC 4.1, 7.2). alpha 0 leaves the backdrop.
+          if alpha > 0 {
+            let source = alpha == 1 ? picture : picture.applyingFilter("CIColorMatrix", parameters: [
+              "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)
+            ])
+            guard let blended = BlendKernel.blended(source, over: frame, mode: blend, extent: bounds) else { return nil }
+            frame = blended
+          }
+        } else if alpha == 1 {
           frame = picture.composited(over: frame)
         } else if alpha > 0 {
           let faded = picture.applyingFilter("CIColorMatrix", parameters: [

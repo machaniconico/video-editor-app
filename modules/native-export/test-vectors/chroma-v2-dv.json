@@ -6,6 +6,7 @@
     "audio.duck",
     "audio.eq",
     "audio.fade",
+    "fx.blend",
     "fx.chroma",
     "geom.crop",
     "geom.flip",

@@ -516,7 +516,7 @@ function runLogs() {
   const id = "CK-DV-LOG";
   gate(id);
   const want = JSON.stringify([...V.capabilities].sort());
-  if (V.capabilities.length !== 14) { fail(id, `vectors capabilities must have 14 names, got ${V.capabilities.length}`); return; }
+  if (V.capabilities.length !== 15) { fail(id, `vectors capabilities must have 15 names, got ${V.capabilities.length}`); return; }
   const patterns = V.forbiddenTempPatterns.map((p) => new RegExp(p));
   const names = [...V.cases.map((c) => c.name), ...(skipFrames ? [] : V.frameCases.map((c) => c.name))];
   for (const name of names) {

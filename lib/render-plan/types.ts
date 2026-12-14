@@ -6,7 +6,9 @@ export type Sec = number;
 export type RGBA = [number, number, number, number];
 
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
-export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+/** The 11 separable blend modes a plan can carry. "normal" is the absence of `blend`. */
+export type BlendModeWire = Exclude<BlendMode, "normal">;
+export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.blend" | "fx.chroma" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -97,7 +99,7 @@ export interface VideoSegment {
   freeze?: { at: Sec };
   kind?: "video" | "still" | "reversed";
   keyframes?: SegmentKey[];
-  blend?: BlendMode;
+  blend?: BlendModeWire;
   /** Present with "fx.chroma" in requires. Byte RGB key colour and percent settings, as sanitizeChromaKey returns them. */
   chroma?: { color: [number, number, number]; similarity: number; smoothness: number; spill: number };
 }
