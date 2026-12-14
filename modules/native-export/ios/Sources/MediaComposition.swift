@@ -25,6 +25,7 @@ struct MediaComposition: @unchecked Sendable {
     let asset: AVURLAsset
     let video: AVAssetTrack?
     let audio: AVAssetTrack?
+    var reorders = false
   }
 
   static func build(_ plan: RenderPlan, scratch: URL? = nil, audioMode: AudioMode = .export) async throws -> MediaComposition {
@@ -87,7 +88,7 @@ struct MediaComposition: @unchecked Sendable {
     var lastFrameRanges: [String: CMTimeRange] = [:]
     // One video layer on its own composition track: contiguous instructions from 0 to the duration,
     // with `source == nil` over its gaps. Transitions are added afterwards, for layer 0 only.
-    func layerInstructions(_ items: [Segment], into videoTrack: AVMutableCompositionTrack) async throws -> [PlanInstruction] {
+    func layerInstructions(_ items: [Segment], into layerTrack: AVMutableCompositionTrack) async throws -> [PlanInstruction] {
       var cursor = CMTime.zero
       var instructions: [PlanInstruction] = []
       let segments = items.compactMap { segment -> Segment? in
@@ -95,9 +96,13 @@ struct MediaComposition: @unchecked Sendable {
         clipped.opacity = segment.opacity
         return clipped
       }
+      let slots = LayerMath.trackSlots(segments.map { tracks[$0.uri]?.reorders ?? false })
+      var layerTracks = [layerTrack]
       for (index, item) in segments.enumerated() {
         try Task.checkCancellation()
         guard let input = tracks[item.uri], let source = input.video else { throw missingInput(item.uri) }
+        if slots[index] == layerTracks.count { layerTracks.append(try track(in: asset, type: .video)) }
+        let videoTrack = layerTracks[slots[index]]
         // A frozen segment plays up to the freeze point, if that is after its start, then holds one frame.
         let freeze = FreezeMath.timing(item, output.durationSec)
         var playing: Segment? = item
@@ -162,7 +167,7 @@ struct MediaComposition: @unchecked Sendable {
         }
       }
       if cursor < duration {
-        videoTrack.insertEmptyTimeRange(CMTimeRange(start: cursor, end: duration))
+        layerTrack.insertEmptyTimeRange(CMTimeRange(start: min(cursor, layerTrack.timeRange.end), end: duration))
         instructions.append(instruction(cursor, duration, nil))
       }
       return instructions
@@ -309,8 +314,9 @@ struct MediaComposition: @unchecked Sendable {
       let asset = AVURLAsset(url: url)
       guard try await asset.load(.isReadable) else { throw missingInput(uri) }
       let tracks = try await asset.load(.tracks)
-      let result = Tracks(asset: asset, video: tracks.first { $0.mediaType == .video },
-                          audio: tracks.first { $0.mediaType == .audio })
+      let video = tracks.first { $0.mediaType == .video }
+      let result = Tracks(asset: asset, video: video, audio: tracks.first { $0.mediaType == .audio },
+                          reorders: try await video?.load(.requiresFrameReordering) ?? false)
       cache[uri] = result
       return result
     } catch {

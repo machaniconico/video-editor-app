@@ -32,11 +32,13 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import java.io.File
 
-// A SingleColorLut owns the GL texture it uploads, so every shader program gets its own instance.
+// A SingleColorLut owns the GL texture it uploads, so every shader program gets its own instance. Its program binds
+// the table on texture unit 1 and leaves unit 1 active; in a multi-layer export the layers share one GL context, so
+// the program is wrapped to put unit 0 back (see TextureUnitRestoringProgram).
 @UnstableApi
 private class LookEffect(private val table: Bitmap) : GlEffect {
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-    SingleColorLut.createFromBitmap(table).toGlShaderProgram(context, useHdr)
+    TextureUnitRestoringProgram(SingleColorLut.createFromBitmap(table).toGlShaderProgram(context, useHdr))
 }
 
 @UnstableApi
