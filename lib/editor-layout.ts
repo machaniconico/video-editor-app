@@ -166,3 +166,23 @@ export function readableAccentOn(background: string, accent: string, minRatio = 
   }
   return toHex(target);
 }
+
+/** Minimum contrast of the easing graph's curve, end dots and handles against its canvas (WCAG AA). */
+export const EASING_GRAPH_MIN_CONTRAST = 4.5;
+
+/** Canvas, curve and handle colours of the easing graph; the strokes always reach AA against the canvas. */
+export function easingGraphColors(palette: {
+  surface: string;
+  foreground: string;
+  muted: string;
+  primary: string;
+  warning: string;
+}): { background: string; curve: string; handle: string; guide: string } {
+  const background = blendOver(palette.surface, palette.foreground, 0.04);
+  return {
+    background,
+    curve: readableAccentOn(background, palette.primary, EASING_GRAPH_MIN_CONTRAST),
+    handle: readableAccentOn(background, palette.warning, EASING_GRAPH_MIN_CONTRAST),
+    guide: blendOver(background, palette.muted, 0.7),
+  };
+}
