@@ -22,6 +22,8 @@ import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
+import { useRealtimePreview, useRoutedTransport } from "@/hooks/use-realtime-preview";
+import { previewRouting, REALTIME_PREVIEW_SETTINGS } from "@/lib/preview/realtime-preview";
 import {
   computeAdjustmentBoundaries, createAdjustmentLayer, EMPTY_ADJUSTMENT_LAYERS,
   removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
@@ -183,10 +185,15 @@ export default function EditorScreen() {
   // Frame stepping / timeline seeking (rules: lib/editor-timing.ts)
   const [transport] = useState(() => createFrameTransport());
 
+  // True while the native realtime preview owns the screen (assigned below, once routing is known).
+  // Read by the delayed init so it never unmutes / rewinds the suspended expo player.
+  const expoSuspendedRef = useRef(false);
+
   // Apply all effective player state on mount and whenever player changes
   useEffect(() => {
     if (!player) return;
     const applyState = () => {
+      if (expoSuspendedRef.current) return;
       try {
         // playbackRate is not set here: on iOS assigning it starts playback. The speed effect
         // below owns it, so this delayed callback cannot restore a stale value.
@@ -275,10 +282,21 @@ export default function EditorScreen() {
 
   // Keep player mount, playing subscription and project re-derivation above the
   // playback effects so their registration and cleanup order matches the editor lifecycle.
+  // Realtime GPU preview (SPEC 3A §10): once a plan is loaded the native surface replaces VideoView,
+  // otherwise (Web, unsupported plan, kill switch) the expo-video + paused-frame path runs unchanged.
+  const realtime = useRealtimePreview(project);
+  const routing = previewRouting(realtime.state, isPlaying);
+  const nativePreview = routing.surface === "native" && realtime.controller !== null;
+  expoSuspendedRef.current = nativePreview;
   const {
     effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
-    transportMap, timing, timeUnreadable, seekToTimelineTime, stepFrame, togglePlay,
-  } = useEditorPlayback({ player, isPlaying, transport, project, tracks: playbackTracks, setCurrentPlaybackTime });
+    transportMap, timing, timeUnreadable,
+    seekToTimelineTime: seekFallback, stepFrame: stepFallback, togglePlay: toggleFallback,
+  } = useEditorPlayback({ player, isPlaying, transport, project, tracks: playbackTracks, setCurrentPlaybackTime, suspended: nativePreview });
+  const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay } = useRoutedTransport({
+    realtime, routing, player, transport, fallbackIsPlaying: isPlaying, currentPlaybackTime, setCurrentPlaybackTime,
+    fallback: { togglePlay: toggleFallback, seekToTimelineTime: seekFallback, stepFrame: stepFallback },
+  });
 
   // Web keyboard shortcuts, active only while this screen is in front.
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
@@ -511,6 +529,7 @@ export default function EditorScreen() {
     }
     if (Platform.OS === "web") getWebVideoElement()?.pause();
     setPlayingState({ player, isPlaying: false });
+    realtime.controller?.pause();
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
@@ -519,7 +538,7 @@ export default function EditorScreen() {
       pathname: "/export",
       params: previewWidthRef.current > 0 ? { previewWidth: String(Math.round(previewWidthRef.current)) } : {},
     } as any);
-  }, [applyChanges, getWebVideoElement, player, router]);
+  }, [applyChanges, getWebVideoElement, player, router, realtime.controller]);
 
   // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
@@ -596,7 +615,7 @@ export default function EditorScreen() {
   };
 
   const [previewScale, setPreviewScale] = useState(1);
-  const pausedImage = useEditorPausedFrame(project, currentPlaybackTime, isPlaying, effectivePlayerState.videoHidden);
+  const pausedImage = useEditorPausedFrame(project, currentPlaybackTime, previewIsPlaying, effectivePlayerState.videoHidden, nativePreview);
 
   const onPreviewLayout = ({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
     previewWidthRef.current = width;
@@ -884,8 +903,9 @@ export default function EditorScreen() {
       setIsFullscreenPreview={setIsFullscreenPreview}
       effectivePlayerState={effectivePlayerState}
       player={player}
-      isPlaying={isPlaying}
+      isPlaying={previewIsPlaying}
       togglePlay={togglePlay}
+      nativePreviewSessionId={nativePreview ? realtime.controller?.sessionId ?? null : null}
       pausedImage={pausedImage}
       selectedFilter={previewFilter?.id ?? "original"}
       filterIntensity={previewFilter?.intensity ?? 100}
@@ -920,12 +940,19 @@ export default function EditorScreen() {
     />
   );
 
+  // The native preview steps ±1/30 s on the whole timeline itself, so the expo single-clip map
+  // (null on multi-clip timelines) does not gate its buttons.
+  const nativeDurationSec = "durationSec" in realtime.state ? realtime.state.durationSec : null;
   const frameStepBar = !isFullscreenPreview && (
     <FrameStepBar
       timecode={transportMap ? formatTimecode(displayFrame(transportMap, currentPlaybackTime)) : null}
-      reason={timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : null)}
-      canStepBack={!!transportMap && adjacentFrame(transportMap, currentPlaybackTime, -1) !== null}
-      canStepForward={!!transportMap && adjacentFrame(transportMap, currentPlaybackTime, 1) !== null}
+      reason={nativePreview ? null : timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : null)}
+      canStepBack={nativePreview ? currentPlaybackTime > 0 : !!transportMap && adjacentFrame(transportMap, currentPlaybackTime, -1) !== null}
+      canStepForward={
+        nativePreview
+          ? nativeDurationSec === null || currentPlaybackTime < nativeDurationSec - 1 / REALTIME_PREVIEW_SETTINGS.fps
+          : !!transportMap && adjacentFrame(transportMap, currentPlaybackTime, 1) !== null
+      }
       onStep={stepFrame}
     />
   );

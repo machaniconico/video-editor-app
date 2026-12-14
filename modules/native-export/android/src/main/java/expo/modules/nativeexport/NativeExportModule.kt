@@ -23,6 +23,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -52,16 +53,45 @@ class NativeExportModule : Module() {
       val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
       synchronized(lifecycle) { frames.cancel(failure = failure) }
       requestCancellation(null, failure)
+      previews?.enterBackground()
     }
   }
   // Only the worker Looper reads or mutates the active job and Transformer.
   private var active: Job? = null
+  // Realtime preview (SPEC realtime-gpu-preview-3a §6 / §9). Created and used on the main thread;
+  // export / renderReverse only mark it under `lifecycle` and post the release to main.
+  @Volatile private var previews: PreviewSessionManager? = null
+
+  private fun previewManager(): PreviewSessionManager? {
+    previews?.let { return it }
+    val context = appContext.reactContext?.applicationContext ?: return null
+    return PreviewSessionManager(context) { sessionId, generation, type, extra ->
+      if (!synchronized(lifecycle) { closed }) {
+        sendEvent("onPreviewEvent", mapOf("sessionId" to sessionId, "generation" to generation, "type" to type) + extra)
+      }
+    }.also { previews = it }
+  }
+
+  /** Inside synchronized(lifecycle): an export or reverse render takes the decoders from the preview. */
+  private fun releasePreviewForExport() {
+    val manager = previews ?: return
+    manager.markReleasedForExport()
+    mainHandler.post { manager.releaseForExport() }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("NativeExport")
-    Events("onProgress")
+    Events("onProgress", "onPreviewEvent")
     // Plan features this build renders. The JS runner refuses a plan that needs more.
-    Constants("capabilities" to PlanParser.capabilities, "renderFrameVersion" to 1, "reverseVersion" to ReverseMath.VERSION)
+    // One Constants block: each Constants call replaces the provider, so a second call would drop these.
+    // Realtime preview fields: only features whose device probe passed (SPEC 9.1).
+    Constants(
+      "capabilities" to PlanParser.capabilities,
+      "renderFrameVersion" to 1,
+      "reverseVersion" to ReverseMath.VERSION,
+      "previewVersion" to 1,
+      "previewCapabilities" to PreviewSessionMath.PREVIEW_CAPABILITIES,
+    )
 
     AsyncFunction("export") { planJson: String, outputUri: String, jobId: String, promise: Promise ->
       synchronized(lifecycle) {
@@ -73,6 +103,7 @@ class NativeExportModule : Module() {
             promise.reject("E_BUSY", "An export is already active", null)
           } else {
             exportReserved = true
+            releasePreviewForExport()
             frames.cancel(failure = ExportFailure("E_CANCELLED", "Export took priority"))
             val job = Job(ticket, outputUri, promise)
             pending = job
@@ -98,6 +129,7 @@ class NativeExportModule : Module() {
           } else {
             exportReserved = true
             reverseReserved = true
+            releasePreviewForExport()
             frames.cancel(failure = ExportFailure("E_CANCELLED", "Reverse took priority"))
             val job = Job(ticket, outputUri, promise)
             pending = job
@@ -122,6 +154,55 @@ class NativeExportModule : Module() {
 
     AsyncFunction("cancelFrame") { id: String ->
       synchronized(lifecycle) { frames.cancel(id, ExportFailure("E_CANCELLED", "Frame cancelled")) }
+    }
+
+    // Realtime preview. Every player operation runs on the main thread.
+    // The busy check and the session registration share the export reservation's lock: an export either
+    // sees (and releases) the new session, or the load sees the reservation and is refused.
+    AsyncFunction("previewLoad") { sessionId: String, generation: Int, planJson: String, startSec: Double, promise: Promise ->
+      synchronized(lifecycle) {
+        val manager = if (exportReserved || closed) null else previewManager()
+        when {
+          exportReserved -> promise.reject("E_BUSY", "An export is running", null)
+          manager == null -> promise.reject("E_INTERRUPTED", "Preview context unavailable", null)
+          else -> manager.load(sessionId, generation, planJson, startSec, promise)
+        }
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewPlay") { sessionId: String, generation: Int, promise: Promise ->
+      previews?.play(sessionId, generation, promise) ?: promise.resolve(null)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewPause") { sessionId: String, generation: Int, promise: Promise ->
+      previews?.pause(sessionId, generation, promise) ?: promise.resolve(null)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewSeek") { sessionId: String, generation: Int, timeSec: Double, promise: Promise ->
+      val manager = previews
+      if (manager == null) {
+        promise.resolve(mapOf("timeSec" to (if (timeSec.isFinite() && timeSec > 0) timeSec else 0.0), "applied" to false))
+      } else {
+        manager.seek(sessionId, generation, timeSec, promise)
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewSetVolume") { sessionId: String, volume: Double ->
+      previews?.setVolume(sessionId, volume)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewRelease") { sessionId: String ->
+      previews?.release(sessionId)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("previewDebugStats") {
+      previews?.debugStats() ?: mapOf("sessions" to 0, "players" to 0, "builds" to 0, "scratch" to 0)
+    }.runOnQueue(Queues.MAIN)
+
+    View(NativePreviewView::class) {
+      Prop("sessionId") { view: NativePreviewView, sessionId: String ->
+        view.bind(sessionId, previewManager())
+      }
     }
 
     // Decoding runs on WaveformPeaks' own worker, so this entry point returns immediately.
@@ -170,7 +251,11 @@ class NativeExportModule : Module() {
         // A published job may be waiting for its final progress interval.
         handler.postDelayed({ thread.quitSafely() }, 100)
       }
-      mainHandler.post { ProcessLifecycleOwner.get().lifecycle.removeObserver(backgroundObserver) }
+      mainHandler.post {
+        previews?.close()
+        previews = null
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(backgroundObserver)
+      }
     }
   }
 

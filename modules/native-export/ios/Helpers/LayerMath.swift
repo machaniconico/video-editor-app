@@ -44,4 +44,12 @@ enum LayerMath {
     }
     return slices
   }
+
+  // The composition track of each segment of one layer, by whether its source needs frame reordering.
+  // On iOS, AVAssetReader keeps decoding the first H.264 source of a track that switches between
+  // sources with and without reordering, so each kind gets its own track. Slot 0 is the first kind.
+  static func trackSlots(_ reorders: [Bool]) -> [Int] {
+    guard let first = reorders.first else { return [] }
+    return reorders.map { $0 == first ? 0 : 1 }
+  }
 }

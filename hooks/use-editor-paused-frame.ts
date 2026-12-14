@@ -11,12 +11,14 @@ export function useEditorPausedFrame(
   currentPlaybackTime: number,
   isPlaying: boolean,
   videoHidden: boolean,
+  /** True while the realtime native preview is shown (SPEC 3A §10): no paused frame then. */
+  nativePreview = false,
 ) {
   const isFocused = useIsFocused();
   const previewRef = useRef<ReturnType<typeof createEditorPausedFramePreview> | null>(null);
   const frameProjectRef = useRef<VideoProject | null>(null);
   const [pausedFrame, setPausedFrame] = useState<PausedFrameState>({ status: "inactive" });
-  const canShowPausedFrame = Platform.OS !== "web" && isFocused && !isPlaying && !videoHidden;
+  const canShowPausedFrame = Platform.OS !== "web" && isFocused && !isPlaying && !videoHidden && !nativePreview;
   const hasProject = project !== null;
   useEffect(() => {
     if (Platform.OS === "web" || !hasProject) return;

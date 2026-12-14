@@ -31,11 +31,19 @@ type EditorPlaybackOptions = {
   project: VideoProject | null;
   tracks: TimelineTrack[];
   setCurrentPlaybackTime: Dispatch<SetStateAction<number>>;
+  /**
+   * True while the realtime native preview is shown (SPEC 3A §10): position polling, trim seeks
+   * and rate changes stop and the expo player is muted. False keeps the previous behavior.
+   */
+  suspended?: boolean;
 };
 
 export function useEditorPlayback({
-  player, isPlaying, transport, project, tracks, setCurrentPlaybackTime,
+  player, isPlaying, transport, project, tracks, setCurrentPlaybackTime, suspended = false,
 }: EditorPlaybackOptions) {
+  // Read by the trim effect without re-running it when suspension ends.
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
   // Compute effective volume and speed from tracks
   const effectivePlayerState = useMemo(() => {
     // Find the first visible video track (skip hidden ones)
@@ -121,7 +129,7 @@ export function useEditorPlayback({
 
   // Apply speed changes to player (rate of the clip being played)
   useEffect(() => {
-    if (!player || !Number.isFinite(playbackRate) || playbackRate <= 0) return;
+    if (suspended || !player || !Number.isFinite(playbackRate) || playbackRate <= 0) return;
     // On iOS, assigning playbackRate sets AVPlayer.rate and starts a paused player, so only
     // assign while playing. isPlaying is always scoped to the current player instance.
     let assignPlayer = false;
@@ -139,22 +147,22 @@ export function useEditorPlayback({
       { platform: Platform.OS, accepts: webAcceptsRate },
     );
     setRateRefusal(applied ? null : { player, rate: playbackRate });
-  }, [player, isPlaying, playbackRate, getWebVideoElement]);
+  }, [player, isPlaying, playbackRate, getWebVideoElement, suspended]);
 
   // Apply volume changes to player
   useEffect(() => {
     if (!player) return;
     try {
       player.volume = effectivePlayerState.volume;
-      player.muted = effectivePlayerState.muted;
+      player.muted = effectivePlayerState.muted || suspended;
     } catch (e) { /* ignore */ }
     // Also apply directly to DOM video element on Web
     const videoEl = getWebVideoElement();
     if (videoEl) {
       videoEl.volume = effectivePlayerState.volume;
-      videoEl.muted = effectivePlayerState.muted;
+      videoEl.muted = effectivePlayerState.muted || suspended;
     }
-  }, [player, effectivePlayerState.volume, effectivePlayerState.muted, getWebVideoElement]);
+  }, [player, effectivePlayerState.volume, effectivePlayerState.muted, getWebVideoElement, suspended]);
 
   // Set by a slip commit for the effects below. `seek` is null when the slipped clip is not
   // the one the preview player shows, so the player must not move at all.
@@ -162,7 +170,7 @@ export function useEditorPlayback({
 
   // Apply trim changes: seek to trimStart when trim changes. A slip is handled below instead.
   useEffect(() => {
-    if (!player || slipSeekRef.current) return;
+    if (!player || slipSeekRef.current || suspendedRef.current) return;
     seekVideoPlayer(effectivePlayerState.trimStart, player, getWebVideoElement());
   }, [player, effectivePlayerState.trimStart, getWebVideoElement]);
 
@@ -225,7 +233,7 @@ export function useEditorPlayback({
 
   // Enforce the active clip's trim boundaries during playback & update playhead position
   useEffect(() => {
-    if (!player) return;
+    if (!player || suspended) return;
     const interval = setInterval(() => {
       try {
         const videoEl = getWebVideoElement();
@@ -256,7 +264,7 @@ export function useEditorPlayback({
       }
     }, 100);
     return () => clearInterval(interval);
-  }, [player, isPlaying, getWebVideoElement, tracks, setActiveVideoClip, timingMap, transport, setCurrentPlaybackTime]);
+  }, [player, isPlaying, getWebVideoElement, tracks, setActiveVideoClip, timingMap, transport, setCurrentPlaybackTime, suspended]);
 
   // Null also while the player's position is unreadable: no readout or frame stepping.
   const transportMap = timeUnreadable ? null : timingMap;

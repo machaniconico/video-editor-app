@@ -101,6 +101,9 @@ final class ExportController: @unchecked Sendable {
   private var reverse: ReverseJob?
   let frames = FrameRenderer()
   var isExporting: Bool { current != nil || reverse != nil }
+  // Called on `queue` when an export or reverse render is accepted. The module releases the realtime
+  // preview here so the job does not compete with it for hardware decoders (SPEC 3A §6).
+  var willStartJob: (() -> Void)?
 
   private init() {}
 
@@ -112,6 +115,7 @@ final class ExportController: @unchecked Sendable {
       promise.reject("E_BUSY", "An export is already running")
       return
     }
+    willStartJob?()
     frames.cancel(failure: .cancelled)
     do {
       let plan = try PlanParser.parse(json)
@@ -134,6 +138,7 @@ final class ExportController: @unchecked Sendable {
       promise.reject("E_BUSY", "An export is already running")
       return
     }
+    willStartJob?()
     frames.cancel(failure: .cancelled)
     do {
       let window = try ReverseMath.window(inUs: inUs, outUs: outUs)
