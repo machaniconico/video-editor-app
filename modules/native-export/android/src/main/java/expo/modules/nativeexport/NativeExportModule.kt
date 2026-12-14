@@ -2,12 +2,14 @@ package expo.modules.nativeexport
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.os.Looper
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -16,6 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.DefaultMuxer
 import androidx.media3.transformer.EncoderSelector
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -301,6 +304,15 @@ class NativeExportModule : Module() {
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(plan.output.videoBitrate).build())
         .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(plan.output.audioBitrate).build())
         .build()
+      val recorder = AudioEncoderNameRecorder(encoder)
+      val muxerFactory = AacPrimingMuxerFactory(
+        DefaultMuxer.Factory(), Build.VERSION.SDK_INT, AacPrimingMath.runtimeMedia3Version(), { recorder.audioEncoderName }
+      ) { encoderName, sampleRate, primingSamples, delayUs ->
+        Log.i(
+          "NativeExportAacPriming",
+          "encoder=$encoderName sampleRate=$sampleRate primingSamples=$primingSamples delayUs=$delayUs"
+        )
+      }
       val videoMime = if (plan.output.videoCodec == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
 
       if (EncoderSelector.DEFAULT.selectEncoderInfos(videoMime).isEmpty()) {
@@ -310,7 +322,8 @@ class NativeExportModule : Module() {
       reservePartial(job, partial)
       val transformer = Transformer.Builder(context)
         .setLooper(thread.looper)
-        .setEncoderFactory(encoder)
+        .setEncoderFactory(recorder)
+        .setMuxerFactory(muxerFactory)
         .setVideoMimeType(videoMime)
         .setAudioMimeType(MimeTypes.AUDIO_AAC)
         .addListener(object : Transformer.Listener {
