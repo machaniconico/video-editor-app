@@ -7,6 +7,7 @@ export const CAPTION_ID_PREFIX = "caption";
 export type CaptionStyle = Readonly<
   Pick<TextOverlay, "color" | "fontSize" | "bold" | "y">
   & Partial<Pick<TextOverlay, "italic" | "outline" | "background" | "alignment" | "fontFamily" | "shadow" | "letterSpacing" | "lineHeight">>
+  & Partial<Pick<TextOverlay, "animationIn" | "animationOut" | "wordHighlight">>
 >;
 
 export type CaptionStylePreset = Readonly<{
@@ -309,7 +310,7 @@ export function buildCaptionOverlays(
   const style: CaptionStyle = typeof preset === "string"
     ? CAPTION_STYLE_PRESETS.find(({ id }) => id === preset) ?? CAPTION_STYLE_PRESETS[0]
     : preset;
-  const { color, fontSize, bold, italic = false, outline, background, y, alignment = "center", fontFamily, shadow, letterSpacing, lineHeight } = style;
+  const { color, fontSize, bold, italic = false, outline, background, y, alignment = "center", fontFamily, shadow, letterSpacing, lineHeight, animationIn, animationOut, wordHighlight } = style;
   const upper = timelineUpperBound(timelineDuration);
   return cues.flatMap((cue, index) => {
     const clamped = clampCue(cue, upper);
@@ -328,6 +329,9 @@ export function buildCaptionOverlays(
       ...(shadow && { shadow: { ...shadow } }),
       ...(letterSpacing !== undefined && { letterSpacing }),
       ...(lineHeight !== undefined && { lineHeight }),
+      ...(animationIn && { animationIn: { ...animationIn } }),
+      ...(animationOut && { animationOut: { ...animationOut } }),
+      ...(wordHighlight && { wordHighlight: { ...wordHighlight } }),
       isCaption: true,
     }];
   });

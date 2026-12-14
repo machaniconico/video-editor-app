@@ -3,6 +3,7 @@ import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type View
 import * as Haptics from "expo-haptics";
 
 import { CaptionPanel } from "@/components/editor/caption-panel";
+import { AnimationDurationStepper, WordHighlightControls } from "@/components/editor/word-highlight-controls";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { exportableCaptionOverlays, isCaptionOverlay, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
@@ -186,6 +187,7 @@ export function TextPanel({
           selectedCaption={selectedOverlay && isCaptionOverlay(selectedOverlay) ? selectedOverlay : undefined}
           onImport={onImportCaptions}
           onTranscribe={onTranscribeCaptions}
+          onApplyMotion={(patch) => setTextOverlays((prev) => prev.map((overlay) => (isCaptionOverlay(overlay) ? { ...overlay, ...patch } : overlay)))}
           onApplyStyle={(style) => updateSelectedText({
             // Clear optional attributes that are absent from the preset.
             outline: undefined, background: undefined, fontFamily: undefined, shadow: undefined,
@@ -579,6 +581,14 @@ export function TextPanel({
                 })}
               </View>
             </ScrollView>
+            {selectedOverlay.animationIn && (
+              <AnimationDurationStepper
+                colors={colors}
+                label="入場の長さ"
+                value={selectedOverlay.animationIn.duration}
+                onChange={(duration) => updateSelectedText({ animationIn: { ...selectedOverlay.animationIn!, duration } })}
+              />
+            )}
 
             {/* Animation Out */}
             <Text style={[styles.subLabel, { color: colors.muted }]}>退場アニメーション</Text>
@@ -609,6 +619,24 @@ export function TextPanel({
                 })}
               </View>
             </ScrollView>
+            {selectedOverlay.animationOut && (
+              <AnimationDurationStepper
+                colors={colors}
+                label="退場の長さ"
+                value={selectedOverlay.animationOut.duration}
+                onChange={(duration) => updateSelectedText({ animationOut: { ...selectedOverlay.animationOut!, duration } })}
+              />
+            )}
+
+            {/* Word highlight (karaoke) */}
+            <Text style={[styles.subLabel, { color: colors.foreground }]}>単語ハイライト</Text>
+            <View style={{ marginBottom: 10 }}>
+              <WordHighlightControls
+                colors={colors}
+                value={selectedOverlay.wordHighlight}
+                onChange={(wordHighlight) => updateSelectedText({ wordHighlight })}
+              />
+            </View>
 
             {/* Position controls with slider + fine buttons + number input */}
             <Text style={[styles.subLabel, { color: colors.muted }]}>位置調整（プレビュー上でドラッグも可能）</Text>

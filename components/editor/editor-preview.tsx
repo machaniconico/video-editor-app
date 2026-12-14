@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
 
@@ -8,6 +8,7 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import type { FrameImage } from "@/lib/preview/paused-frame";
+import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
 import { editorStyles as styles, PREVIEW_ON_VIDEO } from "./editor-styles";
 
@@ -140,7 +141,9 @@ export function EditorPreview({
       {/* Text overlays - free positioned, draggable. Percentages are relative to the video frame
           (not the letterboxed container) to match native export. */}
       <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
-        {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => (
+        {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => {
+          const motion = evaluateTextAnimation(overlay, currentPlaybackTime);
+          return (
           <View
             key={overlay.id}
             onStartShouldSetResponder={() => true}
@@ -163,7 +166,13 @@ export function EditorPreview({
               {
                 left: `${overlay.x}%`,
                 top: `${overlay.y}%`,
-                transform: [{ rotate: `${overlay.rotation}deg` }],
+                opacity: motion.opacity,
+                transform: [
+                  { translateX: motion.translateX },
+                  { translateY: motion.translateY },
+                  { scale: motion.scale },
+                  { rotate: `${overlay.rotation + motion.rotationDeg}deg` },
+                ],
               },
               isCaptionOverlay(overlay) && { maxWidth: `${100 - overlay.x}%` },
               overlay.background && {
@@ -203,10 +212,11 @@ export function EditorPreview({
                 },
               ]}
             >
-              {overlay.text}
+              <OverlayBody overlay={overlay} timeSec={currentPlaybackTime} visibleCodePoints={motion.visibleCodePoints} />
             </Text>
           </View>
-        ))}
+          );
+        })}
         {/* Legacy single text overlay for backward compat */}
         {textOverlays.length === 0 && textInput.trim() !== "" && (
           <View
@@ -313,5 +323,44 @@ export function EditorPreview({
         )}
       </Pressable>
     </View>
+  );
+}
+
+/** Unrevealed typewriter text keeps its layout space (no jumping) but draws nothing, shadow included. */
+const HIDDEN_TEXT: TextStyle = { color: "transparent", textShadowColor: "transparent", textShadowRadius: 0 };
+
+function OverlayBody({ overlay, timeSec, visibleCodePoints }: {
+  overlay: TextOverlay;
+  timeSec: number;
+  visibleCodePoints: number | null;
+}) {
+  const highlight = overlay.wordHighlight?.enabled ? overlay.wordHighlight : undefined;
+  if (!highlight) {
+    if (visibleCodePoints === null) return <>{overlay.text}</>;
+    const shown = sliceCodePoints(overlay.text, visibleCodePoints);
+    return <>{shown}<Text style={HIDDEN_TEXT}>{overlay.text.slice(shown.length)}</Text></>;
+  }
+
+  const spans = tokenizeCaptionWords(overlay.text, overlay.startTime, overlay.endTime);
+  const active = activeWordIndexAt(spans, timeSec);
+  let remaining = visibleCodePoints;
+  return (
+    <>
+      {spans.map((span, index) => {
+        const shown = sliceCodePoints(span.text, remaining);
+        const hidden = span.text.slice(shown.length);
+        if (remaining !== null) remaining = Math.max(0, remaining - countGraphemes(span.text));
+        const isActive = index === active && shown !== "";
+        return (
+          <Text
+            key={index}
+            style={isActive ? { color: highlight.activeColor, backgroundColor: highlight.activeBackgroundColor } : undefined}
+          >
+            {shown}
+            {hidden !== "" && <Text style={HIDDEN_TEXT}>{hidden}</Text>}
+          </Text>
+        );
+      })}
+    </>
   );
 }

@@ -36,6 +36,7 @@ import { trpc } from "@/lib/trpc";
 import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
+import { sanitizeBezierPoints } from "@/lib/keyframes";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
@@ -106,6 +107,7 @@ export default function EditorScreen() {
   const [transitionDuration, setTransitionDuration] = useState(0.5);
   const [activeKeyframeProperty, setActiveKeyframeProperty] = useState<KeyframeProperty>("x");
   const [keyframeEasing, setKeyframeEasing] = useState<Keyframe["easing"]>("linear");
+  const [keyframeBezier, setKeyframeBezier] = useState<[number, number, number, number]>([0, 0, 1, 1]);
   const [effects, setEffects] = useState<VideoEffect[]>(project?.effects ?? []);
   const [colorAdj, setColorAdj] = useState<ColorAdjustments>(project?.colorAdjustments ?? { ...DEFAULT_COLOR_ADJUSTMENTS });
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
@@ -709,10 +711,11 @@ export default function EditorScreen() {
       property,
       value,
       easing: keyframeEasing,
+      ...(keyframeEasing === "cubic-bezier" ? { bezier: sanitizeBezierPoints(keyframeBezier) } : {}),
     };
     updateClipKeyframes([...kfs, newKf]);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [getSelectedClipKeyframes, updateClipKeyframes, keyframeEasing]);
+  }, [getSelectedClipKeyframes, updateClipKeyframes, keyframeEasing, keyframeBezier]);
 
   const removeKeyframe = useCallback((kfId: string) => {
     const kfs = getSelectedClipKeyframes();
@@ -981,7 +984,7 @@ export default function EditorScreen() {
     bgm: { selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm },
     frame: { frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot },
     transition: { transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip },
-    keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, addKeyframe, removeKeyframe, updateClipKeyframes },
+    keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, keyframeBezier, setKeyframeBezier, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
     color: { colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, onApplyPreset: applyColorPreset },
     adjustment: {

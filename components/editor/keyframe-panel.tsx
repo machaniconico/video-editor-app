@@ -1,11 +1,13 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { KEYFRAME_PROPERTY_LABELS, type Keyframe, type KeyframeProperty, type TimelineTrack } from "@/lib/editor-context";
+import { EasingCurveGraph, type EasingCurveValue } from "@/components/editor/easing-curve-graph";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { findEasingCurvePreset } from "@/lib/keyframes";
 
 /** Subset of the editor screen's stylesheet used by the keyframe panel. */
 type KeyframePanelStyles = {
@@ -32,6 +34,8 @@ type KeyframePanelProps = {
   setActiveKeyframeProperty: Dispatch<SetStateAction<KeyframeProperty>>;
   keyframeEasing: Keyframe["easing"];
   setKeyframeEasing: Dispatch<SetStateAction<Keyframe["easing"]>>;
+  keyframeBezier: [number, number, number, number];
+  setKeyframeBezier: Dispatch<SetStateAction<[number, number, number, number]>>;
   addKeyframe: (property: KeyframeProperty, time: number, value: number) => void;
   removeKeyframe: (kfId: string) => void;
   updateClipKeyframes: (newKeyframes: Keyframe[]) => void;
@@ -47,10 +51,13 @@ export function KeyframePanel({
   setActiveKeyframeProperty,
   keyframeEasing,
   setKeyframeEasing,
+  keyframeBezier,
+  setKeyframeBezier,
   addKeyframe,
   removeKeyframe,
   updateClipKeyframes,
 }: KeyframePanelProps) {
+  const [editingKeyframeId, setEditingKeyframeId] = useState<string | null>(null);
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
@@ -69,6 +76,25 @@ export function KeyframePanel({
   const propertyKeyframes = keyframes.filter((kf) => kf.property === activeKeyframeProperty);
   const propConfig = KEYFRAME_PROPERTY_LABELS[activeKeyframeProperty];
   const clipDuration = (clip.trimEnd - clip.trimStart) / clip.speed;
+  // Edit the picked keyframe's curve, or (nothing picked) the curve new keyframes will get.
+  const editingKeyframe = propertyKeyframes.find((kf) => kf.id === editingKeyframeId);
+  const curveEasing = editingKeyframe ? editingKeyframe.easing : keyframeEasing;
+  const curveBezier = editingKeyframe ? editingKeyframe.bezier : keyframeBezier;
+
+  const applyCurve = ({ easing, bezier }: EasingCurveValue) => {
+    if (editingKeyframe) {
+      updateClipKeyframes(
+        keyframes.map((kf) => {
+          if (kf.id !== editingKeyframe.id) return kf;
+          const { bezier: _previous, ...rest } = kf;
+          return bezier ? { ...rest, easing, bezier } : { ...rest, easing };
+        }),
+      );
+      return;
+    }
+    setKeyframeEasing(easing);
+    if (bezier) setKeyframeBezier(bezier);
+  };
 
   return (
     <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false} nestedScrollEnabled>
@@ -107,30 +133,28 @@ export function KeyframePanel({
         })}
       </View>
 
-      {/* Easing selector */}
-      <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600", marginTop: 14, marginBottom: 6 }}>
-        イージング
-      </Text>
-      <View style={styles.transitionDurations}>
-        {(["linear", "ease-in", "ease-out", "ease-in-out"] as Keyframe["easing"][]).map((e) => {
-          const labels: Record<string, string> = { linear: "リニア", "ease-in": "イーズイン", "ease-out": "イーズアウト", "ease-in-out": "イーズ" };
-          return (
-            <Pressable
-              key={e}
-              onPress={() => setKeyframeEasing(e)}
-              style={({ pressed }) => [
-                styles.durationChip,
-                { backgroundColor: keyframeEasing === e ? colors.primary : `${colors.muted}20` },
-                pressed && { opacity: 0.7 },
-              ]}
-            >
-              <Text style={{ fontSize: 11, color: keyframeEasing === e ? readableTextOn(colors.primary) : colors.foreground, fontWeight: keyframeEasing === e ? "600" : "400" }}>
-                {labels[e]}
-              </Text>
-            </Pressable>
-          );
-        })}
+      {/* Easing curve editor */}
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14, marginBottom: 6, minHeight: 44 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
+            {editingKeyframe ? `キーフレーム ${editingKeyframe.time.toFixed(1)}s のカーブ` : "イージング（新規キーフレーム）"}
+          </Text>
+          {editingKeyframe && (
+            <Text style={{ color: colors.muted, fontSize: 11 }}>直前のキーフレームからの動きに適用されます</Text>
+          )}
+        </View>
+        {editingKeyframe && (
+          <Pressable
+            onPress={() => setEditingKeyframeId(null)}
+            accessibilityRole="button"
+            accessibilityLabel="キーフレームの選択を解除"
+            style={({ pressed }) => [{ minHeight: 44, minWidth: 44, justifyContent: "center", paddingHorizontal: 8 }, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={{ color: accent, fontSize: 12, fontWeight: "600" }}>選択解除</Text>
+          </Pressable>
+        )}
       </View>
+      <EasingCurveGraph colors={colors} easing={curveEasing} bezier={curveBezier} onChange={applyCurve} />
 
       {/* Add keyframe at current time */}
       <Pressable
@@ -157,27 +181,45 @@ export function KeyframePanel({
           </Text>
           {propertyKeyframes
             .sort((a, b) => a.time - b.time)
-            .map((kf) => (
-              <View
-                key={kf.id}
-                style={[styles.keyframeRow, { borderColor: colors.border }]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
-                    {kf.time.toFixed(1)}s → {kf.value}{propConfig.unit}
-                  </Text>
-                  <Text style={{ color: colors.muted, fontSize: 11 }}>
-                    {kf.easing}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => removeKeyframe(kf.id)}
-                  style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+            .map((kf) => {
+              const isEditing = kf.id === editingKeyframe?.id;
+              const curveName = findEasingCurvePreset(kf.easing, kf.bezier)?.label ?? "カスタム";
+              return (
+                <View
+                  key={kf.id}
+                  style={[
+                    styles.keyframeRow,
+                    { borderColor: isEditing ? colors.primary : colors.border, minHeight: 44 },
+                  ]}
                 >
-                  <IconSymbol name="trash" size={16} color={colors.error} />
-                </Pressable>
-              </View>
-            ))}
+                  <Pressable
+                    onPress={() => setEditingKeyframeId(isEditing ? null : kf.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isEditing }}
+                    accessibilityLabel={`${kf.time.toFixed(1)}秒 ${kf.value}${propConfig.unit} カーブ ${curveName}を編集`}
+                    style={({ pressed }) => [{ flex: 1, minHeight: 44, justifyContent: "center" }, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
+                      {kf.time.toFixed(1)}s → {kf.value}{propConfig.unit}
+                    </Text>
+                    <Text style={{ color: isEditing ? accent : colors.muted, fontSize: 11 }}>
+                      {curveName}{isEditing ? "（編集中）" : ""}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      if (isEditing) setEditingKeyframeId(null);
+                      removeKeyframe(kf.id);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${kf.time.toFixed(1)}秒のキーフレームを削除`}
+                    style={({ pressed }) => [{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }, pressed && { opacity: 0.6 }]}
+                  >
+                    <IconSymbol name="trash" size={16} color={colors.error} />
+                  </Pressable>
+                </View>
+              );
+            })}
         </View>
       )}
 

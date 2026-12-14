@@ -4,8 +4,10 @@ import type { Keyframe } from "./keyframes";
 import type { AudioEqSettings } from "./audio-pro";
 import type { ChromaKeySettings } from "./chroma-key";
 import type { SpeedRamp } from "./speed-ramp";
+import type { WordHighlightStyle } from "./text-animation";
 
 export { DEFAULT_CHROMA_KEY, type ChromaKeySettings } from "./chroma-key";
+export type { WordHighlightStyle } from "./text-animation";
 
 // Types
 
@@ -354,6 +356,8 @@ export interface TextOverlay {
   animationOut?: TextAnimation;
   /** Timed caption: shown only within [startTime, endTime) in the preview */
   isCaption?: boolean;
+  /** Karaoke-style active word highlight (preview only; not part of the RenderPlan wire format). */
+  wordHighlight?: WordHighlightStyle;
 }
 
 export interface FrameSlot {
