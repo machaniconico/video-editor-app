@@ -15,10 +15,12 @@ import {
   type TimelineTrack,
   type TransitionType,
   type VideoEffect,
+  type VideoFilter,
   type VideoProject,
 } from "./editor-context";
 import { sanitizeAdjustmentLayers } from "./adjustment-layers";
 import { sanitizeCompoundClips } from "./compound-clips";
+import { isCustomLutFilterId } from "./custom-luts";
 
 /**
  * Editor local state <-> project rules (pure, so they are testable without rendering).
@@ -50,6 +52,9 @@ export type EditorLocalState = SyncFields & {
   speed: number;
   selectedFilter: string;
   filterIntensity: number;
+  /** Baked LUT and label of an imported .cube filter; only used while `selectedFilter` is its id. */
+  selectedCustomLutData?: string;
+  customLutName?: string;
   textInput: string;
   textColor: string;
   textPosition: "top" | "center" | "bottom";
@@ -183,6 +188,9 @@ export function deriveEditorState(p: VideoProject): EditorLocalState {
     speed: legacy.speed ?? p.speed,
     selectedFilter: p.filter?.id ?? "original",
     filterIntensity: p.filter?.intensity ?? 100,
+    ...(p.filter?.customLutData !== undefined
+      ? { selectedCustomLutData: p.filter.customLutData, customLutName: p.filter.name }
+      : {}),
     textInput: p.textOverlay?.text ?? "",
     textColor: p.textOverlay?.color ?? "#FFFFFF",
     textPosition: p.textOverlay?.position ?? "bottom",
@@ -222,6 +230,16 @@ export function buildSyncPayload(local: SyncFields, baseline: SyncFields | null)
   return Object.assign(payload, legacyFromTracks(local.tracks));
 }
 
+/** The staged filter as stored on the project. LUT data never travels with a built-in preset. */
+function stagedFilter(s: EditorLocalState, filterName: (id: string) => string): VideoFilter | null {
+  const id = s.selectedFilter;
+  if (id === "original") return null;
+  if (isCustomLutFilterId(id) && s.selectedCustomLutData !== undefined) {
+    return { id, name: s.customLutName ?? "", intensity: s.filterIntensity, customLutData: s.selectedCustomLutData };
+  }
+  return { id, name: filterName(id), intensity: s.filterIntensity };
+}
+
 /** Project updates committed by Apply, built from the latest local state. */
 export function buildApplyUpdates(
   s: EditorLocalState,
@@ -236,9 +254,7 @@ export function buildApplyUpdates(
     trimEnd: s.trimEnd,
     speed: s.speed,
     ...legacyFromTracks(s.tracks),
-    filter: s.selectedFilter !== "original"
-      ? { id: s.selectedFilter, name: lookup.filterName(s.selectedFilter), intensity: s.filterIntensity }
-      : null,
+    filter: stagedFilter(s, lookup.filterName),
     textOverlay: s.textInput.trim()
       ? ({ text: s.textInput, fontSize: s.textSize, color: s.textColor, position: s.textPosition, bold: false, italic: false } as TextOverlay)
       : null,

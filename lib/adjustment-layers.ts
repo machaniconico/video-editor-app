@@ -50,10 +50,12 @@ function exactFields(value: unknown, fields: object): boolean {
 
 function normalizeFilter(value: unknown): VideoFilter | null {
   if (!isRecord(value) || !validId(value.id) || value.id === "original") return null;
-  const filter = {
+  const customLutData = typeof value.customLutData === "string" ? value.customLutData : undefined;
+  const filter: VideoFilter = {
     id: value.id,
     name: typeof value.name === "string" ? value.name : "",
     intensity: finite(value.intensity) ? clamp(value.intensity, 0, 100) : 100,
+    ...(customLutData !== undefined ? { customLutData } : {}),
   };
   return exactFields(value, filter) ? value as unknown as VideoFilter : filter;
 }

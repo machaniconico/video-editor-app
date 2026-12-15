@@ -87,7 +87,7 @@ export function compileAdjustmentLooks(baseSegments: readonly VideoSegment[], pr
     const resolved = resolveAdjustmentAtTime(adjustmentLayers, time, base);
     if (resolved.layerIds.length === 0) return baseLook;
 
-    const key = JSON.stringify([resolved.filter?.id, resolved.filter?.intensity, resolved.colorAdjustments]);
+    const key = JSON.stringify([resolved.filter?.id, resolved.filter?.intensity, resolved.filter?.customLutData, resolved.colorAdjustments]);
     const cached = baked.get(key);
     if (cached !== undefined) return cached;
     const look = bakeProjectLook(resolved.filter, resolved.colorAdjustments);

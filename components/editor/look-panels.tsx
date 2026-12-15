@@ -134,6 +134,8 @@ type ColorPanelProps = LookPanelProps & {
   colorAdj: ColorAdjustments;
   filterId: string;
   filterIntensity: number;
+  customLutData: string | undefined;
+  customLutName: string | undefined;
   onApplyPreset: (preset: CustomColorPreset) => void;
   setColorAdj: Dispatch<SetStateAction<ColorAdjustments>>;
   updateColorAdj: (key: ColorAdjustmentKey, value: number) => void;
@@ -219,7 +221,7 @@ export function ColorAdjustmentRows({
   </>);
 }
 
-export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, onApplyPreset }: ColorPanelProps) {
+export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset }: ColorPanelProps) {
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
@@ -229,7 +231,7 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
           <CustomPresetBar
             label="カラープリセット"
             read={(store) => store.colorPresets}
-            save={(name) => saveColorPreset(AsyncStorage, { name, colorAdjustments: colorAdj, filterId, filterIntensity })}
+            save={(name) => saveColorPreset(AsyncStorage, { name, colorAdjustments: colorAdj, filterId, filterIntensity, customLutData, customLutName })}
             remove={(id) => deleteColorPreset(AsyncStorage, id)}
             apply={onApplyPreset}
           />
