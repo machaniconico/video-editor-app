@@ -1,6 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import type { ColorAdjustments } from "../editor-context";
+import { sampleCubeLut } from "./cube-lut";
+import type { ParsedCubeLut } from "./cube-lut";
 import { luminance, mix, presetLooks } from "./looks";
 
 const LUT_SIZE = 33;
@@ -14,6 +16,7 @@ type ColorParameters = Partial<Omit<ColorAdjustments, "sharpness" | "vignetteAmo
 export type LutEffect = { enabled?: boolean } & (
   | { type: "preset"; presetId: string; intensity: number }
   | { type: "color"; params: ColorParameters }
+  | { type: "cube"; lut: ParsedCubeLut; intensity: number }
 );
 
 export interface BakedLut {
@@ -59,9 +62,16 @@ function colorTransform(params: ColorParameters): Transform {
 
 function makeTransform(effect: LutEffect): Transform {
   if (effect.type === "color") return colorTransform(effect.params);
+  const intensity = slider(effect.intensity, 0);
+  if (effect.type === "cube") {
+    const { lut } = effect;
+    return (rgb) => {
+      const [r, g, b] = sampleCubeLut(lut, rgb);
+      return [mix(rgb[0], r, intensity), mix(rgb[1], g, intensity), mix(rgb[2], b, intensity)];
+    };
+  }
   const look = presetLooks.get(effect.presetId);
   if (!look) throw new RangeError(`Unsupported color preset: ${effect.presetId}`);
-  const intensity = slider(effect.intensity, 0);
   return (rgb) => {
     const [r, g, b] = look(rgb);
     return [mix(rgb[0], r, intensity), mix(rgb[1], g, intensity), mix(rgb[2], b, intensity)];

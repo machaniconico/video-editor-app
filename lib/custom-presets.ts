@@ -1,5 +1,7 @@
 import { CAPTION_STYLE_PRESETS, type CaptionStyle } from "./auto-captions";
+import { isCustomLutFilterId, sanitizeCustomLutName } from "./custom-luts";
 import { COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS, type ColorAdjustmentKey, type ColorAdjustments } from "./editor-context";
+import { decodeU8RgbBase64ToCubeLut } from "./engine/cube-lut";
 import type { AsyncStorageLike } from "./storage/project-storage";
 
 export type { AsyncStorageLike } from "./storage/project-storage";
@@ -12,6 +14,9 @@ export type CustomColorPreset = PresetDetails & {
   colorAdjustments: ColorAdjustments;
   filterId?: string;
   filterIntensity?: number;
+  /** Set only for imported LUT filters, so the preset stays usable without the LUT library. */
+  customLutData?: string;
+  customLutName?: string;
 };
 export type CustomCaptionPreset = PresetDetails & { style: CaptionStyle };
 export type CustomPresetStore = { version: 1; colorPresets: CustomColorPreset[]; captionPresets: CustomCaptionPreset[] };
@@ -68,7 +73,15 @@ function cleanColorPreset(input: unknown): CustomColorPreset | undefined {
   return {
     ...details, colorAdjustments,
     ...(filterId && { filterId, filterIntensity: clamp(value.filterIntensity, 0, 100, 100) }),
+    ...(isCustomLutFilterId(filterId) && cleanCustomLut(value)),
   };
+}
+
+function cleanCustomLut(value: Record<string, unknown>): Pick<CustomColorPreset, "customLutData" | "customLutName"> | undefined {
+  const data = value.customLutData;
+  if (typeof data !== "string" || !decodeU8RgbBase64ToCubeLut(data)) return undefined;
+  const name = typeof value.customLutName === "string" ? sanitizeCustomLutName(value.customLutName) : "";
+  return { customLutData: data, customLutName: name || "Custom LUT" };
 }
 
 function cleanCaptionPreset(input: unknown): CustomCaptionPreset | undefined {

@@ -373,6 +373,8 @@ export interface VideoFilter {
   id: string;
   name: string;
   intensity: number;
+  /** Optional baked 33³ u8rgb Base64 LUT so imported .cube filters stay self-contained. */
+  customLutData?: string;
 }
 
 // ---- Video Effects ----

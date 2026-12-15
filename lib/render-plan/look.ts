@@ -1,3 +1,4 @@
+import { decodeU8RgbBase64ToCubeLut } from "../engine/cube-lut";
 import { presetLooks } from "../engine/looks";
 import { bakeLut } from "../engine/lut";
 import type { BakedLut, LutEffect } from "../engine/lut";
@@ -9,10 +10,16 @@ function clampFinite(value: unknown, min: number, max: number, fallback: number)
 
 function presetEffect(filter: unknown): LutEffect | null {
   if (filter === null || typeof filter !== "object") return null;
-  const { id, intensity } = filter as Record<string, unknown>;
-  if (typeof id !== "string" || id === "original" || !presetLooks.has(id)) return null;
+  const { id, intensity, customLutData } = filter as Record<string, unknown>;
   // A malformed intensity counts as 100, which is what the editor shows.
   const strength = clampFinite(intensity, 0, 100, 100);
+  if (customLutData !== undefined) {
+    if (typeof customLutData !== "string") return null;
+    const lut = decodeU8RgbBase64ToCubeLut(customLutData);
+    if (!lut) return null;
+    return strength > 0 ? { type: "cube", lut, intensity: strength } : null;
+  }
+  if (typeof id !== "string" || id === "original" || !presetLooks.has(id)) return null;
   return strength > 0 ? { type: "preset", presetId: id, intensity: strength } : null;
 }
 

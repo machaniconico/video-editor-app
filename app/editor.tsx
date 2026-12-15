@@ -33,6 +33,7 @@ import { flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/l
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
+import { isCustomLutFilterId } from "@/lib/custom-luts";
 import type { CustomColorPreset } from "@/lib/custom-presets";
 import { trpc } from "@/lib/trpc";
 import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
@@ -78,6 +79,8 @@ export default function EditorScreen() {
   const [activePanel, setActivePanel] = useState<PanelType>("none");
   const [selectedFilter, setSelectedFilter] = useState("original");
   const [filterIntensity, setFilterIntensity] = useState(100);
+  const [selectedCustomLutData, setSelectedCustomLutData] = useState<string | undefined>(undefined);
+  const [customLutName, setCustomLutName] = useState<string | undefined>(undefined);
   const [textInput, setTextInput] = useState("");
   const [textColor, setTextColor] = useState("#FFFFFF");
   const [textPosition, setTextPosition] = useState<"top" | "center" | "bottom">("bottom");
@@ -257,6 +260,8 @@ export default function EditorScreen() {
     if (!project || !d) return;
     setSelectedFilter(d.selectedFilter);
     setFilterIntensity(d.filterIntensity);
+    setSelectedCustomLutData(d.selectedCustomLutData);
+    setCustomLutName(d.customLutName);
     setTextInput(d.textInput);
     setTextColor(d.textColor);
     setTextPosition(d.textPosition);
@@ -353,7 +358,7 @@ export default function EditorScreen() {
     tracks, textOverlays, stickers, beatMarkers, markers,
     ...(adjustmentLayers !== undefined ? { adjustmentLayers } : {}),
     trimStart, trimEnd, speed,
-    selectedFilter, filterIntensity, textInput, textColor, textPosition, textSize,
+    selectedFilter, filterIntensity, selectedCustomLutData, customLutName, textInput, textColor, textPosition, textSize,
     selectedBgm, bgmVolume, frameLayout, frameSlots, effects, colorAdj, loudnessTarget,
   };
 
@@ -982,18 +987,31 @@ export default function EditorScreen() {
     />
   );
 
-  const applyColorPreset = ({ colorAdjustments, filterId, filterIntensity: intensity = 100 }: CustomColorPreset) => {
-    const filter = FILTERS.find(({ id }) => id === filterId);
+  const applyColorPreset = (preset: CustomColorPreset) => {
+    const { colorAdjustments, filterId, filterIntensity: intensity = 100 } = preset;
+    const isCustomLut = isCustomLutFilterId(filterId);
+    const customLut = isCustomLut && filterId && preset.customLutData
+      ? { id: filterId, name: preset.customLutName ?? "Custom LUT", customLutData: preset.customLutData }
+      : undefined;
+    // A custom LUT id without its data cannot be rendered, so it falls back to "original".
+    const filter = customLut ?? FILTERS.find(({ id }) => id === (isCustomLut ? "original" : filterId));
     setColorAdj(colorAdjustments);
     if (filter) {
       setSelectedFilter(filter.id);
       setFilterIntensity(intensity);
+      setSelectedCustomLutData(customLut?.customLutData);
+      setCustomLutName(customLut?.name);
     }
     dispatch({
       type: "SYNC_CURRENT_PROJECT",
       payload: {
         colorAdjustments,
-        ...(filter && { filter: filter.id === "original" ? null : { id: filter.id, name: filter.name, intensity } }),
+        ...(filter && {
+          filter: filter.id === "original" ? null : {
+            id: filter.id, name: filter.name, intensity,
+            ...(customLut && { customLutData: customLut.customLutData }),
+          },
+        }),
       },
     });
   };
@@ -1001,7 +1019,10 @@ export default function EditorScreen() {
   const panel = !isFullscreenPreview && renderEditorToolPanel({
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
-    filter: { selectedFilter, setSelectedFilter },
+    filter: {
+      selectedFilter, setSelectedFilter, filterIntensity, setFilterIntensity,
+      selectedCustomLutData, setSelectedCustomLutData, customLutName, setCustomLutName,
+    },
     text: {
       textOverlays, setTextOverlays, selectedTextId, setSelectedTextId, selectedOverlay,
       textInput, setTextInput, textColor, setTextColor, textSize, setTextSize, setTextPosition,
@@ -1013,7 +1034,7 @@ export default function EditorScreen() {
     transition: { transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip },
     keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, keyframeBezier, setKeyframeBezier, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
-    color: { colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, onApplyPreset: applyColorPreset },
+    color: { colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, customLutData: selectedCustomLutData, customLutName, onApplyPreset: applyColorPreset },
     adjustment: {
       layers: adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS,
       totalDuration: timelineTotalDuration,
