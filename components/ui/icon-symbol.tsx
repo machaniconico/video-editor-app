@@ -86,6 +86,7 @@ const MAPPING = {
   "flag": "flag",
   "backward.frame.fill": "skip-previous",
   "forward.frame.fill": "skip-next",
+  "rectangle.3.group": "dashboard-customize",
 } as const satisfies Record<string, MaterialIconName>;
 
 export function IconSymbol({

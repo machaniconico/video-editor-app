@@ -42,7 +42,8 @@ import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/edit
 import { sanitizeBezierPoints } from "@/lib/keyframes";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
-import { buildApplyUpdates, buildSyncPayload, deriveForKey, legacyFromTracks, pickSyncFields, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
+import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyFromTracks, mirrorProjectUpdates, pickSyncFields, stagedEditsOverwrittenBy, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
+import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
 import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
@@ -497,6 +498,51 @@ export default function EditorScreen() {
     panelOpacity.value = withTiming(0, { duration: 150 });
     panelHeight.value = withTiming(0, { duration: 250 });
   }, [project, dispatch, panelOpacity, panelHeight]);
+
+  // One-tap SNS template: a single UPDATE (= one undo step), then the local mirrors follow it.
+  // Staged look / loudness edits it would replace get their own preceding UPDATE, so undo restores them.
+  // The panel stays open so the result can be compared with another template.
+  const applyTemplate = useCallback((template: SnsStyleTemplate, options?: ApplySnsTemplateOptions): boolean => {
+    const current = latestLocal.current;
+    if (!project || !current) return false;
+    // Computed against the live timeline / overlays the user is looking at.
+    const live = { ...project, ...pickSyncFields(current) };
+    const updates = applySnsTemplate(live, template, options);
+    // Staged look / loudness edits the template replaces are committed first (their own undo step).
+    const stagedCommit = stagedEditsOverwrittenBy(current, project, updates, (id) => FILTERS.find((f) => f.id === id)?.name ?? "");
+    const base = { ...live, ...stagedCommit };
+    const changesProject = Object.entries(updates).some(([key, value]) => !isSameValue(value, base[key as keyof typeof base]));
+    // Without a project change, only staged (unapplied) look / loudness may differ; copying
+    // equal-but-new tracks or overlays would push a second, invisible history entry.
+    const { tracks: nextTracks, textOverlays: nextOverlays, ...staged } = updates;
+    const next = mirrorProjectUpdates(current, changesProject ? updates : staged);
+    const changed = changesProject || stagedCommit !== null || !isSameValue(current, next);
+    latestLocal.current = next;
+    if (stagedCommit) {
+      const pending = buildSyncPayload(pickSyncFields(current), syncBaseline.current);
+      syncBaseline.current = pickSyncFields(current);
+      dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: { ...pending, ...stagedCommit } });
+    }
+    if (changesProject) {
+      const pending = buildSyncPayload(pickSyncFields(next), syncBaseline.current);
+      syncBaseline.current = pickSyncFields(next);
+      dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: { ...pending, ...updates } });
+      if (nextTracks) {
+        setTracks(next.tracks);
+        const transition = transitionPanelState(next.tracks, selectedClipId);
+        setSelectedTransition(transition.type);
+        setTransitionDuration(transition.duration);
+      }
+      if (nextOverlays) setTextOverlays(next.textOverlays);
+    }
+    setSelectedFilter(next.selectedFilter);
+    setFilterIntensity(next.filterIntensity);
+    setSelectedCustomLutData(next.selectedCustomLutData);
+    setCustomLutName(next.customLutName);
+    setColorAdj(next.colorAdj);
+    setLoudnessTarget(next.loudnessTarget);
+    return changed;
+  }, [project, dispatch, selectedClipId]);
 
   const commitSlip = useCallback((command: SlipCommand) => {
     const current = latestLocal.current?.tracks;
@@ -1052,6 +1098,7 @@ export default function EditorScreen() {
     },
     markers: { markers, setMarkers, markerColor, setMarkerColor, markerLabel, setMarkerLabel },
     loudness: { loudnessTarget, setLoudnessTarget },
+    template: { onApplyTemplate: applyTemplate, revision: `${state.openRevision}:${state.historyRevision}` },
   });
 
   const toolbar = !isFullscreenPreview && (
@@ -1087,7 +1134,7 @@ export default function EditorScreen() {
                 >
                   <View style={[
                     styles.panelContent,
-                    (activePanel === "adjustment" || activePanel === "audio-tools") && { height: 248 },
+                    (activePanel === "adjustment" || activePanel === "audio-tools" || activePanel === "template") && { height: 248 },
                   ]}>
                     {panel}
                   </View>

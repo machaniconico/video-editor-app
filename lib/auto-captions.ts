@@ -403,5 +403,6 @@ export function isCaptionOverlay(overlay: Pick<TextOverlay, "id" | "isCaption">)
 }
 
 export function isTextOverlayVisibleAt(overlay: TextOverlay, time: number): boolean {
-  return !isCaptionOverlay(overlay) || (overlay.startTime <= time && time < overlay.endTime);
+  const gated = overlay.timed === true || isCaptionOverlay(overlay);
+  return !gated || (overlay.startTime <= time && time < overlay.endTime);
 }

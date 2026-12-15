@@ -240,6 +240,64 @@ function stagedFilter(s: EditorLocalState, filterName: (id: string) => string): 
   return { id, name: filterName(id), intensity: s.filterIntensity };
 }
 
+/**
+ * Local state after `updates` were written straight to the project (one-tap templates), so the
+ * panels and preview follow at once; only undo / redo / open re-derive the mirrors by themselves.
+ * Fields absent from `updates` keep their local (possibly staged, not yet applied) value.
+ */
+export function mirrorProjectUpdates(local: EditorLocalState, updates: Partial<VideoProject>): EditorLocalState {
+  const next: EditorLocalState = { ...local };
+  if (updates.filter !== undefined) {
+    next.selectedFilter = updates.filter?.id ?? "original";
+    next.filterIntensity = updates.filter?.intensity ?? 100;
+    delete next.selectedCustomLutData;
+    delete next.customLutName;
+  }
+  if (updates.colorAdjustments) next.colorAdj = updates.colorAdjustments;
+  if (updates.loudnessSettings) next.loudnessTarget = updates.loudnessSettings.target;
+  if (updates.tracks) next.tracks = updates.tracks;
+  if (updates.textOverlays) next.textOverlays = updates.textOverlays;
+  return next;
+}
+
+/**
+ * Staged (not yet applied) look / loudness panel edits that `updates` would overwrite, as the
+ * project fields Apply would write; null when the panels match the project for those fields.
+ * Committing them first keeps them one undo away instead of silently replacing them.
+ */
+export function stagedEditsOverwrittenBy(
+  local: EditorLocalState,
+  project: VideoProject,
+  updates: Partial<VideoProject>,
+  filterName: (id: string) => string,
+): Partial<VideoProject> | null {
+  const saved = deriveEditorState(project);
+  const commit: Partial<VideoProject> = {};
+  const lookKeys = ["selectedFilter", "filterIntensity", "selectedCustomLutData", "customLutName"] as const;
+  if (updates.filter !== undefined && lookKeys.some((key) => !isSameValue(local[key], saved[key]))) {
+    commit.filter = stagedFilter(local, filterName);
+  }
+  if (updates.colorAdjustments && !isSameValue(local.colorAdj, saved.colorAdj)) {
+    commit.colorAdjustments = local.colorAdj;
+  }
+  const loudness = LOUDNESS_PRESETS.find((p) => p.target === local.loudnessTarget);
+  if (updates.loudnessSettings && local.loudnessTarget !== saved.loudnessTarget && loudness) {
+    commit.loudnessSettings = { target: local.loudnessTarget, targetLUFS: loudness.lufs, truePeakLimit: loudness.truePeak };
+  }
+  return Object.keys(commit).length > 0 ? commit : null;
+}
+
+/** Deep equality for plain project data; a key holding `undefined` counts as absent. */
+export function isSameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  if (Array.isArray(a) && a.length !== (b as unknown[]).length) return false;
+  return Array.from(new Set([...Object.keys(left), ...Object.keys(right)])).every((key) => isSameValue(left[key], right[key]));
+}
+
 /** Project updates committed by Apply, built from the latest local state. */
 export function buildApplyUpdates(
   s: EditorLocalState,
