@@ -82,7 +82,7 @@ struct MediaComposition: @unchecked Sendable {
                       cube: segment?.look.flatMap { cubes[$0.lutId] }, chroma: segment?.chroma,
                       opacity: segment?.opacity,
                       transform: segment?.transform, background: background, texts: texts, stickers: stickers,
-                      requiresFrame: requiresFrame, blend: segment?.blend)
+                      requiresFrame: requiresFrame, blend: segment?.blend, masks: segment?.masks)
     }
 
     var lastFrameRanges: [String: CMTimeRange] = [:]

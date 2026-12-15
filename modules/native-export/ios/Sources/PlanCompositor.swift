@@ -45,6 +45,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let overlays: [PlanInstruction]
   // Layers 1... only: how this picture meets the result below it (fx.blend). nil is source-over.
   let blend: LayerBlend?
+  let masks: [SegmentMask]?
   let enablePostProcessing = false
   let containsTweening = true
   let passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -62,9 +63,10 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil, chroma: ChromaKey? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
-       fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil) {
+       fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil, masks: [SegmentMask]? = nil) {
     self.fade = fade
     self.blend = blend
+    self.masks = masks
     self.overlays = overlays
     self.requiresFrame = requiresFrame
     self.timeRange = range
@@ -84,7 +86,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
              overlays: [PlanInstruction]? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
                     chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
-                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend)
+                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend, masks: masks)
   }
 }
 
@@ -143,7 +145,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       guard let rendered = Self.picture(for: held.picture, input: CIImage(cvPixelBuffer: buffer),
                                         transform: orientation, bounds: bounds, time: held.at) else {
-        request.finish(with: ExportFailure("E_ENCODER", held.picture.chroma != nil
+        request.finish(with: ExportFailure("E_ENCODER", held.picture.masks != nil
+          ? "Could not apply the mask" : held.picture.chroma != nil
           ? "Could not apply the chroma key" : "Could not apply the held frame's color table"))
         return
       }
@@ -154,7 +157,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
                                  overlayInputs: overlayInputs) else {
       let keyed = instruction.chroma != nil || instruction.overlays.contains { $0.chroma != nil }
       let blended = instruction.overlays.contains { $0.blend != nil }
-      request.finish(with: ExportFailure("E_ENCODER", keyed
+      let masked = instruction.masks != nil || instruction.overlays.contains { $0.masks != nil }
+      request.finish(with: ExportFailure("E_ENCODER", masked ? "Could not apply the mask" : keyed
         ? "Could not apply the chroma key" : blended ? "Could not apply the blend mode" : "Could not apply the color table"))
       return
     }
@@ -280,7 +284,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
         guard let graded = Self.apply(cube, to: upright) else { return nil }
         upright = graded
       }
-      let fitted: CIImage
+      var fitted: CIImage
+      let pictureRect: CGRect
       let geom = instruction.geom
       if geom != nil || instruction.transform != nil {
         // orientation, then crop, flip and contain. GeomMath works top-left, Core Image bottom-left.
@@ -297,6 +302,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
         if geom?.flipV == true {
           region = region.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: crop.height))
         }
+        pictureRect = CGRect(x: layout.dest.minX, y: bounds.height - layout.dest.maxY,
+                             width: layout.dest.width, height: layout.dest.height)
         fitted = region
           .transformed(by: CGAffineTransform(scaleX: layout.dest.width / crop.width,
                                              y: layout.dest.height / crop.height))
@@ -305,9 +312,14 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       } else {
         let fit = AspectFit.calculate(width: extent.width, height: extent.height,
                                       outWidth: bounds.width, outHeight: bounds.height)
+        pictureRect = fit
         fitted = upright
           .transformed(by: CGAffineTransform(scaleX: fit.width / extent.width, y: fit.height / extent.height))
           .transformed(by: CGAffineTransform(translationX: fit.minX, y: fit.minY))
+      }
+      if let masks = instruction.masks {
+        guard let masked = MaskKernel.masked(fitted, masks: masks, rect: pictureRect) else { return nil }
+        fitted = masked
       }
       var picture: CIImage? = fitted
       if let keys = instruction.transform {

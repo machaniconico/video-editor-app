@@ -424,7 +424,7 @@ function runAudio() {
 function runLogs() {
   const id = "KD-LOG";
   gate(id);
-  const want = JSON.stringify(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
+  const want = JSON.stringify(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
   if (!Array.isArray(V.capabilities) || !V.capabilities.every((feature) => typeof feature === "string") ||
       JSON.stringify([...V.capabilities].sort()) !== want) {
     fail(id, `vectors capabilities must be an array of ${want}`);

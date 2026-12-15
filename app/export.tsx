@@ -42,6 +42,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "audio.fade": "音声フェード",
   "fx.blend": "ブレンドモード",
   "fx.chroma": "クロマキー（背景透過）",
+  "fx.mask": "マスク",
   "geom.crop": "クロップ",
   "geom.flip": "反転",
   "key.opacity": "透明度キーフレーム",

@@ -254,8 +254,8 @@ class PlanV2LookTest {
   }
 
   @Test fun capabilities_exact() {
-    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 15, PlanParser.capabilities.size)
+    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
+    assertEquals("no duplicates and nothing extra", 16, PlanParser.capabilities.size)
     // The geometry lock stays exactly as it was.
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())
     assertEquals(2, PlanParser.supportedFeatures.size)

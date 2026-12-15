@@ -16,6 +16,7 @@ import {
   type DuckSource,
 } from "./audio-duck";
 import { BLEND_FEATURE, normalizeBlend } from "./blend";
+import { MASK_FEATURE, MAX_SEGMENT_MASKS, normalizeMasks } from "./mask";
 import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
@@ -140,7 +141,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -416,6 +417,11 @@ function keyChroma(segment: VideoSegment, clip: TimelineClip, skip: ReadonlySet<
 function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, skip: ReadonlySet<Feature>): void {
   const geom = clipGeom(clip, skip);
   if (geom) segment.geom = geom;
+  if (!skip.has(MASK_FEATURE)) {
+    const masks = normalizeMasks(clip.masks);
+    if (masks && masks.length > MAX_SEGMENT_MASKS) throw new PlanError("MASK_LIMIT");
+    if (masks) segment.masks = masks;
+  }
   const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
   const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
   const keys = [...opacity, ...transform];
@@ -791,11 +797,22 @@ function compilePlan(
     }
     return compiled.segments;
   });
-  // Look splits spread one segment into several, sharing its `chroma` object; give each its own.
-  // Reassigning an existing key keeps its position, so the canonical key order is unchanged.
-  for (const segment of layerSegments.flat()) {
-    const { chroma } = segment;
-    if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
+  // Look splits share nested values and can move masks ahead of transitionIn and geom.
+  // Rebuild the masked suffix in wire order and give each run independent values.
+  for (const segments of layerSegments) {
+    segments.forEach((segment, index) => {
+      const { chroma } = segment;
+      if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
+      if (!segment.masks) return;
+      const { masks, keyframes, look, freeze, ...base } = segment;
+      segments[index] = {
+        ...base,
+        masks: masks.map((mask) => ({ ...mask })),
+        ...(keyframes ? { keyframes } : {}),
+        ...(look ? { look } : {}),
+        ...(freeze ? { freeze } : {}),
+      };
+    });
   }
 
   const { width, height, videoBitrate, audioBitrate } = resolveOutputSize(
@@ -815,6 +832,7 @@ function compilePlan(
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
   if (videoSegments.some((segment) => segment.blend)) requires.push(BLEND_FEATURE);
   if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);
+  if (videoSegments.some((segment) => segment.masks)) requires.push(MASK_FEATURE);
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {

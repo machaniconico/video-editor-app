@@ -34,6 +34,9 @@ const chromaVectors: Pick<ChromaVectors, "cases" | "frameCases"> =
 type LayerMultiVectors = typeof import("@/modules/native-export/test-vectors/layer-multi-v2-dv.json");
 const layerMultiVectors: Pick<LayerMultiVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/layer-multi-v2-dv.json") : { cases: [], frameCases: [] };
+type MaskVectors = typeof import("@/modules/native-export/test-vectors/mask-v2-dv.json");
+const maskVectors: Pick<MaskVectors, "cases" | "frameCases"> =
+  __DEV__ ? require("@/modules/native-export/test-vectors/mask-v2-dv.json") : { cases: [], frameCases: [] };
 type BlendVectors = typeof import("@/modules/native-export/test-vectors/blend-v2-dv.json");
 const blendVectors: Pick<BlendVectors, "cases" | "frameCases"> =
   __DEV__ ? require("@/modules/native-export/test-vectors/blend-v2-dv.json") : { cases: [], frameCases: [] };
@@ -156,6 +159,7 @@ const planVectors = {
   "audio-duck": audioDuckVectors,
   chroma: chromaVectors,
   blend: blendVectors,
+  mask: maskVectors,
   "layer-multi": layerMultiVectors,
   sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
   adjust: { cases: __DEV__ ? adjustCases() : [], frameCases: [] },
@@ -1139,7 +1143,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
       : planSet === "adjust"
         ? "Documents/dv-adjust に counter.mp4、tone_a.mp4、tone_b.mp4、short_video.mp4 を配置してください。"
-        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "blend" ? "blend-*.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
+        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "mask" ? "mask-quad.mp4・mask-base.mp4・chroma.mp4" : planSet === "blend" ? "blend-*.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -1205,6 +1209,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     "audio-fx": "音声イコライザー・フェード検証",
     "audio-duck": "自動ダッキング検証",
     chroma: "クロマキー書き出し検証",
+    mask: "マスク書き出し検証",
     blend: "ブレンドモード書き出し検証",
     "layer-multi": "映像トラック重ね合わせ書き出し検証",
     sticker: "ステッカー書き出し検証",
@@ -1258,7 +1263,7 @@ export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
   if (set === "trans-motion" || set === "transition-motion") return <KeyVerifyScreen key="trans-motion" planSet="trans-motion" />;
-  if (set === "audio-fx" || set === "audio-duck" || set === "chroma" || set === "layer-multi" || set === "blend") return <KeyVerifyScreen key={set} planSet={set} />;
+  if (set === "audio-fx" || set === "audio-duck" || set === "chroma" || set === "layer-multi" || set === "blend" || set === "mask") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;

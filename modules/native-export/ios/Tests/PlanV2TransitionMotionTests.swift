@@ -185,7 +185,7 @@ fileprivate let motionTypes = [
 ]
 
 fileprivate let nineCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade",
   "trans.motion"
 ]
 
@@ -413,7 +413,7 @@ final class PlanV2TransitionMotionTests: XCTestCase {
   func test_TM_IOS_09_capabilitiesExact() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities.sorted(), nineCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 15, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.count, 16, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, nineCapabilities, "vector file")
     XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])

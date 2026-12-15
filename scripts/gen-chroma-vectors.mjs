@@ -22,7 +22,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 
@@ -730,7 +730,7 @@ const built = builtCases.map((c) => {
 
 assert.deepEqual(nearTies, [], `Uint8Clamped の .5 近傍(1e-6 以内)の期待値がある: ${nearTies.join(" / ")}`);
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 15);
+assert.equal(capabilities.length, 16);
 assert.equal(capabilities[4], "fx.chroma");
 
 {
@@ -769,7 +769,7 @@ assert.equal(capabilities[4], "fx.chroma");
   }
   // built の整合
   const all = built.find((b) => b.id === "with_all_features");
-  assert.deepEqual(JSON.parse(all.json).requires, capabilities.filter((name) => name !== "layer.multi" && name !== "audio.duck" && name !== "fx.blend"), "with_all_features の requires は 12 名(単一レイヤー、audio.duck なし)");
+  assert.deepEqual(JSON.parse(all.json).requires, capabilities.filter((name) => name !== "layer.multi" && name !== "audio.duck" && name !== "fx.blend" && name !== "fx.mask"), "with_all_features の requires は 12 名(単一レイヤー、audio.duck なし)");
   for (const b of built) {
     const plan = JSON.parse(b.json);
     for (const s of plan.videoLayers[0].segments) {

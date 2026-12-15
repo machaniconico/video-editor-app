@@ -19,7 +19,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const SETTINGS = { quality: "medium", fps: 30, codec: "h264" };

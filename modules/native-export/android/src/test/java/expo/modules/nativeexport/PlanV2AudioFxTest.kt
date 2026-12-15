@@ -96,7 +96,7 @@ class PlanV2AudioFxTest {
   private fun AudioEq?.unsigned(): AudioEq? = this?.let { AudioEq(it.lowDb + 0.0, it.midDb + 0.0, it.highDb + 0.0) }
 
   private val elevenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker",
     "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -280,7 +280,7 @@ class PlanV2AudioFxTest {
 
   @Test fun AF_AND_09_capabilitiesExact() {
     assertEquals("literal ascending, no sort", elevenCapabilities, PlanParser.capabilities)
-    assertEquals("no duplicates and nothing extra", 15, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 16, PlanParser.capabilities.size)
     assertEquals("vector file", elevenCapabilities, root.getAsJsonArray("capabilities").map { it.asString })
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures)
     assertEquals(2, PlanParser.supportedFeatures.size)
