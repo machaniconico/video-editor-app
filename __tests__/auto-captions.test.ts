@@ -5,7 +5,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 
 import {
-  buildCaptionOverlays, CAPTION_STYLE_PRESETS, cuesFromWhisperSegments, exportableCaptionOverlays,
+  buildCaptionOverlays, CAPTION_STYLE_PRESETS, cuesFromWhisperSegments, cuesFromWhisperWords, exportableCaptionOverlays,
   formatSrt, formatVtt, isTextOverlayVisibleAt, parseSubtitles, parseSubtitlesDetailed, partitionCuesByDuration, planCaptionImport,
 } from "../lib/auto-captions";
 import { editorReducer, type TextOverlay, type VideoProject } from "../lib/editor-context";
@@ -190,6 +190,151 @@ describe("cuesFromWhisperSegments", () => {
       { start: 0.5, end: 1, text: "c d" },
       { start: 1, end: 1.2, text: "短い文。" },
     ]);
+  });
+});
+
+describe("cuesFromWhisperWords", () => {
+  it.each(["ja", "ja-JP", "japanese"])("groups Japanese words and splits on punctuation for %s", (language) => {
+    expect(cuesFromWhisperWords([
+      { word: " 今日は", start: 0, end: 0.35 },
+      { word: "晴れ。", start: 0.4, end: 0.8 },
+      { word: "やった！", start: 0.9, end: 1.2 },
+      { word: "本当？", start: 1.3, end: 1.7 },
+    ], { language })).toEqual([
+      { start: 0, end: 0.8, text: "今日は晴れ。" },
+      { start: 0.9, end: 1.2, text: "やった！" },
+      { start: 1.3, end: 1.7, text: "本当？" },
+    ]);
+  });
+
+  it("keeps spaces between English words in Japanese captions", () => {
+    expect(cuesFromWhisperWords([
+      { word: "今日は", start: 0, end: 0.4 },
+      { word: "Thank", start: 0.4, end: 0.7 },
+      { word: " you", start: 0.7, end: 1 },
+    ], { language: "japanese" })).toEqual([{ start: 0, end: 1, text: "今日はThank you" }]);
+  });
+
+  it.each([
+    ["zh-CN", "今天", "结束"],
+    ["thai", "วันนี้", "จบ"],
+  ])("joins native text and spaces adjacent ASCII tokens for %s", (language, first, last) => {
+    expect(cuesFromWhisperWords([
+      { word: first, start: 0, end: 0.4 },
+      { word: "Go", start: 0.4, end: 0.55 },
+      { word: "B2", start: 0.55, end: 0.7 },
+      { word: "3", start: 0.7, end: 1 },
+      { word: last, start: 1, end: 1.2 },
+    ], { language })).toEqual([{ start: 0, end: 1.2, text: `${first}Go B23${last}` }]);
+  });
+
+  it("does not put spaces between digit words in Japanese captions", () => {
+    expect(cuesFromWhisperWords([
+      { word: "20", start: 0, end: 0.2 },
+      { word: "26", start: 0.2, end: 0.4 },
+      { word: "年", start: 0.4, end: 0.6 },
+    ], { language: "ja" })).toEqual([{ start: 0, end: 0.6, text: "2026年" }]);
+  });
+
+  it("adds English spaces, attaches punctuation, and splits at a pause of exactly 0.6 s", () => {
+    expect(cuesFromWhisperWords([
+      { word: "Hello", start: 0, end: 0.2 },
+      { word: "  world ", start: 0.2, end: 0.5 },
+      { word: ".", start: 0.5, end: 0.6 },
+      { word: "See", start: 0.7, end: 0.85 },
+      { word: "you", start: 1, end: 1.2 },
+      { word: "Really?", start: 1.8, end: 2.1 },
+      { word: "Yes!", start: 2.2, end: 2.5 },
+    ], { language: "en" })).toEqual([
+      { start: 0, end: 0.6, text: "Hello world." },
+      { start: 0.7, end: 1.2, text: "See you" },
+      { start: 1.8, end: 2.1, text: "Really?" },
+      { start: 2.2, end: 2.5, text: "Yes!" },
+    ]);
+  });
+
+  it.each([
+    { language: "ja", word: "字".repeat(9), count: 2, separator: "" },
+    { language: "en", word: "x".repeat(10), count: 3, separator: " " },
+  ])("uses the $language character limit", ({ language, word, count, separator }) => {
+    const words = Array.from({ length: count + 1 }, (_, index) => ({ word, start: index / 4, end: (index + 1) / 4 }));
+    expect(cuesFromWhisperWords(words, { language })).toEqual([
+      { start: 0, end: count / 4, text: Array<string>(count).fill(word).join(separator) },
+      { start: count / 4, end: (count + 1) / 4, text: word },
+    ]);
+  });
+
+  it("honors a custom grapheme limit and a 3.5 s default duration limit", () => {
+    const words = [
+      { word: "🎬", start: 0, end: 1 },
+      { word: "あ", start: 1.1, end: 2.1 },
+      { word: "い", start: 2.2, end: 3.7 },
+    ];
+    const expected = [{ start: 0, end: 2.1, text: "🎬あ" }, { start: 2.2, end: 3.7, text: "い" }];
+    expect(cuesFromWhisperWords(words, { language: "ja" })).toEqual(expected);
+    expect(cuesFromWhisperWords(words, { language: "ja", maxChars: 2, maxDurationSec: 10 })).toEqual(expected);
+    expect(cuesFromWhisperWords(words, { language: "ja", maxDurationSec: 2 }))
+      .toEqual(words.map(({ word: text, start, end }) => ({ text, start, end })));
+  });
+
+  it("filters empty words and unusable timestamps", () => {
+    expect(cuesFromWhisperWords([
+      { word: "negative", start: -0.1, end: 0.1 },
+      { word: "nan", start: NaN, end: 0.5 },
+      { word: "infinite", start: 1, end: Infinity },
+      { word: "inverted", start: 2, end: 1 },
+      { word: " ", start: 1, end: 1.1 },
+      { word: " Hello ", start: 1.2, end: 1.6 },
+    ])).toEqual([{ start: 1.2, end: 1.6, text: "Hello" }]);
+  });
+
+  it("keeps zero-duration words (start === end) instead of dropping them", () => {
+    expect(cuesFromWhisperWords([
+      { word: "Hello", start: 0, end: 0.4 },
+      { word: "world", start: 0.4, end: 0.4 },
+      { word: "again.", start: 0.4, end: 0.9 },
+    ], { language: "english" })).toEqual([{ start: 0, end: 0.9, text: "Hello world again." }]);
+  });
+
+  it("gives a standalone zero-duration cue a minimum duration and still drops inverted words", () => {
+    const cues = cuesFromWhisperWords([
+      { word: "Oh.", start: 1, end: 1 },
+      { word: "inverted", start: 3, end: 2 },
+      { word: "Hm", start: 5, end: 5 },
+    ], { language: "en" });
+    expect(cues).toEqual([{ start: 1, end: 1.1, text: "Oh." }, { start: 5, end: 5.1, text: "Hm" }]);
+    for (const { start, end } of cues) expect(end).toBeGreaterThan(start);
+  });
+
+  it("does not let a bumped zero-duration cue overlap the next cue", () => {
+    const cues = cuesFromWhisperWords([
+      { word: "Oh.", start: 1, end: 1 },
+      { word: "Yes", start: 1, end: 2 },
+    ], { language: "en" });
+    expect(cues.map(({ text }) => text).join(" ")).toBe("Oh. Yes");
+    cues.forEach((cue, i) => {
+      expect(cue.end).toBeGreaterThan(cue.start);
+      if (i + 1 < cues.length) expect(cue.end).toBeLessThanOrEqual(cues[i + 1].start);
+    });
+  });
+
+  it("merges chains of zero-duration cues at one timestamp into the next cue", () => {
+    expect(cuesFromWhisperWords([
+      { word: "A.", start: 1, end: 1 },
+      { word: "B.", start: 1, end: 1 },
+      { word: "C", start: 1, end: 2 },
+    ], { language: "en" })).toEqual([{ start: 1, end: 2, text: "A. B. C" }]);
+    expect(cuesFromWhisperWords([
+      { word: "あ。", start: 1, end: 1 },
+      { word: "い", start: 1, end: 2 },
+    ], { language: "ja" })).toEqual([{ start: 1, end: 2, text: "あ。い" }]);
+  });
+
+  it("clamps a zero-duration bump to the next cue start", () => {
+    expect(cuesFromWhisperWords([
+      { word: "Oh.", start: 1, end: 1 },
+      { word: "Yes", start: 1.04, end: 2 },
+    ], { language: "en" })).toEqual([{ start: 1, end: 1.04, text: "Oh." }, { start: 1.04, end: 2, text: "Yes" }]);
   });
 });
 

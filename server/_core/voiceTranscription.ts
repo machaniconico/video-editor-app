@@ -5,7 +5,7 @@ import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { URL } from "node:url";
 import { z } from "zod";
-import { MAX_CAPTION_AUDIO_BYTES, CAPTION_AUDIO_MIME_TYPES, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../../shared/caption-transcription";
+import { MAX_CAPTION_AUDIO_BYTES, CAPTION_AUDIO_MIME_TYPES, hasUsableWordTimings, type CaptionTranscriptionInput, type CaptionTranscriptionResponse, type CaptionWord } from "../../shared/caption-transcription";
 import { ENV } from "./env";
 
 export type TranscribeOptions = {
@@ -35,6 +35,7 @@ export type WhisperResponse = {
   duration: number;
   text: string;
   segments: WhisperSegment[];
+  words?: CaptionWord[];
 };
 
 export type TranscriptionResponse = WhisperResponse; // Return native Whisper API response directly
@@ -133,19 +134,13 @@ export async function transcribeAudio(
       return { error: "Audio URL must use HTTP(S) and a public host", code: "INVALID_FORMAT" };
     }
 
-    // Step 1: Validate environment configuration
-    if (!ENV.forgeApiUrl) {
+    const provider = whisperProvider();
+    if (!provider) {
+      const missingUrl = !ENV.forgeApiUrl.trim();
       return {
-        error: "Voice transcription service is not configured",
+        error: missingUrl ? "Voice transcription service is not configured" : "Voice transcription service authentication is missing",
         code: "SERVICE_ERROR",
-        details: "BUILT_IN_FORGE_API_URL is not set",
-      };
-    }
-    if (!ENV.forgeApiKey) {
-      return {
-        error: "Voice transcription service authentication is missing",
-        code: "SERVICE_ERROR",
-        details: "BUILT_IN_FORGE_API_KEY is not set",
+        details: missingUrl ? "BUILT_IN_FORGE_API_URL is not set" : "BUILT_IN_FORGE_API_KEY is not set",
       };
     }
 
@@ -203,7 +198,7 @@ export async function transcribeAudio(
       };
     }
 
-    return await uploadWhisperAudio(audioBuffer, mimeType, options);
+    return await uploadWhisperAudio(audioBuffer, mimeType, options, provider);
   } catch (error) {
     return {
       error: "Voice transcription failed",
@@ -218,7 +213,16 @@ const whisperResponseSchema = z.object({
   duration: z.number().nonnegative(),
   text: z.string(),
   segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })),
+  words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).optional().catch(undefined),
 });
+
+function whisperProvider(): { url: string; key: string } | undefined {
+  const url = ENV.forgeApiUrl.trim();
+  const key = ENV.forgeApiKey.trim();
+  // Only the explicit Forge pair is accepted: this backs anonymous publicProcedure requests, which
+  // must never fall back to another paid key found in the environment.
+  if (url && key) return { url, key };
+}
 
 export async function transcribeAudioBase64({
   audioBase64, ...options
@@ -246,19 +250,28 @@ export async function transcribeAudioBuffer(
   if (!audio.byteLength || !CAPTION_AUDIO_MIME_TYPES.includes(mimeType)) {
     return { ok: false, code: "INVALID_FORMAT", error: "Invalid audio file" };
   }
-  if (!ENV.forgeApiUrl.trim() || !ENV.forgeApiKey.trim()) {
+  const provider = whisperProvider();
+  if (!provider) {
     return { ok: false, code: "SERVICE_UNCONFIGURED", error: "Voice transcription service is not configured" };
   }
-  const result = await uploadWhisperAudio(audio, mimeType, options);
+  const result = await uploadWhisperAudio(audio, mimeType, options, provider);
   if ("error" in result) return { ok: false, code: "TRANSCRIPTION_FAILED", error: result.error };
-  const { language, duration, text, segments } = result;
-  return { ok: true, language, duration, text, segments: segments.map(({ start, end, text }) => ({ start, end, text })) };
+  const { language, duration, text, segments, words } = result;
+  return {
+    ok: true, language, duration, text,
+    segments: segments.map(({ start, end, text }) => ({ start, end, text })),
+    // Any invalid or out-of-order timing makes the whole word list untrustworthy; the client then falls back to segments.
+    ...(words && hasUsableWordTimings(words) && {
+      words: words.map(({ word, start, end }) => ({ word: word.trim(), start, end })).filter(({ word }) => word),
+    }),
+  };
 }
 
 async function uploadWhisperAudio(
   audioBuffer: Uint8Array,
   mimeType: string,
   options: Pick<TranscribeOptions, "language" | "prompt">,
+  { url, key }: NonNullable<ReturnType<typeof whisperProvider>>,
 ): Promise<TranscriptionResponse | TranscriptionError> {
   try {
     const formData = new FormData();
@@ -270,6 +283,8 @@ async function uploadWhisperAudio(
 
     formData.append("model", "whisper-1");
     formData.append("response_format", "verbose_json");
+    formData.append("timestamp_granularities[]", "segment");
+    formData.append("timestamp_granularities[]", "word");
     if (options.language) formData.append("language", options.language);
 
     // Add prompt - use custom prompt if provided, otherwise generate based on language
@@ -280,14 +295,14 @@ async function uploadWhisperAudio(
         : "Transcribe the user's voice to text");
     formData.append("prompt", prompt);
 
-    const baseUrl = ENV.forgeApiUrl.endsWith("/") ? ENV.forgeApiUrl : `${ENV.forgeApiUrl}/`;
+    const baseUrl = url.endsWith("/") ? url : `${url}/`;
 
     const fullUrl = new URL("v1/audio/transcriptions", baseUrl).toString();
 
     const response = await fetch(fullUrl, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${ENV.forgeApiKey}`,
+        authorization: `Bearer ${key}`,
         "Accept-Encoding": "identity",
       },
       body: formData,
@@ -306,7 +321,8 @@ async function uploadWhisperAudio(
     const data = await response.json();
     const parsed = whisperResponseSchema.safeParse(data);
     if (!parsed.success) return { error: "Invalid transcription response", code: "TRANSCRIPTION_FAILED" };
-    // Preserve the upstream metadata for the existing URL-based helper.
+    // Drop malformed words while preserving the upstream metadata for the URL-based helper.
+    if (parsed.data.words === undefined) delete data.words;
     return data as WhisperResponse;
   } catch {
     return { error: "Voice transcription failed", code: "TRANSCRIPTION_FAILED" };

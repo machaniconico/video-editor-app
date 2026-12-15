@@ -1,4 +1,5 @@
 import type { TextOverlay } from "./editor-context";
+import type { CaptionWord } from "../shared/caption-transcription";
 
 export type CaptionCue = { start: number; end: number; text: string };
 export type CaptionStylePresetId = "classic-outline" | "highlight-yellow" | "cinema-box" | "neon-pop";
@@ -190,6 +191,66 @@ function splitCaption(text: string, limit: number): string[] {
     from = end;
   }
   return chunks;
+}
+
+const MIN_WORD_CUE_SEC = 0.1;
+
+export function cuesFromWhisperWords(
+  words: readonly CaptionWord[],
+  { language, maxChars, maxDurationSec = 3.5 }: { language?: string; maxChars?: number; maxDurationSec?: number } = {},
+): CaptionCue[] {
+  // Whisper can return the language name instead of its ISO code.
+  const languageName = language?.trim() ?? "";
+  const japanese = /^(?:ja(?:[-_].+)?|japanese)$/iu.test(languageName);
+  const noSpaceLanguage = japanese || /^(?:(?:zh|th)(?:[-_].+)?|chinese|thai)$/iu.test(languageName);
+  const defaultChars = japanese ? 18 : 32;
+  const charLimit = maxChars !== undefined && Number.isFinite(maxChars) && maxChars >= 1 ? Math.floor(maxChars) : defaultChars;
+  const durationLimit = Number.isFinite(maxDurationSec) && maxDurationSec > 0 ? maxDurationSec : 3.5;
+  const cues: CaptionCue[] = [];
+  const needsSpaceBefore = (previous: string, text: string) => noSpaceLanguage
+    ? /[A-Za-z]$/u.test(previous) && /^[A-Za-z]/u.test(text)
+    : !/^[,.;:!?。、！？)\]}”’]/u.test(text);
+  const emit = (done: CaptionCue) => cues.push(done);
+  let cue: CaptionCue | undefined;
+  for (const { word, start, end } of words) {
+    const text = word.trim().replace(/\s+/gu, " ");
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start) continue;
+    if (cue) {
+      const joined = cue.text + (needsSpaceBefore(cue.text, text) ? " " : "") + text;
+      const cueEnd = Math.max(cue.end, end);
+      if (start - cue.end >= 0.6 - 1e-9 || cueEnd - cue.start > durationLimit + 1e-9
+        || captionGraphemes(joined).length > charLimit) {
+        emit(cue);
+        cue = undefined;
+      } else {
+        cue = { start: cue.start, end: cueEnd, text: joined };
+      }
+    }
+    cue ??= { start, end, text };
+    if (/[。！？.!?]["'”’」』)\]}]*$/u.test(cue.text)) {
+      emit(cue);
+      cue = undefined;
+    }
+  }
+  if (cue) emit(cue);
+  // Resolve zero-duration cues (end > start is required for overlays and subtitle export) from the
+  // back so a bump never overlaps the next cue and chains at one timestamp collapse into it.
+  const resolved: CaptionCue[] = [];
+  for (let index = cues.length - 1; index >= 0; index--) {
+    const current = cues[index];
+    const next = resolved[0];
+    if (current.end > current.start) resolved.unshift(current);
+    else if (!next) resolved.unshift({ ...current, end: Number((current.start + MIN_WORD_CUE_SEC).toFixed(3)) });
+    else if (next.start > current.start) {
+      resolved.unshift({ ...current, end: Math.min(Number((current.start + MIN_WORD_CUE_SEC).toFixed(3)), next.start) });
+    } else {
+      resolved[0] = {
+        start: Math.min(current.start, next.start), end: next.end,
+        text: current.text + (needsSpaceBefore(current.text, next.text) ? " " : "") + next.text,
+      };
+    }
+  }
+  return resolved;
 }
 
 export function cuesFromWhisperSegments(

@@ -11,7 +11,11 @@ export interface PreviewNativeModule extends Partial<RealtimePreviewNative> {
   addListener(name: "onPreviewEvent", listener: (event: NativePreviewEvent) => void): { remove(): void };
 }
 
-type NativeModule = NativeExportModule & Partial<FrameNativeModule> & PreviewNativeModule;
+type NativeModule = NativeExportModule & Partial<FrameNativeModule> & PreviewNativeModule & {
+  extractAudioWav?(
+    uri: string, startSec: number, endSec: number, sampleRate: number, outputUri: string,
+  ): Promise<{ sampleRate: number; channels: number; durationSec: number; bytes: number }>;
+};
 
 const native: NativeModule | null =
   Platform.OS === "android" || Platform.OS === "ios" ? requireOptionalNativeModule<NativeModule>("NativeExport") : null;
