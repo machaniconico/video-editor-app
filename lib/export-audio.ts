@@ -1,4 +1,5 @@
 import { AudioServiceError } from "./audio-service";
+import { normalizeChannelsLoudness } from "./audio-loudness";
 import { clampAudioEq, detectSpeechIntervals, processClipAudioChannels } from "./audio-pro";
 import type { TimeRange } from "./audio-analysis";
 import { encodePcm16Wav, pcm16WavByteLength } from "./audio-wav";
@@ -116,7 +117,16 @@ function scheduleClip(render: OfflineAudioContext, playable: PlayableClip, speec
 
 export async function renderProjectWav(
   project: VideoProject,
-  { sampleRate = 48000, channels = 2, maxBytes, allowSpeedChanges = false }: { sampleRate?: number; channels?: 1 | 2; maxBytes?: number; allowSpeedChanges?: boolean } = {},
+  {
+    sampleRate = 48000, channels = 2, maxBytes, allowSpeedChanges = false, applyLoudness = true,
+  }: {
+    sampleRate?: number;
+    channels?: 1 | 2;
+    maxBytes?: number;
+    allowSpeedChanges?: boolean;
+    /** Applies `project.loudnessSettings` when present. Pass false for analysis copies such as STT. */
+    applyLoudness?: boolean;
+  } = {},
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; durationSec: number }> {
   pcm16WavByteLength(channels, 1, sampleRate);
   // The interchange timeline takes a timebase. Use samples rather than video frames for WAV.
@@ -211,13 +221,17 @@ export async function renderProjectWav(
   }
   if (!scheduled) throw new AudioRenderError("NO_AUDIO", NO_AUDIO);
   const mix = await render.startRendering();
-  const bytes = encodePcm16Wav(Array.from({ length: channels }, (_, channel) => mix.getChannelData(channel)), mix.sampleRate);
+  const renderedChannels = Array.from({ length: channels }, (_, channel) => mix.getChannelData(channel));
+  const outputChannels = applyLoudness !== false && project.loudnessSettings
+    ? normalizeChannelsLoudness(renderedChannels, mix.sampleRate, project.loudnessSettings).channels
+    : renderedChannels;
+  const bytes = encodePcm16Wav(outputChannels, mix.sampleRate);
   return { bytes, durationSec: mix.length / mix.sampleRate };
 }
 
 export async function exportAudioOnly(
   project: VideoProject,
-  options?: { sampleRate?: number },
+  options?: { sampleRate?: number; applyLoudness?: boolean },
 ): Promise<{ filename: string; bytes: Uint8Array; durationSec: number }> {
   const result = await renderProjectWav(project, options);
   const filename = exportFilename(project.title, "wav");
