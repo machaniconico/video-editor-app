@@ -1,6 +1,6 @@
 import { TRPCClientError } from "@trpc/client";
-import { MAX_CAPTION_AUDIO_BYTES, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../shared/caption-transcription";
-import { cuesFromWhisperSegments, type CaptionCue } from "./auto-captions";
+import { MAX_CAPTION_AUDIO_BYTES, hasUsableWordTimings, type CaptionTranscriptionInput, type CaptionTranscriptionResponse } from "../shared/caption-transcription";
+import { cuesFromWhisperSegments, cuesFromWhisperWords, partitionCuesByDuration, type CaptionCue } from "./auto-captions";
 import { parseWavHeader } from "./audio-wav";
 import type { VideoProject } from "./editor-context";
 
@@ -69,19 +69,24 @@ export function audioBytesToBase64(bytes: Uint8Array): string {
 }
 
 async function renderCaptionWav(project: VideoProject): Promise<Uint8Array> {
-  const { AudioRenderError, renderProjectWav } = await import("./export-audio");
-  try {
-    const { bytes } = await renderProjectWav(project, {
-      sampleRate: 16_000, channels: 1, maxBytes: MAX_CAPTION_AUDIO_BYTES, allowSpeedChanges: true,
-    });
-    return bytes;
-  } catch (error) {
-    if (error instanceof AudioRenderError) throw new WhisperCaptionError(error.reason);
-    if (typeof OfflineAudioContext !== "function" || typeof AudioContext !== "function") {
-      throw new WhisperCaptionError("TRANSCRIPTION_FAILED", "音声から自動字幕を生成するには Web 版をご利用ください。");
+  if (typeof OfflineAudioContext === "function" && typeof AudioContext === "function") {
+    const { AudioRenderError, renderProjectWav } = await import("./export-audio");
+    try {
+      const { bytes } = await renderProjectWav(project, {
+        sampleRate: 16_000, channels: 1, maxBytes: MAX_CAPTION_AUDIO_BYTES, allowSpeedChanges: true,
+      });
+      return bytes;
+    } catch (error) {
+      if (error instanceof AudioRenderError) throw new WhisperCaptionError(error.reason);
+      throw error;
     }
-    throw error;
   }
+  const { default: native } = await import("../modules/native-export");
+  if (typeof native?.extractAudioWav === "function") {
+    const { renderNativeCaptionWav } = await import("./native-caption-audio");
+    return renderNativeCaptionWav(project);
+  }
+  throw new WhisperCaptionError("TRANSCRIPTION_FAILED", "この環境では音声から自動字幕を生成できません。対応するアプリまたは Web 版をご利用ください。");
 }
 
 export async function transcribeProjectToCaptions({
@@ -96,7 +101,8 @@ export async function transcribeProjectToCaptions({
   }
   if (wav.byteLength > MAX_CAPTION_AUDIO_BYTES) throw new WhisperCaptionError("FILE_TOO_LARGE");
   if (wav.byteLength <= 44) throw new WhisperCaptionError("NO_AUDIO");
-  if (!parseWavHeader(wav)) throw new WhisperCaptionError("TRANSCRIPTION_FAILED");
+  const wavHeader = parseWavHeader(wav);
+  if (!wavHeader) throw new WhisperCaptionError("TRANSCRIPTION_FAILED");
   if (!wav.subarray(44).some((byte) => byte !== 0)) throw new WhisperCaptionError("NO_AUDIO");
 
   let result: CaptionTranscriptionResponse;
@@ -117,5 +123,34 @@ export async function transcribeProjectToCaptions({
     if (result.code === "RATE_LIMITED") throw rateLimitedError(result.retryAfterSec);
     throw new WhisperCaptionError(result.code === "INVALID_FORMAT" ? "TRANSCRIPTION_FAILED" : result.code);
   }
-  return { cues: cuesFromWhisperSegments(result.segments), language: result.language, text: result.text };
+  const wordCues = result.words?.length && hasUsableWordTimings(result.words) ? cuesFromWhisperWords(result.words, { language: result.language || language }) : [];
+  const segmentCues = cuesFromWhisperSegments(result.segments);
+  // No-space languages ignore whitespace except between two ASCII letters ("the rapist" != "therapist");
+  // others keep every word boundary.
+  const noSpaceLanguage = /^(?:(?:ja|zh|th)(?:[-_].+)?|japanese|chinese|thai)$/iu.test((result.language || language || "").trim());
+  const stripSpace = (text: string) => noSpaceLanguage
+    ? text.replace(/\s+/gu, " ").replace(/(?<![A-Za-z]) | (?![A-Za-z])/gu, "").trim()
+    : text.replace(/\s+/gu, " ").replace(/\s+([,.;:!?。、！？)\]}”’])/gu, "$1").trim();
+  // Segment cues may be split mid-word or drop zero-length segments, so compare the raw segment text.
+  // Raw segments carry their own leading spaces in no-space languages; word cues are always separate
+  // words, so they join with " " ("the" + "rapist" stays "the rapist").
+  const segmentText = stripSpace(result.segments.map(({ text }) => text).join(noSpaceLanguage ? "" : " "));
+  const segmentsInRange = partitionCuesByDuration(segmentCues, wavHeader.durationSec).inRange;
+  const wordsOverlap = wordCues.some((cue, i) => i > 0 && wordCues[i - 1].end > cue.start);
+  // Overlapping word cues are never returned, even when there are no segment cues to fall back to.
+  const useSegments = wordCues.length > 0 && (
+    wordsOverlap
+    || (segmentCues.length > 0 && (
+      (segmentText !== "" && stripSpace(wordCues.map(({ text }) => text).join(" ")) !== segmentText)
+      || (segmentsInRange.length > 0 && (
+        wordCues.some(({ start }) => start >= wavHeader.durationSec)
+        || partitionCuesByDuration(wordCues, wavHeader.durationSec).inRange.length === 0
+      ))
+    ))
+  );
+  return {
+    cues: wordCues.length && !useSegments ? wordCues : segmentCues,
+    language: result.language,
+    text: result.text,
+  };
 }

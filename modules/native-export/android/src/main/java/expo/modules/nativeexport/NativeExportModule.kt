@@ -228,6 +228,26 @@ class NativeExportModule : Module() {
       }
     }
 
+    // Decoding and the WAV write run on AudioWavExtractor's own worker, so this entry point returns immediately.
+    AsyncFunction("extractAudioWav") { uri: String, startSec: Double, endSec: Double, sampleRate: Double,
+                                       outputUri: String, promise: Promise ->
+      val context = appContext.reactContext?.applicationContext
+      if (context == null) {
+        promise.reject("E_INTERRUPTED", "Android context unavailable", null)
+      } else {
+        AudioWavExtractor.extractAsync(context, uri, startSec, endSec, sampleRate, outputUri) { result ->
+          result.onSuccess {
+            promise.resolve(mapOf("sampleRate" to it.sampleRate, "channels" to 1,
+              "durationSec" to it.durationSec, "bytes" to it.bytes.toDouble()))
+          }
+          result.onFailure {
+            val failure = it as? ExportFailure ?: ExportFailure("E_INPUT_UNREADABLE", "Cannot extract audio", it)
+            promise.reject(failure.code, failure.message, failure)
+          }
+        }
+      }
+    }
+
     OnCreate {
       // Remember a load failure so exports can reject through the normal path.
       ExportFiles.libraryLoad

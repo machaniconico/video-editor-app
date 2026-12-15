@@ -171,6 +171,20 @@ public final class NativeExportModule: Module {
       }
     }
 
+    // Decoding runs on AudioWavExtractor's own queue, so this entry point returns immediately.
+    AsyncFunction("extractAudioWav") { (uri: String, startSec: Double, endSec: Double, sampleRate: Double,
+                                        outputUri: String, promise: Promise) in
+      AudioWavExtractor.extract(uri: uri, startSec: startSec, endSec: endSec, sampleRate: sampleRate,
+                                outputUri: outputUri) { result in
+        switch result {
+        case .success(let wav):
+          promise.resolve(wav.dictionary)
+        case .failure(let failure):
+          promise.reject(failure.code, failure.message)
+        }
+      }
+    }
+
     OnAppEntersBackground {
       DispatchQueue.main.async { previews.enterBackground() }
       controller.queue.async {
