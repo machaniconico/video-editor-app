@@ -33,12 +33,20 @@ import { speedRampCuts, speedRampRanges, type SpeedRampCut, type SpeedRampRange 
 import { PlanError } from "./types";
 import type { AudioLayer, AudioSegment, Feature, LutEntry, RenderPlan, RGBA, StickerLayer, TextLayer, VideoSegment } from "./types";
 
+/**
+ * Maximum linear gain accepted for an AudioSegment by both native PlanParsers
+ * (PlanParser.swift `(0...2).contains(gain)` and PlanParser.kt `gain in 0f..2f`).
+ */
+export const MAX_NATIVE_AUDIO_VOLUME = 2;
+
 /** `omit` removes the named features from the plan. "v2" removes all of them. Unknown names are ignored. */
 export interface BuildOptions {
   omit?: readonly string[] | "v2";
   derived?: ReverseResolver;
   /** Speech in plan seconds. Without it `autoDuck` is never read. */
   duck?: DuckInput;
+  /** Linear loudness gain applied to every audio segment gain, clamped to the native volume range. */
+  loudnessGain?: number;
 }
 
 type SegmentGeom = NonNullable<VideoSegment["geom"]>;
@@ -734,6 +742,16 @@ function compilePlan(
   if (duckActive) {
     const speech = normalizeDuckSpeech((options.duck as { speech?: unknown } | null)?.speech);
     for (const group of duckGroups) attachAudioDuck(group, speech);
+  }
+
+  // Loudness normalization scales the wire `gain`, clamped to the range both native parsers accept.
+  const loudnessGain = options?.loudnessGain;
+  if (typeof loudnessGain === "number" && Number.isFinite(loudnessGain) && loudnessGain > 0 && loudnessGain !== 1) {
+    for (const layer of audioLayers) {
+      for (const segment of layer.segments) {
+        segment.gain = Math.min(MAX_NATIVE_AUDIO_VOLUME, Math.max(0, segment.gain * loudnessGain));
+      }
+    }
   }
 
   // Legacy projects have no clips to read.

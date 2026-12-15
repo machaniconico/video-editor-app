@@ -74,6 +74,7 @@ async function renderCaptionWav(project: VideoProject): Promise<Uint8Array> {
     try {
       const { bytes } = await renderProjectWav(project, {
         sampleRate: 16_000, channels: 1, maxBytes: MAX_CAPTION_AUDIO_BYTES, allowSpeedChanges: true,
+        applyLoudness: false,
       });
       return bytes;
     } catch (error) {

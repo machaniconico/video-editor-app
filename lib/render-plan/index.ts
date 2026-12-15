@@ -1,4 +1,4 @@
-export { buildRenderPlan, planDuckSources } from "./build";
+export { buildRenderPlan, planDuckSources, MAX_NATIVE_AUDIO_VOLUME } from "./build";
 export type { BuildOptions } from "./build";
 export { ADJUSTMENT_MIN_RUN_SEC, MAX_PLAN_LUTS } from "./adjustment";
 export { normalizeOpacityKeys, opacityAt } from "./opacity";

@@ -69,7 +69,7 @@ export interface NativeExportModule {
   ): { remove(): void };
 }
 
-type BuildPlanOptions = ExportRunOptions & { derived?: ReverseResolver };
+type BuildPlanOptions = ExportRunOptions & { derived?: ReverseResolver; loudnessGain?: number };
 
 export interface ExportDeps {
   native: NativeExportModule | null;
@@ -77,6 +77,8 @@ export interface ExportDeps {
   /** With `readWaveform`, enables automatic ducking: the speech sources of the plan built with the same arguments. */
   planDuckSources?(project: VideoProject, settings: ExportSettings, opts?: BuildPlanOptions): readonly DuckSource[];
   readWaveform?(uri: string): Promise<AudioWaveform | null>;
+  /** Optional linear loudness gain for the native plan. Errors or non-finite values fall back to 1. */
+  resolveLoudnessGain?(project: VideoProject): Promise<number> | number;
   requestSavePermission(): Promise<boolean>;
   newJobId(): string;
   newOutputUri(): string;
@@ -92,6 +94,9 @@ type ExportStage =
 type ExportJob = {
   stage: ExportStage;
   cancelled: boolean;
+  /** Resolves once `cancel()` marks the job, so best-effort awaits can stop waiting. */
+  cancelSignal: Promise<void>;
+  signalCancel(): void;
 };
 
 function errorMessage(error: unknown): string | undefined {
@@ -212,7 +217,11 @@ export function createExportRunner(deps: ExportDeps) {
     if (!native) throw new ExportUnavailableError();
     if (activeJob) throw new ExportError("E_BUSY");
 
-    const job: ExportJob = { stage: { phase: "preparing" }, cancelled: false };
+    let signalCancel = () => {};
+    const cancelSignal = new Promise<void>((resolve) => {
+      signalCancel = resolve;
+    });
+    const job: ExportJob = { stage: { phase: "preparing" }, cancelled: false, cancelSignal, signalCancel };
     activeJob = job;
     const reportProgress = (progress: ExportProgress) => {
       void ignoreFailure(() => onProgress(progress));
@@ -221,7 +230,26 @@ export function createExportRunner(deps: ExportDeps) {
     try {
       reportProgress({ phase: "preparing", progress: 0, message: "書き出しを準備中…" });
       await ignoreFailure(() => deps.sweepStale());
-      const buildOptions = opts?.omit === undefined ? undefined : { omit: opts.omit };
+      let loudnessGain: number | undefined;
+      if (deps.resolveLoudnessGain && !job.cancelled) {
+        try {
+          // A pending analysis must not hold the runner busy after cancel().
+          const resolved = await Promise.race([deps.resolveLoudnessGain(project), job.cancelSignal]);
+          if (typeof resolved === "number" && Number.isFinite(resolved) && resolved > 0 && resolved !== 1) {
+            loudnessGain = resolved;
+          }
+        } catch {
+          // Loudness analysis is best-effort and must never fail an export.
+        }
+      }
+      if (job.cancelled) throw new ExportError("E_CANCELLED");
+      const buildOptions: BuildPlanOptions | undefined =
+        opts?.omit === undefined && loudnessGain === undefined
+          ? undefined
+          : {
+              ...(opts?.omit === undefined ? {} : { omit: opts.omit }),
+              ...(loudnessGain === undefined ? {} : { loudnessGain }),
+            };
       // The options of the last successful `buildPlan` call; undefined when it took two arguments.
       let planOptions: BuildPlanOptions | undefined = buildOptions;
       let derivedUris: string[] = [];
@@ -412,6 +440,7 @@ export function createExportRunner(deps: ExportDeps) {
     if (job.cancelled) return true;
 
     job.cancelled = true;
+    job.signalCancel();
     if (native && job.stage.phase === "encoding") {
       const { jobId } = job.stage;
       void ignoreFailure(() => native.cancel(jobId));
