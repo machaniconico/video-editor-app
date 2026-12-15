@@ -16,6 +16,7 @@ import { KeyframePanel } from "@/components/editor/keyframe-panel";
 import { ClipToolsPanel } from "@/components/editor/clip-tools-panel";
 import { AudioToolsPanel } from "@/components/editor/audio-tools-panel";
 import { MarkersPanel } from "@/components/editor/markers-panel";
+import { TemplatePanel } from "@/components/editor/template-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
 import { compoundSpeedRange, isCompoundClip } from "@/lib/compound-clips";
@@ -55,6 +56,7 @@ type EditorToolPanelProps = {
   audio: Omit<PanelOptions<typeof AudioToolsPanel>, "selectedClip" | "updateSelectedClip"> & { revision: string };
   markers: PanelOptions<typeof MarkersPanel>;
   loudness: PanelOptions<typeof LoudnessPanel>;
+  template: PanelOptions<typeof TemplatePanel>;
 };
 
 // Called while the screen builds its tree: the audio and FX panels sort arrays shared
@@ -62,7 +64,7 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
-  filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness,
+  filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
   const compound = isCompoundClip(clip);
@@ -71,6 +73,8 @@ export function renderEditorToolPanel({
   switch (activePanel) {
     case "none":
       return null;
+    case "template":
+      return <TemplatePanel colors={colors} {...template} />;
     case "trim":
       return <TrimPanel {...apply} tracks={tracks} setTracks={setTracks} trimStart={trimStart} trimEnd={trimEnd} formatTime={formatTime} />;
     case "adjustment":

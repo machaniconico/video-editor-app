@@ -356,6 +356,8 @@ export interface TextOverlay {
   animationOut?: TextAnimation;
   /** Timed caption: shown only within [startTime, endTime) in the preview */
   isCaption?: boolean;
+  /** Non-caption text also shown only within [startTime, endTime) in the preview (export always honours the window). */
+  timed?: boolean;
   /** Karaoke-style active word highlight (preview only; not part of the RenderPlan wire format). */
   wordHighlight?: WordHighlightStyle;
 }
@@ -908,7 +910,7 @@ interface EditorState {
   projects: VideoProject[];
   currentProject: VideoProject | null;
   isLoading: boolean;
-  activePanel: "none" | "trim" | "filter" | "text" | "music" | "speed";
+  activePanel: "none" | "trim" | "filter" | "text" | "music" | "speed" | "template";
   /** Undo stack – past snapshots of currentProject */
   past: VideoProject[];
   /** Redo stack – future snapshots of currentProject */

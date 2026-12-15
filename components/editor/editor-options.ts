@@ -24,6 +24,7 @@ export const BGM_TRACKS = [
 
 export type PanelType =
   | "none"
+  | "template"
   | "trim"
   | "filter"
   | "text"

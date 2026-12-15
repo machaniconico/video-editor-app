@@ -22,6 +22,7 @@ const TOOLBAR_GROUPS = [
     icon: "wand.and.stars" as const,
     label: "見た目",
     items: [
+      { key: "template" as PanelType, icon: "rectangle.3.group" as const, label: "テンプレート" },
       { key: "filter" as PanelType, icon: "wand.and.stars" as const, label: "フィルター" },
       { key: "color" as PanelType, icon: "slider.horizontal.3" as const, label: "カラー" },
       { key: "adjustment" as PanelType, icon: "square.on.square.dashed" as const, label: "調整レイヤー" },
@@ -93,8 +94,8 @@ export function EditorToolbar({
         const subItems = TOOLBAR_GROUPS.find((g) => g.id === expandedGroup)?.items.map((tool) => (
           <Pressable
             key={tool.key}
-            {...(tool.key === "adjustment" ? {
-              testID: "editor-tool-adjustment",
+            {...(tool.key === "adjustment" || tool.key === "template" ? {
+              testID: `editor-tool-${tool.key}`,
               accessibilityRole: "button" as const,
               accessibilityLabel: tool.label,
               accessibilityState: { selected: activePanel === tool.key },
@@ -105,7 +106,7 @@ export function EditorToolbar({
             }}
             style={({ pressed }) => [
               styles.subToolBtn,
-              tool.key === "adjustment" && { minWidth: 44, minHeight: 44 },
+              (tool.key === "adjustment" || tool.key === "template") && { minWidth: 44, minHeight: 44 },
               activePanel === tool.key && { backgroundColor: `${colors.primary}15` },
               pressed && { opacity: 0.6 },
             ]}
