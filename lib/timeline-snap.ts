@@ -28,6 +28,7 @@ export function collectSnapAnchors(
   trackId: string,
   clipId: string,
   playhead: number,
+  extraAnchors?: readonly number[],
 ): number[] {
   const anchors = [0];
   if (Number.isFinite(playhead) && playhead >= 0) anchors.push(playhead);
@@ -41,6 +42,11 @@ export function collectSnapAnchors(
       const end = clipEndTime(clip);
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) continue;
       anchors.push(start, end);
+    }
+  }
+  if (extraAnchors) {
+    for (const anchor of extraAnchors) {
+      if (Number.isFinite(anchor) && anchor >= 0) anchors.push(anchor);
     }
   }
   return anchors;

@@ -32,6 +32,7 @@ import {
 import { flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
+import { splitClipAtBeatMarkers } from "@/lib/beat-sync";
 import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
 import { isCustomLutFilterId } from "@/lib/custom-luts";
 import type { CustomColorPreset } from "@/lib/custom-presets";
@@ -478,6 +479,19 @@ export default function EditorScreen() {
     }
     return added.length;
   }, [commitLiveEdit]);
+
+  const splitSelectedClipAtBeats = useCallback(() => {
+    const current = latestLocal.current;
+    if (!current || !selectedClipId) return null;
+    const preferred = selectedTrackId
+      ? current.tracks.find((track) => track.id === selectedTrackId && track.clips.some((clip) => clip.id === selectedClipId))
+      : undefined;
+    const track = preferred ?? current.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === selectedClipId));
+    if (!track) return null;
+    const result = splitClipAtBeatMarkers(current.tracks, track.id, selectedClipId, current.beatMarkers);
+    if (result.splitCount > 0) commitLiveEdit(current, { tracks: result.tracks });
+    return result.splitCount;
+  }, [commitLiveEdit, selectedClipId, selectedTrackId]);
 
   const applyChanges = useCallback(() => {
     if (!project || !latestLocal.current) return;
@@ -1018,6 +1032,7 @@ export default function EditorScreen() {
       totalDuration={timelineTotalDuration}
       currentTime={currentPlaybackTime}
       markers={markers}
+      beatMarkers={beatMarkers}
       projectVideoUri={project.videoUri}
       onSlipCommit={commitSlip}
       onSlideCommit={commitSlide}
@@ -1098,7 +1113,7 @@ export default function EditorScreen() {
       revision: `${state.openRevision}:${state.historyRevision}`,
       beatMarkers, setBeatMarkers, voiceStatus, audioError, onToggleVoiceOver: toggleVoiceOver,
       onExtractAudio: extractProjectAudio, beatSource, silenceSource, onCutSilence: cutSilence,
-      onAddDetectedBeats: addDetectedBeats,
+      onAddDetectedBeats: addDetectedBeats, onSplitSelectedClipAtBeats: splitSelectedClipAtBeats,
     },
     markers: { markers, setMarkers, markerColor, setMarkerColor, markerLabel, setMarkerLabel },
     loudness: { loudnessTarget, setLoudnessTarget },

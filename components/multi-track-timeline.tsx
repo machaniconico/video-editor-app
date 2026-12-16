@@ -28,9 +28,11 @@ import {
   TrackType,
   TextOverlay,
   TimelineMarker,
+  BeatMarker,
   getNextTrackColor,
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
+import { extractBeatSnapAnchors } from "@/lib/beat-sync";
 import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
@@ -114,6 +116,8 @@ interface MultiTrackTimelineProps {
   onSeek?: (time: number) => void;
   /** Timeline markers, shown read-only under the ruler */
   markers?: TimelineMarker[];
+  /** Beat markers shown as subtle ticks on the ruler and used for snapping */
+  beatMarkers?: BeatMarker[];
   /** Video source used when no video track has clips (decides which audio is linked) */
   projectVideoUri?: string;
   /** Commits a slip against the latest tracks; falls back to onTracksChange */
@@ -182,6 +186,8 @@ const TRACKS_MAX_HEIGHT = 290;
 const MARKER_ROW_HEIGHT = 18;
 const MARKER_LANE_PADDING = 2;
 const MARKER_TICK_STRIP_HEIGHT = 5; // exact times of summarized markers, below the flags
+const BEAT_RULER_COLOR = "#F59E0B";
+const BEAT_RULER_MAX_MARKERS = 200; // cap node count for dense beat grids
 
 // Native Pressable overrides the caller's responder handlers with its own press
 // handlers, so trim handles must be a raw View there. Web keeps Pressable and
@@ -453,6 +459,7 @@ export function MultiTrackTimeline({
   selectedTextId,
   onSeek,
   markers,
+  beatMarkers,
   projectVideoUri = "",
   onSlipCommit,
   onSlideCommit,
@@ -555,8 +562,9 @@ export function MultiTrackTimeline({
   const ppsRef = useRef(pixelsPerSecond);
   ppsRef.current = pixelsPerSecond;
 
+  const beatAnchors = useMemo(() => extractBeatSnapAnchors(beatMarkers), [beatMarkers]);
   const captureSnapAnchors = (trackId: string, clipId: string) =>
-    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime) : null;
+    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime, beatAnchors) : null;
 
   const updateSnap = useCallback((dx: number) => {
     const { mode, originalClip, snapAnchors } = dragRef.current;
@@ -1722,6 +1730,10 @@ export function MultiTrackTimeline({
         onResponderTerminate: () => { playheadDragRef.current = null; },
       };
 
+  const beatRulerTimes = useMemo(() => {
+    const inRange = beatAnchors.filter((time) => time >= 0 && time <= extent.maxTime);
+    return inRange.length > BEAT_RULER_MAX_MARKERS ? inRange.slice(0, BEAT_RULER_MAX_MARKERS) : inRange;
+  }, [beatAnchors, extent.maxTime]);
   const markerFlags = layoutRulerMarkers(markers, extent.maxTime, pixelsPerSecond, contentWidth);
   const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
   const markerTicks = markerFlags.flatMap(summaryTicks);
@@ -2369,6 +2381,28 @@ export function MultiTrackTimeline({
               lineColor={colors.muted}
               textColor={colors.foreground}
             />
+            {/* Beat markers: subtle amber ticks, display only */}
+            {beatRulerTimes.length > 0 && (
+              <View
+                testID="timeline-beat-ruler"
+                pointerEvents="none"
+                accessible={false}
+                style={StyleSheet.absoluteFill}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                {beatRulerTimes.map((time, index) => (
+                  <View
+                    key={`${index}-${time}`}
+                    testID="timeline-beat-marker"
+                    style={[st.beatRulerMark, { left: TIMELINE_LEADING + time * pixelsPerSecond }]}
+                  >
+                    <View style={st.beatRulerDiamond} />
+                    <View style={st.beatRulerTick} />
+                  </View>
+                ))}
+              </View>
+            )}
             {/* Pinch hint */}
             <View style={st.pinchHint}>
               <Text style={[st.pinchHintText, { color: `${colors.muted}80` }]}>⇔ ピンチでズーム</Text>
@@ -2995,6 +3029,27 @@ const st = StyleSheet.create({
     marginTop: 1,
     marginLeft: 2,
     opacity: 0.75,
+  },
+  beatRulerMark: {
+    position: "absolute",
+    top: 0,
+    width: 0,
+    alignItems: "center",
+  },
+  beatRulerDiamond: {
+    width: 5,
+    height: 5,
+    marginTop: 1,
+    backgroundColor: BEAT_RULER_COLOR,
+    transform: [{ rotate: "45deg" }],
+    opacity: 0.9,
+  },
+  beatRulerTick: {
+    width: 1,
+    height: 9,
+    marginTop: -1,
+    backgroundColor: BEAT_RULER_COLOR,
+    opacity: 0.65,
   },
   pinchHint: {
     position: "absolute",

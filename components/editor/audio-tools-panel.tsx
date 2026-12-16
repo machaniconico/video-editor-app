@@ -6,6 +6,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
+import { estimateBpmFromBeats } from "@/lib/beat-sync";
 import { AUDIO_EQ_PRESETS, clampAudioEq, DEFAULT_DUCK_AMOUNT, type AudioEqSettings } from "@/lib/audio-pro";
 import { loadAudioWaveform } from "@/lib/audio-waveform";
 import { readableTextOn } from "@/lib/editor-layout";
@@ -218,6 +219,7 @@ type AudioToolsPanelProps = {
   silenceSource?: TimelineClip;
   onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
   onCutSilence: (source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => number | null;
+  onSplitSelectedClipAtBeats?: () => number | null;
 };
 
 /** Waveform analysis, manual beat markers, noise reduction, voice over and audio extraction. */
@@ -240,11 +242,26 @@ export function AudioToolsPanel({
   silenceSource,
   onAddDetectedBeats,
   onCutSilence,
+  onSplitSelectedClipAtBeats,
 }: AudioToolsPanelProps) {
   const [preset, setPreset] = useState<(typeof SILENCE_PRESETS)[number]>(SILENCE_PRESETS[1]);
   const [syncAllTracks, setSyncAllTracks] = useState(true);
   const [analyzing, setAnalyzing] = useState<AnalysisKind | null>(null);
   const [analysisStatus, setAnalysisStatus] = useState({ beat: "", silence: "" });
+  const [beatSplitStatus, setBeatSplitStatus] = useState("");
+  const estimatedBpm = estimateBpmFromBeats(beatMarkers);
+  const splitSelectedClipAtBeats = () => {
+    if (!onSplitSelectedClipAtBeats) return;
+    const splitCount = onSplitSelectedClipAtBeats();
+    const message = splitCount === null
+      ? "分割するクリップを選択してください"
+      : splitCount > 0
+        ? `${splitCount}箇所のビートで分割しました`
+        : "選択クリップの範囲内に分割できるビートがありません";
+    setBeatSplitStatus(message);
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
   const analysisInProgress = useRef(false);
   const mountedRef = useRef(false);
   useLayoutEffect(() => {
@@ -382,9 +399,21 @@ export function AudioToolsPanel({
         {beatMarkers.length > 0 && (
           <View style={{ marginTop: 8, marginBottom: 12 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
-                マーカー: {beatMarkers.length}個
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
+                <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
+                  マーカー: {beatMarkers.length}個
+                </Text>
+                {estimatedBpm !== null && (
+                  <View
+                    testID="beat-bpm-badge"
+                    style={[styles.miniChip, { backgroundColor: colors.warning, paddingHorizontal: 8, paddingVertical: 2 }]}
+                  >
+                    <Text style={{ color: colors.background, fontSize: 12, fontWeight: "700" }}>
+                      約 {estimatedBpm} BPM
+                    </Text>
+                  </View>
+                )}
+              </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="ビートマーカーをすべて削除"
@@ -408,6 +437,40 @@ export function AudioToolsPanel({
                 ))}
               </View>
             </ScrollView>
+            {onSplitSelectedClipAtBeats && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="選択クリップをビートで自動分割"
+                  onPress={splitSelectedClipAtBeats}
+                  style={({ pressed }) => [
+                    styles.effectRow,
+                    {
+                      minHeight: MIN_TOUCH_HEIGHT,
+                      justifyContent: "center",
+                      marginTop: 8,
+                      borderColor: colors.primary,
+                      backgroundColor: pressed ? colors.border : colors.surface,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700", textAlign: "center" }}>
+                    選択クリップをビートで自動分割
+                  </Text>
+                </Pressable>
+                <View
+                  collapsable={false}
+                  accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+                  aria-live={Platform.OS === "web" ? "polite" : undefined}
+                >
+                  {!!beatSplitStatus && (
+                    <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20, marginTop: 6 }}>
+                      {beatSplitStatus}
+                    </Text>
+                  )}
+                </View>
+              </>
+            )}
           </View>
         )}
 
