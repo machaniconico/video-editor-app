@@ -206,7 +206,9 @@ export function addMaskPoint(mask: ClipMask, afterIndex: number): ClipMask {
   const points = mask.points.slice();
   const a = points[afterIndex], b = points[(afterIndex + 1) % points.length];
   if (!a || !b) return mask;
-  points.splice(afterIndex + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  // Clamped like the drawn polygon, so an out-of-range saved point inserts at the midpoint shown on screen.
+  const c = (v: number) => sanitizeMaskValue(v, 100);
+  points.splice(afterIndex + 1, 0, { x: (c(a.x) + c(b.x)) / 2, y: (c(a.y) + c(b.y)) / 2 });
   return { ...mask, points };
 }
 
@@ -248,4 +250,90 @@ export function computeMaskOverlayPolygons(
     polygons.push({ id: mask.id, index, inverted: wire.inverted, points, featherPoints });
   });
   return polygons;
+}
+
+/** Frame-local pixels to clamped 0..100 mask percentages (2 decimals); null without a usable frame. */
+export function pixelToMaskPercent(pixelX: number, pixelY: number, frameWidth: number, frameHeight: number): Vertex | null {
+  if (![pixelX, pixelY, frameWidth, frameHeight].every(Number.isFinite) || frameWidth <= 0 || frameHeight <= 0) return null;
+  const percent = (pixel: number, size: number) => Math.round(sanitizeMaskValue((pixel / size) * 100, 100) * 100) / 100;
+  return { x: percent(pixelX, frameWidth), y: percent(pixelY, frameHeight) };
+}
+
+/**
+ * A vertex drag: the vertex follows the finger 1:1 from an anchor (percent at a page position, for one frame size).
+ * When the frame is resized mid-drag the anchor moves to the last position, so only later travel uses the new scale.
+ * `rawPct` is unclamped and unrounded; only the returned `pos` is clamped to 0..100 and rounded to two decimals.
+ */
+export type MaskVertexDragState = {
+  anchorPct: Vertex; anchorPageX: number; anchorPageY: number; anchorFrameWidth: number; anchorFrameHeight: number;
+  rawPct: Vertex; lastPageX: number; lastPageY: number;
+};
+
+export function beginMaskVertexDrag(
+  startPct: Vertex, pageX: number, pageY: number, frameWidth: number, frameHeight: number,
+): MaskVertexDragState {
+  return {
+    anchorPct: startPct, anchorPageX: pageX, anchorPageY: pageY, anchorFrameWidth: frameWidth, anchorFrameHeight: frameHeight,
+    rawPct: startPct, lastPageX: pageX, lastPageY: pageY,
+  };
+}
+
+/** One finger move; null (state unchanged) without a usable frame or finite input. */
+export function stepMaskVertexDrag(
+  state: MaskVertexDragState, pageX: number, pageY: number, frameWidth: number, frameHeight: number,
+): { state: MaskVertexDragState; pos: Vertex } | null {
+  if (![pageX, pageY, frameWidth, frameHeight, state.rawPct.x, state.rawPct.y].every(Number.isFinite)
+    || frameWidth <= 0 || frameHeight <= 0) return null;
+  const resized = frameWidth !== state.anchorFrameWidth || frameHeight !== state.anchorFrameHeight;
+  const anchored: MaskVertexDragState = resized ? {
+    ...state, anchorPct: state.rawPct, anchorPageX: state.lastPageX, anchorPageY: state.lastPageY,
+    anchorFrameWidth: frameWidth, anchorFrameHeight: frameHeight,
+  } : state;
+  const rawPct = {
+    x: anchored.anchorPct.x + ((pageX - anchored.anchorPageX) / frameWidth) * 100,
+    y: anchored.anchorPct.y + ((pageY - anchored.anchorPageY) / frameHeight) * 100,
+  };
+  const display = (v: number) => Math.round(sanitizeMaskValue(v, 100) * 100) / 100;
+  return {
+    state: { ...anchored, rawPct, lastPageX: pageX, lastPageY: pageY },
+    pos: { x: display(rawPct.x), y: display(rawPct.y) },
+  };
+}
+
+/** True once the dragged mask is gone or its points were replaced (undo, redo, panel edit). */
+export function isMaskDragStale(masks: readonly ClipMask[], maskId: string, startPoints: ClipMask["points"]): boolean {
+  const points = masks.find((mask) => mask.id === maskId)?.points;
+  return !points || points !== startPoints;
+}
+
+/** `moveMaskPoint` on one mask of the list; the same list when nothing changes. */
+export function applyDraggedMaskPoint(masks: readonly ClipMask[], maskId: string, pointIndex: number, nextPos: Vertex): ClipMask[] {
+  let changed = false;
+  const next = masks.map((mask) => {
+    if (mask.id !== maskId) return mask;
+    const moved = moveMaskPoint(mask, pointIndex, nextPos);
+    changed ||= moved !== mask;
+    return moved;
+  });
+  return changed ? next : (masks as ClipMask[]);
+}
+
+/** Midpoint of every edge of the closed polygon; `afterIndex` is what `addMaskPoint` takes. */
+export function computePolygonMidpoints(points: readonly Vertex[]): { afterIndex: number; x: number; y: number }[] {
+  if (points.length < MIN_MASK_POINTS) return [];
+  return points.map((a, afterIndex) => {
+    const b = points[(afterIndex + 1) % points.length];
+    return { afterIndex, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  });
+}
+
+/**
+ * The midpoints whose centre lies outside every vertex's square hit box grown by a margin:
+ * dropped when `max(|dx|, |dy|) <= clearance` pixels for any vertex of the polygon, not only their own edge's ends.
+ * The default 30 = half of the 44px vertex hit box + 8px, so tapping a kept `+` never lands on a vertex handle.
+ */
+export function filterUnoccludedMidpoints<T extends Vertex>(
+  midpoints: readonly T[], vertices: readonly Vertex[], clearance = 30,
+): T[] {
+  return midpoints.filter((mid) => vertices.every((v) => Math.max(Math.abs(mid.x - v.x), Math.abs(mid.y - v.y)) > clearance));
 }

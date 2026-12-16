@@ -17,6 +17,7 @@ import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
 import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
+import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
@@ -1007,6 +1008,14 @@ export default function EditorScreen() {
         masks: maskClip?.masks ?? [],
         timeSec: clipTimeSec,
         visible: activePanel === "mask",
+        onMovePolyPoint: (maskId, pointIndex, pos) => {
+          if (!maskClip?.masks) return;
+          updateSelectedClip({ masks: applyDraggedMaskPoint(maskClip.masks, maskId, pointIndex, pos) });
+        },
+        onAddPolyPoint: (maskId, afterIndex) => {
+          if (!maskClip?.masks || !canAddMaskPoint(maskClip.masks, maskId)) return;
+          updateSelectedClip({ masks: maskClip.masks.map((mask) => (mask.id === maskId ? addMaskPoint(mask, afterIndex) : mask)) });
+        },
       }}
     />
   );
