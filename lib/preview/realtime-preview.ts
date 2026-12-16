@@ -61,6 +61,7 @@ const PLAN_ERROR_REASONS: Record<PlanError["code"], FallbackReason> = {
   DERIVED_MISSING: "derived-missing",
   LUT_LIMIT: "lut-limit",
   LAYER_LIMIT: "layer-limit",
+  MASK_LIMIT: "build-error",
   DUCK_LIMIT: "build-error",
 };
 

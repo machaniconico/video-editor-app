@@ -28,6 +28,8 @@ export {
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
 export { BLEND_FEATURE, BLEND_MODES, blendChannel, blendOver, normalizeBlend } from "./blend";
+export type { MaskWire } from "./types";
+export { MASK_FEATURE, MAX_SEGMENT_MASKS, MASK_SHAPES, normalizeMasks, maskCoverage, masksAlpha } from "./mask";
 export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 export { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
 export type { SegmentChroma } from "./chroma";

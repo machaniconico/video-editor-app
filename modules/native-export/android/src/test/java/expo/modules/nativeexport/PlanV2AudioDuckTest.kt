@@ -102,7 +102,7 @@ class PlanV2AudioDuckTest {
   private fun AudioDuck?.unsigned(): AudioDuck? = this?.let { duck -> AudioDuck(duck.points.map { DuckPoint(it.t + 0.0, it.g + 0.0) }) }
 
   private val fourteenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -318,10 +318,10 @@ class PlanV2AudioDuckTest {
 
   @Test fun AD_A_07_capabilitiesExact() {
     assertEquals("literal ascending, no sort", fourteenCapabilities, PlanParser.capabilities)
-    assertEquals("no duplicates and nothing extra", 15, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 16, PlanParser.capabilities.size)
     assertEquals("ascending", PlanParser.capabilities.sorted(), PlanParser.capabilities)
     assertEquals("vector file", fourteenCapabilities, root.getAsJsonArray("capabilities").map { it.asString })
-    assertEquals(15, root.getAsJsonArray("capabilities").size())
+    assertEquals(16, root.getAsJsonArray("capabilities").size())
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures)
     assertEquals(2, PlanParser.supportedFeatures.size)
     assertEquals(PlanParser.supportedFeatures, root.getAsJsonArray("supportedFeatures").map { it.asString })

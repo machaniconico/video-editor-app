@@ -67,6 +67,7 @@ struct Segment: Equatable {
   var duck: AudioDuck? = nil
   // Video segments of layers 1... of a v2 plan only. See BlendMath.
   var blend: LayerBlend? = nil
+  var masks: [SegmentMask]? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -173,7 +174,7 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, "geom.crop", "geom.flip", "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
@@ -240,6 +241,7 @@ enum PlanParser {
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
     if allVideo.contains(where: { $0.blend != nil }) { used.insert(BlendMath.feature) }
+    if allVideo.contains(where: { $0.masks != nil }) { used.insert(MaskMath.feature) }
     if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
     for geom in allVideo.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
@@ -734,7 +736,12 @@ enum PlanParser {
         guard !audio, members.indices.contains(index), let value = members[index]["freeze"] else { throw invalid }
         freezeAt = try parseFreeze(bytes, value)
       }
-      // `chroma` follows the same rules as `look`.
+      // Masks and chroma follow the same rules as `look`.
+      var masks: [SegmentMask]?
+      if v2, segment.keys.contains("masks") {
+        guard !audio, members.indices.contains(index), let value = members[index]["masks"] else { throw invalid }
+        masks = try parseMasks(bytes, value)
+      }
       var chroma: ChromaKey?
       if v2, segment.keys.contains("chroma") {
         guard !audio, members.indices.contains(index), let value = members[index]["chroma"] else { throw invalid }
@@ -794,7 +801,7 @@ enum PlanParser {
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
                      transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
-                     duck: duck, blend: blend)
+                     duck: duck, blend: blend, masks: masks)
     }
   }
 
@@ -903,6 +910,29 @@ enum PlanParser {
     let members = try lastMembers(bytes, value)
     guard Set(members.keys) == ["at"] else { throw invalid }
     return try number(parseValue(bytes, members["at"]))
+  }
+
+  private static let maskKeys: Set<String> = ["shape", "x", "y", "width", "height", "feather", "inverted"]
+
+  private static func parseMasks(_ bytes: [UInt8], _ range: Range<Int>) throws -> [SegmentMask] {
+    guard let entries = try parseValue(bytes, range) as? [Any],
+          (1...MaskMath.maxMasks).contains(entries.count) else { throw invalid }
+    let starts = objectStarts(bytes, from: range.lowerBound)
+    guard starts.count == entries.count else { throw invalid }
+    return try starts.map { start in
+      let members = memberValues(bytes, from: start)
+      guard Set(members.keys) == maskKeys,
+            let shape = try MaskShape(rawValue: string(parseValue(bytes, members["shape"]))) else { throw invalid }
+      func percent(_ name: String, limit: Double = 100) throws -> Double {
+        let value = try number(parseValue(bytes, members[name]))
+        guard (0...limit).contains(value) else { throw invalid }
+        return value + 0
+      }
+      return try SegmentMask(shape: shape, x: percent("x"), y: percent("y"),
+                             width: percent("width"), height: percent("height"),
+                             feather: percent("feather", limit: 50),
+                             inverted: bool(parseValue(bytes, members["inverted"])))
+    }
   }
 
   private static let chromaKeys: Set<String> = ["color", "similarity", "smoothness", "spill"]

@@ -11,6 +11,7 @@
     "audio.fade",
     "fx.blend",
     "fx.chroma",
+    "fx.mask",
     "geom.crop",
     "geom.flip",
     "key.opacity",

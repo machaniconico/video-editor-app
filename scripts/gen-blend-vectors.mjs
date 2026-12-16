@@ -28,9 +28,9 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-// §2 D1: 15 名・昇順。fx.blend は index 3(audio.fade と fx.chroma の間)
+// §2 D1: 16 名・昇順。fx.blend は index 3(audio.fade と fx.chroma の間)
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 // §3.2: 11 個。順序もこのとおり
@@ -793,7 +793,7 @@ const DUCK_POINTS = [
     "with_all_features",
     allFeaturesProject(),
     plan({
-      requires: capabilities.slice(), durationSec: 12,
+      requires: capabilities.filter((name) => name !== "fx.mask"), durationSec: 12,
       videoLayers: [vlayer("v1", v1Runs), vlayer("v2", v2Runs)],
       audioLayers: [
         alayer("v1", [
@@ -822,12 +822,12 @@ const built = builtCases;
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 15);
+assert.equal(capabilities.length, 16);
 assert.equal(capabilities[3], "fx.blend");
 assert.equal(capabilities[4], "fx.chroma");
-assert.equal(capabilities[8], "key.transform");
-assert.equal(capabilities[9], "layer.multi");
-assert.equal(capabilities[10], "look.lut33");
+assert.equal(capabilities[9], "key.transform");
+assert.equal(capabilities[10], "layer.multi");
+assert.equal(capabilities[11], "look.lut33");
 assert.equal(MODES.length, 11);
 assert.equal(new Set(MODES).size, 11);
 

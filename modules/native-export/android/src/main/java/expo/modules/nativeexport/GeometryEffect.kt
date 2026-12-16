@@ -44,6 +44,7 @@ internal class GeometryEffect(
   // fx.blend (SPEC 7.3): only with a Picture backdrop. Null keeps the BASE shaders. Stays before `opacity`, like
   // `backdrop`, so the trailing-lambda call sites are unchanged.
   private val blend: LayerBlend? = null,
+  private val masks: List<SegmentMask>? = null,
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
   init {
@@ -52,7 +53,7 @@ internal class GeometryEffect(
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     GeometryShaderProgram(
-      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend
+      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks
     )
 
   companion object {
@@ -77,7 +78,8 @@ private class GeometryShaderProgram(
   private val opacity: (Long) -> Float,
   private val keyed: Boolean,
   private val backdrop: LayerBackdrop,
-  private val blend: LayerBlend?
+  private val blend: LayerBlend?,
+  private val masks: List<SegmentMask>?
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val program: GlProgram = createProgram()
   // The backdrop picture of a Picture pass, uploaded once on the GL thread. 0 when there is none.
@@ -180,15 +182,26 @@ private class GeometryShaderProgram(
 
   private fun createProgram(): GlProgram {
     val created = try {
-      GlProgram(VERTEX_SHADER, when (backdrop) {
+      val fragment = when (backdrop) {
         LayerBackdrop.Color -> if (keyed) KEYED_FRAGMENT_SHADER else FRAGMENT_SHADER
         LayerBackdrop.Transparent -> TRANSPARENT_FRAGMENT_SHADER
         is LayerBackdrop.Picture -> if (blend != null) BLEND_PICTURE_FRAGMENT_SHADER else PICTURE_FRAGMENT_SHADER
-      })
+      }
+      GlProgram(VERTEX_SHADER, if (masks == null) fragment else maskedFragment(fragment, masks.size))
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
     }
     try {
+      // Mask uniforms stay constant for the lifetime of this item's program.
+      masks?.forEachIndexed { i, mask ->
+        val u = MaskMath.uniforms(mask)
+        created.setFloatsUniform("uMaskBox$i", floatArrayOf(
+          u.cx.toFloat(), u.cy.toFloat(), u.hw.toFloat(), u.hh.toFloat()
+        ))
+        created.setFloatsUniform("uMaskOpt$i", floatArrayOf(
+          u.feather.toFloat(), if (u.ellipse) 1f else 0f, if (u.inverted) 1f else 0f
+        ))
+      }
       created.setBufferAttribute(
         "aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
       )
@@ -273,6 +286,24 @@ void main() {
 
     private fun String.replacing(old: String, new: String): String =
       replace(old, new).also { check(it != this) }
+
+    // Keep the fitted coordinates before flip and attenuate the sampled premultiplied picture
+    // before any backdrop-specific output, including conversion to straight colour.
+    private fun maskedFragment(base: String, count: Int): String {
+      require(count in 1..MaskMath.MAX_MASKS)
+      val declarations = (0 until count).joinToString("\n") {
+        "uniform vec4 uMaskBox$it;\nuniform vec3 uMaskOpt$it;"
+      }
+      val product = (0 until count).joinToString(" * ") {
+        "maskCoverage(maskUv, uMaskBox$it, uMaskOpt$it)"
+      }
+      val uv = "highp vec2 uv = (pixel - uDest.xy) / uDest.zw;"
+      val sample = base.lineSequence().single { it.startsWith("  vec4 picture = texture2D(") }
+      return base
+        .replacing("void main() {", declarations + MaskGlsl.FUNCTIONS + "void main() {")
+        .replacing(uv, "$uv\n  highp vec2 maskUv = uv;")
+        .replacing(sample, "$sample\n  picture *= $product;")
+    }
 
     // FRAGMENT_SHADER for an export layer above layer 0. The input is premultiplied (or opaque); the output is the straight
     // form LayerMath.straight that the Media3 compositor blends with SRC_ALPHA / ONE_MINUS_SRC_ALPHA. Transparent outside.

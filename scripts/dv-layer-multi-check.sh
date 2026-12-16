@@ -503,7 +503,7 @@ function validatePlan(c) {
 
 function selfVectors(id) {
   const names = new Set(V.cases.map((c) => c.name));
-  if (V.capabilities.length !== 15) fail(id, `vectors capabilities must have 15 names, got ${V.capabilities.length}`);
+  if (V.capabilities.length !== 16) fail(id, `vectors capabilities must have 16 names, got ${V.capabilities.length}`);
   if (new Set(V.capabilities).size !== V.capabilities.length || V.capabilities.some((n, i) => i > 0 && !(V.capabilities[i - 1] < n))) {
     fail(id, "capabilities must be strictly ascending");
   }
@@ -755,7 +755,7 @@ function runLogs() {
   const id = "LM-DV-LOG";
   gate(id);
   const want = JSON.stringify([...V.capabilities].sort());
-  if (V.capabilities.length !== 15) { fail(id, `vectors capabilities must have 15 names, got ${V.capabilities.length}`); return; }
+  if (V.capabilities.length !== 16) { fail(id, `vectors capabilities must have 16 names, got ${V.capabilities.length}`); return; }
   const patterns = V.forbiddenTempPatterns.map((p) => new RegExp(p));
   const names = [...V.cases.map((c) => c.name), ...(skipFrames ? [] : V.frameCases.map((c) => c.name))];
   for (const name of names) {

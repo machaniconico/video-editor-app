@@ -120,6 +120,14 @@ export function formatExportError(error: unknown): ExportErrorMessage {
       canRetry: false,
     };
   }
+  if (error instanceof PlanError && error.code === "MASK_LIMIT") {
+    return {
+      title: "マスクが多すぎます",
+      message: "1 つのクリップに掛けられるマスクは 8 個までです。",
+      recoveryHint: "使わないマスクを削除してから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   const code = error instanceof ExportError ? error.code : "E_UNKNOWN";
   const message = Object.hasOwn(messages, code) ? messages[code] : messages.E_UNKNOWN;
   return { ...message };

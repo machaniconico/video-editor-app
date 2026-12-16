@@ -56,7 +56,7 @@ try { V = JSON.parse(fs.readFileSync(vectorsPath, "utf8")); } catch (error) {
 const SR = V.sampleRate;
 const BED_HZ = V.bedHz;
 const HALF = V.analysisWindowSec / 2;
-const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 const regressionSets = ["geom", "look", "key", "transform", "freeze", "transition", "transition-motion", "reverse", "sticker", "adjust", "chroma", "layer-multi", "audio-fx"];
 const tempPatterns = V.forbiddenTempPatterns.map((pattern) => new RegExp(pattern));
 let failed = false;

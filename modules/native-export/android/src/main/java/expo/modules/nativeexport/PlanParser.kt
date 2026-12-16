@@ -49,7 +49,8 @@ internal data class Segment(
   // Audio segments of a v2 plan only (audio.duck).
   val duck: AudioDuck? = null,
   // Video segments of layers 1.. of a v2 plan only (fx.blend). Null is normal (source-over).
-  val blend: LayerBlend? = null
+  val blend: LayerBlend? = null,
+  val masks: List<SegmentMask>? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -84,7 +85,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -153,6 +154,7 @@ internal object PlanParser {
         }
         if (overlays.any { layer -> layer.any { it.blend != null } }) add(BlendMath.FEATURE)
         if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
+        if (allVideo.any { it.masks != null }) add(MaskMath.FEATURE)
         if (allVideo.any { it.opacity != null }) add("key.opacity")
         if (allVideo.any { it.transform != null }) add("key.transform")
         if (allVideo.any { it.look != null }) add("look.lut33")
@@ -356,7 +358,11 @@ internal object PlanParser {
         if (audio) throw invalid()
         parseFreeze(segment.get("freeze"))
       } else null
-      // `chroma` follows the same rules as `look`.
+      // Masks and chroma follow the same rules as `look`.
+      val masks = if (v2 && segment.has("masks")) {
+        if (audio) throw invalid()
+        parseMasks(segment.get("masks"))
+      } else null
       val chroma = if (v2 && segment.has("chroma")) {
         if (audio) throw invalid()
         parseChroma(segment.get("chroma"))
@@ -406,7 +412,7 @@ internal object PlanParser {
         parseDuck(segment.get("duck"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks)
     }
   }
 
@@ -452,6 +458,21 @@ internal object PlanParser {
     val data = element.asJsonObject
     if (data.keySet() != setOf("at")) throw invalid()
     return number(data.get("at"))
+  }
+
+  private val maskKeys = setOf("shape", "x", "y", "width", "height", "feather", "inverted")
+
+  private fun parseMasks(value: JsonElement): List<SegmentMask> {
+    if (!value.isJsonArray || value.asJsonArray.size() !in 1..MaskMath.MAX_MASKS) throw invalid()
+    return value.asJsonArray.map { entry ->
+      if (!entry.isJsonObject || entry.asJsonObject.keySet() != maskKeys) throw invalid()
+      val data = entry.asJsonObject
+      val shape = MaskShape.fromWire(data.string("shape")) ?: throw invalid()
+      fun percent(key: String, limit: Double = 100.0): Double =
+        (data.number(key) + 0.0).also { if (it !in 0.0..limit) throw invalid() }
+      SegmentMask(shape, percent("x"), percent("y"), percent("width"), percent("height"),
+        percent("feather", 50.0), data.bool("inverted"))
+    }
   }
 
   private val chromaKeys = setOf("color", "similarity", "smoothness", "spill")

@@ -415,7 +415,7 @@ const nominalLeaf = (col, row, proxy = {}) => (name) => {
 function selfVectors(id) {
   for (const t of Object.keys(V.checkTypes)) if (!KNOWN_CHECK_TYPES.includes(t)) fail(id, `checkTypes has ${t}, which this script does not handle`);
   for (const t of Object.keys(V.expressions)) if (!KNOWN_EXPRESSIONS.includes(t)) fail(id, `expressions has ${t}, which this script does not handle`);
-  if (!V.capabilities || V.capabilities.length !== 15) fail(id, `capabilities must have 15 names, got ${V.capabilities && V.capabilities.length}`);
+  if (!V.capabilities || V.capabilities.length !== 16) fail(id, `capabilities must have 16 names, got ${V.capabilities && V.capabilities.length}`);
   let cells = 0;
   for (const c of V.cases) {
     for (const check of c.checks) {
@@ -611,7 +611,7 @@ function runLogs() {
   const id = V.gates.log.id;
   gate(id);
   const want = JSON.stringify([...V.capabilities].sort());
-  if (V.capabilities.length !== 15) { fail(id, `vectors capabilities must have 15 names, got ${V.capabilities.length}`); return; }
+  if (V.capabilities.length !== 16) { fail(id, `vectors capabilities must have 16 names, got ${V.capabilities.length}`); return; }
   const patterns = V.forbiddenTempPatterns.map((p) => new RegExp(p));
   const entries = [...V.cases.map((c) => ({ name: c.name, kind: "mp4" })), ...(skipFrames ? [] : V.frameCases.map((c) => ({ name: c.name, kind: "frame" })))];
   const durations = [];
