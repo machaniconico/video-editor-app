@@ -3,7 +3,7 @@
  * trimStart / trimEnd are source seconds; timelineOffset and clip ends are timeline seconds.
  */
 import type { TimelineClip } from "./editor-context";
-import { sliceKeyframesForSubclip } from "./keyframe-split";
+import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
 import {
   computeSpeedRampDuration, mapSourceToTimelineTime, mapTimelineToSourceTime,
   sanitizeSpeedRamp, splitSpeedRamp,
@@ -97,6 +97,7 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
   const sourceOffset = sourceOffsetAt(timing, time - timelineOffset);
   const reversed = clip.isReversed === true;
   const leftDuration = time - timelineOffset;
+  const rightDuration = outputDuration(timing) - leftDuration;
   // Ramp positions follow playback order, which is the same forward time fraction for both directions.
   const rampFraction = sourceOffset / span;
   const ramps = speedRamp && splitSpeedRamp(speedRamp, rampFraction);
@@ -112,8 +113,15 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
     ...clip, id: rightId, timelineOffset: time, speed: timing.speed,
     trimStart: reversed ? trimStart : sourceTime,
     trimEnd: reversed ? sourceTime : trimEnd,
-    keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, outputDuration(timing) - leftDuration, rightId),
+    keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, rightDuration, rightId),
   };
+  if (clip.masks !== undefined) {
+    left.masks = sliceMasksForSubclip(clip.masks, 0, leftDuration, leftId);
+    right.masks = sliceMasksForSubclip(clip.masks, leftDuration, rightDuration, rightId);
+  } else {
+    delete left.masks;
+    delete right.masks;
+  }
   if (ramps) {
     [left.speedRamp, right.speedRamp] = ramps;
   } else {

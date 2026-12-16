@@ -1,3 +1,4 @@
+import type { ClipMask, MaskKeyframe } from "./editor-context";
 import {
   interpolateKeyframes,
   sanitizeBezierPoints,
@@ -5,6 +6,7 @@ import {
   type Keyframe,
   type KeyframeProperty,
 } from "./keyframes";
+import { maskStateAt, MAX_MASK_KEYFRAMES, normalizeMasks } from "./render-plan/mask";
 
 const TIME_EPSILON = 1e-9;
 const MAX_SAMPLE_ERROR = 0.09;
@@ -269,4 +271,121 @@ export function sliceKeyframesForSubclip(
     ...keyframe,
     id: `${idPrefix}-keyframe-${index}`,
   }));
+}
+
+const MASK_SAMPLE_ERROR = 0.149;
+
+export function sliceMaskKeyframesForSubclip(
+  keyframes: readonly MaskKeyframe[] | undefined,
+  subStartOffsetSec: number,
+  subDurationSec: number,
+  idPrefix = "mask",
+): MaskKeyframe[] | undefined {
+  const start = subStartOffsetSec;
+  const end = start + subDurationSec;
+  if (!keyframes?.length || !Number.isFinite(start) || !Number.isFinite(end) ||
+      start < 0 || subDurationSec < 0) return undefined;
+
+  // Normalization and interpolation depend on the keyframes alone when the mask is animated.
+  const [mask] = normalizeMasks([{
+    shape: "rectangle", x: 0, y: 0, width: 0, height: 0, feather: 0, keyframes,
+  }], { offset: 0 }) ?? [];
+  if (!mask || mask.shape === "custom" || !mask.keyframes?.length) return undefined;
+
+  const keys = mask.keyframes;
+  const stateAt = (time: number) => maskStateAt(mask, time);
+  const first = keys[0].t;
+  const last = keys[keys.length - 1].t;
+  if (last < start || first > end) {
+    return [{ ...stateAt(start), id: `${idPrefix}-keyframe-0`, time: 0, easing: "linear" }];
+  }
+
+  const from = Math.max(start, first);
+  const to = Math.min(end, last);
+  const times = [from];
+  for (const { t } of keys) {
+    if (from < t && t < to) times.push(t);
+  }
+  if (from < to) times.push(to);
+  // An oversized input still keeps both endpoints and an evenly spaced subset by keyframe index.
+  const retained = times.length <= MAX_MASK_KEYFRAMES ? times : Array.from(
+    { length: MAX_MASK_KEYFRAMES },
+    (_, index) => times[Math.round(index * (times.length - 1) / (MAX_MASK_KEYFRAMES - 1))],
+  );
+  const toLocalTime = (time: number) => time === end && time !== start ? subDurationSec : time - start;
+  const sliced: MaskKeyframe[] = [];
+  const append = (time: number, easing: MaskKeyframe["easing"]) => {
+    sliced.push({
+      ...stateAt(time), id: `${idPrefix}-keyframe-${sliced.length}`, time: toLocalTime(time), easing,
+    });
+  };
+
+  let next = keys.findIndex(({ t }) => t >= from);
+  append(from, keys[next].t === from ? keys[next].ease : "linear");
+  const segments = retained.slice(1).map((right, index) => {
+    const left = retained[index];
+    while (keys[next].t < right) next++;
+    const a = keys[next - 1];
+    const b = keys[next];
+    const intact = a.t === left && b.t === right;
+    const easing = intact ? b.ease : "linear";
+    let error = 0;
+    if (!intact && a.t <= left && b.ease !== "linear") {
+      const delta = Math.max(
+        Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width),
+        Math.abs(a.height - b.height), Math.abs(a.rotation - b.rotation),
+      );
+      const fraction = (right - left) / (b.t - a.t);
+      // Chord error is bounded by curvature / 8 times the change and squared normalized span.
+      const curvature = b.ease === "ease-in-out" ? LEGACY_CURVATURE : 2;
+      error = (curvature / 8) * delta * fraction ** 2;
+    }
+    return { left, right, easing, error, steps: 1 };
+  });
+
+  // Keep the original frames first. Share the remaining budget between the cut segments,
+  // adding a step to the segment with the largest remaining error bound.
+  const cuts = segments.filter(({ error }) => error > MASK_SAMPLE_ERROR);
+  for (let budget = MAX_MASK_KEYFRAMES - retained.length; budget > 0; budget--) {
+    let worst = MASK_SAMPLE_ERROR;
+    let cut: (typeof cuts)[number] | undefined;
+    for (const segment of cuts) {
+      const error = segment.error / segment.steps ** 2;
+      if (error > worst) {
+        cut = segment;
+        worst = error;
+      }
+    }
+    if (!cut) break;
+    cut.steps++;
+  }
+  for (const { left, right, easing, steps } of segments) {
+    for (let step = 1; step < steps; step++) {
+      const time = left + (right - left) * (step / steps);
+      const local = toLocalTime(time);
+      if (local > sliced[sliced.length - 1].time && local < toLocalTime(right)) {
+        append(time, "linear");
+      }
+    }
+    append(right, easing);
+  }
+  return sliced;
+}
+
+export function sliceMasksForSubclip(
+  masks: readonly ClipMask[] | undefined,
+  subStartOffsetSec: number,
+  subDurationSec: number,
+  idPrefix = "clip",
+): ClipMask[] | undefined {
+  return masks?.map(({ points, keyframes, ...mask }, index) => {
+    const sliced = mask.shape === "custom" ? undefined : sliceMaskKeyframesForSubclip(
+      keyframes, subStartOffsetSec, subDurationSec, `${idPrefix}-${mask.id}-${index}`,
+    );
+    return {
+      ...mask,
+      ...(points && { points: points.map((point) => ({ ...point })) }),
+      ...(sliced && { keyframes: sliced }),
+    };
+  });
 }
