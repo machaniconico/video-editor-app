@@ -1,6 +1,7 @@
 import {
   createDefaultTracks,
   DEFAULT_COLOR_ADJUSTMENTS,
+  legacyFromTracks,
   LOUDNESS_PRESETS,
   type AdjustmentLayer,
   type BGMTrack,
@@ -25,10 +26,13 @@ import { isCustomLutFilterId } from "./custom-luts";
 /**
  * Editor local state <-> project rules (pure, so they are testable without rendering).
  *
- * - Live fields (SyncFields: tracks, overlays, stickers, beat markers, markers) are edited
- *   directly and committed via SYNC_CURRENT_PROJECT (undoable, bursts coalesced), but only fields whose local
- *   value changed since it was last derived from the project. Merely opening a project
- *   (including generated default tracks for legacy projects) therefore writes nothing.
+ * - `tracks` has no local mirror: the editor reads project.tracks and edits it with UPDATE_TRACKS
+ *   (undoable, bursts coalesced, legacy speed/trim kept in sync atomically), so undo / redo and
+ *   functional updaters never race a stale copy.
+ * - Other live fields (overlays, stickers, beat markers, markers) are edited directly and committed
+ *   via SYNC_CURRENT_PROJECT (undoable, bursts coalesced), but only fields whose local value
+ *   changed since it was last derived from the project. Merely opening a project (including
+ *   generated default tracks for legacy projects) therefore writes nothing.
  * - Speed and trim are clip properties of the first video track (the speed/trim panels write
  *   them into `tracks` for preview). Whenever `tracks` is committed (sync or Apply), the
  *   legacy project.speed/trimStart/trimEnd are derived from that clip, so both always agree.
@@ -68,11 +72,7 @@ export type EditorLocalState = SyncFields & {
   loudnessTarget: LoudnessTarget;
 };
 
-/** speed / trim of the first clip of the first video track (the clip the panels edit). */
-export function legacyFromTracks(tracks: TimelineTrack[]): Partial<Pick<VideoProject, "speed" | "trimStart" | "trimEnd">> {
-  const clip = tracks.find((t) => t.type === "video")?.clips[0];
-  return clip ? { speed: clip.speed, trimStart: clip.trimStart, trimEnd: clip.trimEnd } : {};
-}
+export { legacyFromTracks };
 
 /**
  * Edit speed / trim of the same clip legacyFromTracks reads. Trim is clamped so that

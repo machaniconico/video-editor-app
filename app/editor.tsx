@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -31,7 +31,7 @@ import {
   removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
   updateAdjustmentLayer, type AdjustmentLayer, type AdjustmentLayerPatch,
 } from "@/lib/adjustment-layers";
-import { flattenCompoundClips, isCompoundClip, nestClips, unnestClip } from "@/lib/compound-clips";
+import { flattenCompoundClips, isCompoundClip, nestClips, sanitizeCompoundClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { splitClipAtBeatMarkers } from "@/lib/beat-sync";
@@ -51,6 +51,9 @@ import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } fro
 import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import { rulerTimelineDuration } from "@/lib/timeline-ruler";
+
+/** Stable empty timeline while no project is open. */
+const EMPTY_TRACKS: TimelineTrack[] = [];
 
 export default function EditorScreen() {
   const colors = useColors();
@@ -101,8 +104,15 @@ export default function EditorScreen() {
   const [textOverlays, setTextOverlays] = useState<TextOverlay[]>(initial?.textOverlays ?? []);
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
 
-  // Multi-track timeline state
-  const [tracks, setTracks] = useState<TimelineTrack[]>(initial?.tracks ?? []);
+  // Timeline tracks: the project (editor reducer) is the single source of truth, so UNDO / REDO
+  // show the restored tracks on the very same render. A legacy project without `tracks` shows the
+  // derived default tracks without writing them; its first edit starts from those (fallbackTracks).
+  const projectTracks = project?.tracks;
+  const sanitizedProjectTracks = useMemo(() => projectTracks && sanitizeCompoundClips(projectTracks), [projectTracks]);
+  const tracks = sanitizedProjectTracks ?? initial?.tracks ?? EMPTY_TRACKS;
+  const setTracks = useCallback<Dispatch<SetStateAction<TimelineTrack[]>>>((updater) => {
+    dispatch({ type: "UPDATE_TRACKS", updater, fallbackTracks: derivedRef.current?.state.tracks, at: Date.now() });
+  }, [dispatch]);
   const [adjustmentLayers, setAdjustmentLayers] = useState(initial?.adjustmentLayers);
   const playbackTracks = useMemo(() => flattenCompoundClips(tracks), [tracks]);
   // Legacy project timing mirrors the first clip of the first video track.
@@ -144,15 +154,19 @@ export default function EditorScreen() {
   // Directly-manipulated model state (timeline clips, keyframes, clip tools, "apply to all",
   // overlays, stickers, markers) lives in local state; commit the fields the user changed since
   // they were derived from the project (rules: lib/editor-sync.ts) so autosave persists them.
+  // `tracks` is committed by setTracks (UPDATE_TRACKS) itself: the baseline always takes the
+  // current project tracks, so this effect never writes tracks (nor stale tracks after UNDO / REDO).
   const syncBaseline = useRef<SyncFields | null>(null);
+  const baselineWithTracks = useCallback((current: TimelineTrack[]): SyncFields | null =>
+    syncBaseline.current && { ...syncBaseline.current, tracks: current }, []);
   useEffect(() => {
     if (!project) return;
     const local = pickSyncFields({ tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers });
-    const payload = buildSyncPayload(local, syncBaseline.current);
+    const payload = buildSyncPayload(local, baselineWithTracks(tracks));
     if (!payload) return;
     syncBaseline.current = local;
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload, at: Date.now() });
-  }, [tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers, dispatch]);
+  }, [tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers, dispatch, baselineWithTracks]);
 
   const panelHeight = useSharedValue(0);
   const panelOpacity = useSharedValue(0);
@@ -270,7 +284,6 @@ export default function EditorScreen() {
     setFrameLayout(d.frameLayout);
     setFrameSlots(d.frameSlots);
     setTextOverlays(d.textOverlays);
-    setTracks(d.tracks);
     setAdjustmentLayers(d.adjustmentLayers);
     setEffects(d.effects);
     setColorAdj(d.colorAdj);
@@ -380,19 +393,20 @@ export default function EditorScreen() {
   const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<SyncFields>) => {
     const local = { ...current, ...edit };
     const fields = pickSyncFields(local);
-    const payload = buildSyncPayload(fields, syncBaseline.current);
+    // Tracks are compared with the ones on screen (the project), never a stale baseline.
+    const payload = buildSyncPayload(fields, baselineWithTracks(current.tracks));
     if (!payload) return;
     latestLocal.current = local;
     syncBaseline.current = fields;
-    // A discrete edit gets its own history entry, separate from nearby drag edits.
+    // A discrete edit gets its own history entry, separate from nearby drag edits. Tracks change
+    // in the project itself, so the view follows without a local mirror.
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
-    if (edit.tracks) setTracks(edit.tracks);
     if (edit.adjustmentLayers) setAdjustmentLayers(edit.adjustmentLayers);
     if (edit.textOverlays) setTextOverlays(edit.textOverlays);
     if (edit.stickers) setStickers(edit.stickers);
     if (edit.markers) setMarkers(edit.markers);
     if (edit.beatMarkers) setBeatMarkers(edit.beatMarkers);
-  }, [dispatch]);
+  }, [dispatch, baselineWithTracks]);
 
   const selectClip = useCallback((clipId: string | null, nextTracks: TimelineTrack[], trackId: string | null) => {
     setSelectedClipId(clipId);
@@ -530,16 +544,16 @@ export default function EditorScreen() {
     const changed = changesProject || stagedCommit !== null || !isSameValue(current, next);
     latestLocal.current = next;
     if (stagedCommit) {
-      const pending = buildSyncPayload(pickSyncFields(current), syncBaseline.current);
+      const pending = buildSyncPayload(pickSyncFields(current), baselineWithTracks(current.tracks));
       syncBaseline.current = pickSyncFields(current);
       dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: { ...pending, ...stagedCommit } });
     }
     if (changesProject) {
-      const pending = buildSyncPayload(pickSyncFields(next), syncBaseline.current);
+      const pending = buildSyncPayload(pickSyncFields(next), baselineWithTracks(current.tracks));
       syncBaseline.current = pickSyncFields(next);
+      // The template's tracks land in the project in this same UPDATE (one undo step).
       dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: { ...pending, ...updates } });
       if (nextTracks) {
-        setTracks(next.tracks);
         const transition = transitionPanelState(next.tracks, selectedClipId);
         setSelectedTransition(transition.type);
         setTransitionDuration(transition.duration);
@@ -553,7 +567,7 @@ export default function EditorScreen() {
     setColorAdj(next.colorAdj);
     setLoudnessTarget(next.loudnessTarget);
     return changed;
-  }, [project, dispatch, selectedClipId]);
+  }, [project, dispatch, selectedClipId, baselineWithTracks]);
 
   const commitSlip = useCallback((command: SlipCommand) => {
     const current = latestLocal.current?.tracks;
@@ -571,7 +585,7 @@ export default function EditorScreen() {
       }),
     };
     setTracks((prev) => applySlip(prev, command, videoUri));
-  }, [player, project?.videoUri, getWebVideoElement]);
+  }, [player, project?.videoUri, getWebVideoElement, setTracks]);
 
   const commitSlide = useCallback((command: SlideCommand) => {
     const current = latestLocal.current;
@@ -765,7 +779,7 @@ export default function EditorScreen() {
           : clip
       ),
     })));
-  }, [selectedClipId]);
+  }, [selectedClipId, setTracks]);
 
   // ---- Keyframe helpers ----
   const getSelectedClipKeyframes = useCallback((): Keyframe[] => {
@@ -782,7 +796,7 @@ export default function EditorScreen() {
         clip.id === selectedClipId ? { ...clip, keyframes: newKeyframes } : clip
       ),
     })));
-  }, [selectedClipId]);
+  }, [selectedClipId, setTracks]);
 
   const addKeyframe = useCallback((property: KeyframeProperty, time: number, value: number) => {
     const kfs = getSelectedClipKeyframes();
@@ -812,7 +826,7 @@ export default function EditorScreen() {
         clip.id === selectedClipId ? { ...clip, ...updates } : clip
       ),
     })));
-  }, [selectedClipId]);
+  }, [selectedClipId, setTracks]);
 
   // ---- Sticker Panel ----
   const addSticker = useCallback((emoji: string) => {

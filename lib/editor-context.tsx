@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useReducer, useCallback, useEffect, useRef } from "react";
 import { newProjectId, openKey, projectStore, shouldAutosave } from "./autosave";
+import { sanitizeCompoundClips } from "./compound-clips";
 import type { Keyframe } from "./keyframes";
 import type { AudioEqSettings } from "./audio-pro";
 import type { ChromaKeySettings } from "./chroma-key";
@@ -970,6 +971,13 @@ type EditorAction =
   | { type: "UPDATE_CURRENT_PROJECT"; payload: Partial<VideoProject> }
   /** `at`: caller's timestamp (ms) used to coalesce bursts into one undo entry. */
   | { type: "SYNC_CURRENT_PROJECT"; payload: Partial<VideoProject>; at?: number }
+  /**
+   * Timeline edit applied to the latest `currentProject.tracks` (the single source of truth), so a
+   * functional `updater` always sees the result of every earlier action (including UNDO / REDO).
+   * `fallbackTracks`: tracks shown for a legacy project whose `tracks` is still undefined.
+   * `at`: same burst coalescing as SYNC_CURRENT_PROJECT; omit for a discrete undo entry.
+   */
+  | { type: "UPDATE_TRACKS"; updater: TimelineTrack[] | ((prev: TimelineTrack[]) => TimelineTrack[]); fallbackTracks?: TimelineTrack[]; at?: number }
   | { type: "ADD_PROJECT"; payload: VideoProject }
   | { type: "DELETE_PROJECT"; payload: string }
   | { type: "SET_LOADING"; payload: boolean }
@@ -993,7 +1001,103 @@ const initialState: EditorState = {
 // undefined / null / [] are the same "empty" value for change detection.
 const norm = (v: unknown) => (v == null || (Array.isArray(v) && v.length === 0) ? "" : JSON.stringify(v));
 
-const SYNC_COALESCE_MS = 1000;
+export const SYNC_COALESCE_MS = 1000;
+
+/** speed / trim of the first clip of the first video track (the clip the panels edit). */
+export function legacyFromTracks(tracks: TimelineTrack[]): Partial<Pick<VideoProject, "speed" | "trimStart" | "trimEnd">> {
+  if (!Array.isArray(tracks)) return {};
+  const video = tracks.find((t) => t?.type === "video");
+  const clip = Array.isArray(video?.clips) ? video.clips[0] : undefined;
+  if (!clip) return {};
+  // Non-finite values never reach the legacy fields (JSON would turn them into null).
+  const out: Partial<Pick<VideoProject, "speed" | "trimStart" | "trimEnd">> = {};
+  if (Number.isFinite(clip.speed)) out.speed = clip.speed;
+  if (Number.isFinite(clip.trimStart)) out.trimStart = clip.trimStart;
+  if (Number.isFinite(clip.trimEnd)) out.trimEnd = clip.trimEnd;
+  return out;
+}
+
+const CLIP_TIMING_DEFAULTS = { speed: 1, trimStart: 0, trimEnd: 0, duration: 0, timelineOffset: 0, volume: 1 } as const;
+const CLIP_TIMING_KEYS = Object.keys(CLIP_TIMING_DEFAULTS) as (keyof typeof CLIP_TIMING_DEFAULTS)[];
+
+/**
+ * Replace non-finite clip timing fields (undefined / null / NaN / ±Infinity / non-numbers) with the same
+ * clip's previous finite value (matched by track id + clip id), else a safe default. A key absent from
+ * both the previous and the next clip is left as stored. Non-object tracks are dropped, and a non-array
+ * `clips` falls back to the previous track's clips (else []). Returns `next` itself when clean.
+ */
+export function sanitizeClipTiming(next: TimelineTrack[], prev: TimelineTrack[]): TimelineTrack[] {
+  let changed = false;
+  const tracks = next.filter((t) => typeof t === "object" && t !== null && !Array.isArray(t));
+  if (tracks.length !== next.length) changed = true;
+  const out = tracks.map((track) => {
+    const prevTrack = prev.find((t) => t?.id === track.id);
+    const prevClips = Array.isArray(prevTrack?.clips) ? prevTrack.clips : [];
+    let trackChanged = !Array.isArray(track.clips);
+    const clips = (Array.isArray(track.clips) ? track.clips : prevClips).map((clip) => {
+      if (!clip) return clip;
+      let fixed: TimelineClip | null = null;
+      for (const key of CLIP_TIMING_KEYS) {
+        if (Number.isFinite(clip[key])) continue;
+        const prevClip = prevClips.find((c) => c?.id === clip.id);
+        if (prevClip && !(key in clip) && !(key in prevClip)) continue;
+        const old = prevClip?.[key];
+        fixed ??= { ...clip };
+        fixed[key] = typeof old === "number" && Number.isFinite(old) ? old : CLIP_TIMING_DEFAULTS[key];
+      }
+      if (!fixed) return clip;
+      trackChanged = true;
+      return fixed;
+    });
+    if (!trackChanged) return track;
+    changed = true;
+    return { ...track, clips };
+  });
+  return changed ? out : next;
+}
+
+const LEGACY_TIMING_KEYS = ["speed", "trimStart", "trimEnd"] as const;
+
+/**
+ * The UPDATE_TRACKS timing guard for partial-project payloads. A non-array `tracks` is dropped.
+ * When `tracks` is given, the legacy fields derived from it win over conflicting explicit values.
+ * The result also carries the derived legacy fields the payload omits.
+ */
+function sanitizeProjectPayload(current: VideoProject, payload: Partial<VideoProject>) {
+  const explicit = { ...payload };
+  if ("tracks" in explicit && !Array.isArray(explicit.tracks)) delete explicit.tracks;
+  const tracks = Array.isArray(explicit.tracks)
+    ? sanitizeClipTiming(explicit.tracks, Array.isArray(current.tracks) ? current.tracks : [])
+    : null;
+  if (tracks) explicit.tracks = tracks;
+  const derived = tracks ? legacyFromTracks(tracks) : {};
+  for (const key of LEGACY_TIMING_KEYS) {
+    const v = explicit[key];
+    if (v === undefined) delete explicit[key];
+    else if (derived[key] !== undefined) explicit[key] = derived[key];
+    else if (!Number.isFinite(v)) {
+      const old = current[key];
+      explicit[key] = Number.isFinite(old) ? old : CLIP_TIMING_DEFAULTS[key];
+    }
+  }
+  return { ...explicit, ...derived };
+}
+
+/** History entry for a changing live commit; bursts within SYNC_COALESCE_MS of the previous one share an entry. */
+function commitLive(state: EditorState, current: VideoProject, updates: Partial<VideoProject>, at: number | null): EditorState {
+  const updated = { ...current, ...updates, updatedAt: new Date().toISOString() };
+  // Only a forward step shorter than the window coalesces (a clock rollback starts a new entry).
+  const delta = at !== null && state.lastSyncAt != null ? at - state.lastSyncAt : -1;
+  const coalesce = delta >= 0 && delta < SYNC_COALESCE_MS;
+  return {
+    ...state,
+    currentProject: updated,
+    projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
+    past: coalesce ? state.past : [...state.past, current].slice(-MAX_HISTORY),
+    future: [],
+    lastSyncAt: at,
+  };
+}
 const HISTORY_ACTIONS = new Set(["SET_CURRENT_PROJECT", "UPDATE_CURRENT_PROJECT", "UNDO", "REDO"]);
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
@@ -1028,7 +1132,8 @@ function reduce(state: EditorState, action: EditorAction): EditorState {
       return { ...state, currentProject: action.payload, past: [], future: [], openRevision: (state.openRevision ?? 0) + 1 };
     case "UPDATE_CURRENT_PROJECT": {
       if (!state.currentProject) return state;
-      const updated = { ...state.currentProject, ...action.payload, updatedAt: new Date().toISOString() };
+      const updates = sanitizeProjectPayload(state.currentProject, action.payload);
+      const updated = { ...state.currentProject, ...updates, updatedAt: new Date().toISOString() };
       const newPast = [...state.past, state.currentProject].slice(-MAX_HISTORY);
       return {
         ...state,
@@ -1045,23 +1150,25 @@ function reduce(state: EditorState, action: EditorAction): EditorState {
       // the previous changing SYNC, with no other history action in between, pushes no entry.
       if (!state.currentProject) return state;
       const cur = state.currentProject as unknown as Record<string, unknown>;
-      const changed = Object.entries(action.payload).some(
+      const updates = sanitizeProjectPayload(state.currentProject, action.payload);
+      // Derived legacy fields count too: a stored speed / trim that disagrees with `tracks` is resynced.
+      const changed = Object.entries(updates).some(
         ([k, v]) => v !== cur[k] && norm(v) !== norm(cur[k])
       );
       if (!changed) return state;
-      const updated = { ...state.currentProject, ...action.payload, updatedAt: new Date().toISOString() };
-      const at = action.at ?? null;
-      // Only a forward step shorter than the window coalesces (a clock rollback starts a new entry).
-      const delta = at !== null && state.lastSyncAt != null ? at - state.lastSyncAt : -1;
-      const coalesce = delta >= 0 && delta < SYNC_COALESCE_MS;
-      return {
-        ...state,
-        currentProject: updated,
-        projects: state.projects.map((p) => (p.id === updated.id ? updated : p)),
-        past: coalesce ? state.past : [...state.past, state.currentProject].slice(-MAX_HISTORY),
-        future: [],
-        lastSyncAt: at,
-      };
+      return commitLive(state, state.currentProject, updates, action.at ?? null);
+    }
+    case "UPDATE_TRACKS": {
+      // Same history rules as SYNC_CURRENT_PROJECT; legacy speed / trim follow the edited clip atomically.
+      const current = state.currentProject;
+      if (!current) return state;
+      const prevTracks = current.tracks ? sanitizeCompoundClips(current.tracks) : action.fallbackTracks ?? [];
+      const rawTracks = typeof action.updater === "function" ? action.updater(prevTracks) : action.updater;
+      if (!Array.isArray(rawTracks)) return state;
+      const nextTracks = sanitizeClipTiming(rawTracks, prevTracks);
+      if (nextTracks === prevTracks || norm(nextTracks) === norm(prevTracks)) return state;
+      if (current.tracks !== undefined && norm(nextTracks) === norm(current.tracks)) return state;
+      return commitLive(state, current, { tracks: nextTracks, ...legacyFromTracks(nextTracks) }, action.at ?? null);
     }
     case "ADD_PROJECT":
       return { ...state, projects: [action.payload, ...state.projects] };
