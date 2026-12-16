@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
 import {
-  computeSpeedRampDuration, effectiveAverageSpeed, evaluateSpeedAt, mapSourceToTimelineTime,
-  mapTimelineToSourceTime, sanitizeSpeedRamp, SPEED_RAMP_PRESETS, splitSpeedRamp, type SpeedRamp,
+  addSpeedRampPoint, applyDragRampMove, applyGuardedRampMove, computeSpeedRampDuration, effectiveAverageSpeed, evaluateSpeedAt, graphYToSpeed,
+  isDragTargetIntact, mapSourceToTimelineTime, mapTimelineToSourceTime, MAX_RAMP_POINTS, MIN_RAMP_POINT_GAP, moveSpeedRampPoint,
+  removeSpeedRampPoint, sanitizeSpeedRamp, SPEED_RAMP_CUSTOM_TEMPLATES, SPEED_RAMP_PRESETS, speedToGraphY,
+  splitSpeedRamp, type RampDragToken, type SpeedRamp,
 } from "../lib/speed-ramp";
 import { applyRippleTrim, beginRippleTrim, computeRippleTrim } from "../lib/timeline-ripple";
 import { resolveRollPair } from "../lib/timeline-roll";
@@ -58,6 +60,197 @@ describe("speed ramp presets and sanitization", () => {
     { ...linear, preset: "none" }, { ...linear, preset: "unknown" }, rampFrom(), rampFrom([0.5, NaN]),
   ])("rejects an invalid or inactive ramp (%j)", (input) => {
     expect(sanitizeSpeedRamp(input)).toBeUndefined();
+  });
+});
+
+const invalidRamps = [
+  undefined, null, {}, rampFrom(), rampFrom([0.5, NaN]), { ...linear, preset: "none" },
+] as unknown as SpeedRamp[];
+const nonFinite = [NaN, Infinity, -Infinity];
+
+describe("custom speed ramp templates", () => {
+  it("are three distinct, canonical curves that persist as custom", () => {
+    expect(SPEED_RAMP_CUSTOM_TEMPLATES.map(({ id, label }) => [id, label])).toEqual([
+      ["slow-focus", "スロー強調"], ["whip", "ウィップ"], ["pulse", "ビートパルス"],
+    ]);
+    for (const { points } of SPEED_RAMP_CUSTOM_TEMPLATES) {
+      const ramp: SpeedRamp = { preset: "custom", points };
+      expect(sanitizeSpeedRamp(ramp)).toEqual(ramp);
+      expect(points.length).toBeLessThanOrEqual(MAX_RAMP_POINTS);
+      const duration = computeSpeedRampDuration(10, ramp);
+      expect(Number.isFinite(duration)).toBe(true);
+      expect(duration).toBeGreaterThan(0);
+      expect(duration).not.toBeCloseTo(10, 3);
+    }
+  });
+});
+
+describe("adding speed ramp control points", () => {
+  it("inserts on the curve without mutating the input", () => {
+    const input = rampFrom([0, 1], [1, 3]);
+    const result = addSpeedRampPoint(input, 0.25)!;
+    expect(result).toEqual({ ramp: rampFrom([0, 1], [0.25, 1.5], [1, 3]), activeIndex: 1 });
+    expect(input).toEqual(rampFrom([0, 1], [1, 3]));
+    expect(addSpeedRampPoint({ preset: "hero", points: input.points }, 0.5)!.ramp.preset).toBe("custom");
+  });
+
+  it("clamps explicit speed and position, and ignores a non-finite speed", () => {
+    expect(addSpeedRampPoint(linear, 0.5, 99)!.ramp.points[1].speed).toBe(8);
+    expect(addSpeedRampPoint(linear, 0.5, -1)!.ramp.points[1].speed).toBe(0.25);
+    for (const speed of nonFinite) expect(addSpeedRampPoint(linear, 0.5, speed)!.ramp.points[1].speed).toBe(2);
+    expect(addSpeedRampPoint(linear, -5)!.ramp.points[1].position).toBe(MIN_RAMP_POINT_GAP);
+    expect(addSpeedRampPoint(linear, 5)!.ramp.points[1].position).toBe(1 - MIN_RAMP_POINT_GAP);
+  });
+
+  it("moves a crowded insert to the middle of the widest segment", () => {
+    const result = addSpeedRampPoint(rampFrom([0, 1], [0.2, 2], [1, 1]), 0.21)!;
+    expect(result.activeIndex).toBe(2);
+    expect(result.ramp.points[2].position).toBeCloseTo(0.6, 12);
+  });
+
+  it("redirects a crowded insert out of a tight cluster", () => {
+    const cluster = rampFrom([0, 1], [0.02, 1], [0.04, 1], [0.06, 1], [1, 1]);
+    const result = addSpeedRampPoint(cluster, 0.03)!;
+    expect(result.activeIndex).toBe(4);
+    expect(result.ramp.points[4].position).toBeCloseTo(0.53, 12);
+  });
+
+  it("always finds room below the point cap, even with the points evenly spread", () => {
+    // Pigeonhole: MAX - 1 points leave MAX - 2 segments over [0, 1], so the widest is at least this long.
+    expect(1 / (MAX_RAMP_POINTS - 2)).toBeGreaterThanOrEqual(2 * MIN_RAMP_POINT_GAP);
+    const even = rampFrom(...Array.from(
+      { length: MAX_RAMP_POINTS - 1 }, (_, i) => [i / (MAX_RAMP_POINTS - 2), 1] as [number, number],
+    ));
+    const { ramp, activeIndex } = addSpeedRampPoint(even, 0.5)!;
+    expect(ramp.points).toHaveLength(MAX_RAMP_POINTS);
+    const inserted = ramp.points[activeIndex].position;
+    expect(inserted - ramp.points[activeIndex - 1].position).toBeCloseTo(0.05, 12);
+    expect(ramp.points[activeIndex + 1].position - inserted).toBeCloseTo(0.05, 12);
+  });
+
+  it("refuses at or above the point cap and for invalid input", () => {
+    // Loaded ramps may exceed the editing cap.
+    const packed = rampFrom(...Array.from({ length: 34 }, (_, i) => [i * 0.03, 1] as [number, number]), [1, 1]);
+    expect(addSpeedRampPoint(packed, 0.5)).toBeUndefined();
+
+    let ramp = linear;
+    while (ramp.points.length < MAX_RAMP_POINTS) ramp = addSpeedRampPoint(ramp, 0.5)!.ramp;
+    expect(ramp.points).toHaveLength(MAX_RAMP_POINTS);
+    expect(addSpeedRampPoint(ramp, 0.5)).toBeUndefined();
+    for (let i = 1; i < ramp.points.length; i++) {
+      expect(ramp.points[i].position - ramp.points[i - 1].position).toBeGreaterThanOrEqual(MIN_RAMP_POINT_GAP - 1e-9);
+    }
+
+    for (const position of nonFinite) expect(addSpeedRampPoint(linear, position)).toBeUndefined();
+    for (const invalid of invalidRamps) expect(addSpeedRampPoint(invalid, 0.5)).toBeUndefined();
+  });
+});
+
+describe("removing speed ramp control points", () => {
+  const ramp = rampFrom([0, 1], [0.3, 2], [0.6, 3], [1, 1]);
+
+  it("removes interior points and keeps a valid selection", () => {
+    expect(removeSpeedRampPoint(ramp, 1)).toEqual({ ramp: rampFrom([0, 1], [0.6, 3], [1, 1]), activeIndex: 1 });
+    expect(removeSpeedRampPoint(ramp, 2)).toEqual({ ramp: rampFrom([0, 1], [0.3, 2], [1, 1]), activeIndex: 2 });
+    expect(ramp.points).toHaveLength(4);
+  });
+
+  it("refuses endpoints, bad indices and invalid ramps", () => {
+    for (const index of [0, 3, -1, 4, 1.5, ...nonFinite]) expect(removeSpeedRampPoint(ramp, index)).toBeUndefined();
+    for (const invalid of invalidRamps) expect(removeSpeedRampPoint(invalid, 1)).toBeUndefined();
+  });
+});
+
+describe("moving speed ramp control points", () => {
+  const ramp = rampFrom([0, 1], [0.5, 2], [1, 1]);
+
+  it("locks endpoint positions and clamps speed", () => {
+    expect(moveSpeedRampPoint(ramp, 0, 0.4, 99)).toEqual(rampFrom([0, 8], [0.5, 2], [1, 1]));
+    expect(moveSpeedRampPoint(ramp, 2, 0.4, 0)).toEqual(rampFrom([0, 1], [0.5, 2], [1, 0.25]));
+    expect(ramp).toEqual(rampFrom([0, 1], [0.5, 2], [1, 1]));
+  });
+
+  it("keeps interior points a minimum gap from their neighbours", () => {
+    expect(moveSpeedRampPoint(ramp, 1, -3, 2)!.points[1].position).toBe(MIN_RAMP_POINT_GAP);
+    expect(moveSpeedRampPoint(ramp, 1, 3, 2)!.points[1].position).toBe(1 - MIN_RAMP_POINT_GAP);
+    const tight = rampFrom([0, 1], [0.5, 1], [0.505, 2], [1, 1]);
+    expect(moveSpeedRampPoint(tight, 2, 0.505, 3)!.points[2]).toEqual({ position: 0.505, speed: 3 });
+    expect(moveSpeedRampPoint(tight, 2, 0.1, 2)!.points[2].position).toBe(0.505);
+    expect(moveSpeedRampPoint(tight, 2, 0.51, 2)!.points[2].position).toBe(0.51);
+  });
+
+  it("keeps the current value for non-finite input and rejects bad indices and ramps", () => {
+    for (const value of nonFinite) expect(moveSpeedRampPoint(ramp, 1, value, value)).toEqual(ramp);
+    for (const index of [-1, 3, 0.5, ...nonFinite]) expect(moveSpeedRampPoint(ramp, index, 0.5, 2)).toBeUndefined();
+    for (const invalid of invalidRamps) expect(moveSpeedRampPoint(invalid, 0, 0, 1)).toBeUndefined();
+  });
+});
+
+describe("point drag invalidation", () => {
+  const [montage, hero] = rampCases;
+
+  it("survives sequential drag steps when each commit becomes the expected curve", () => {
+    let expected = montage.points;
+    let rendered: SpeedRamp = montage;
+    for (const [position, speed] of [[0.22, 3.25], [0.25, 4], [0.3, 5], [0.18, 2.5]] as const) {
+      expect(isDragTargetIntact(expected, rendered.points)).toBe(true);
+      const next = moveSpeedRampPoint({ preset: "custom", points: expected }, 1, position, speed)!;
+      expected = next.points;
+      rendered = moveSpeedRampPoint(rendered, 1, position, speed)!;
+      expect(isDragTargetIntact(expected, rendered.points)).toBe(true);
+    }
+  });
+
+  it("drops a drag when undo restores the dragged point itself", () => {
+    const edited = moveSpeedRampPoint(montage, 1, 0.2, 3.25)!;
+    expect(edited.points[1].speed).toBe(3.25);
+    // Drag starts on the edited curve, then Ctrl/Cmd+Z puts point 1 back to 3x; every other point is unchanged.
+    expect(isDragTargetIntact(edited.points, montage.points)).toBe(false);
+    const dragged = moveSpeedRampPoint(edited, 1, 0.2, 3.5)!;
+    expect(isDragTargetIntact(dragged.points, edited.points)).toBe(false);
+  });
+
+  it("drops a drag once the curve is replaced, extended or shortened", () => {
+    expect(isDragTargetIntact(montage.points, hero.points)).toBe(false);
+    expect(isDragTargetIntact(montage.points, addSpeedRampPoint(montage, 0.9)!.ramp.points)).toBe(false);
+    expect(isDragTargetIntact(montage.points, removeSpeedRampPoint(montage, 3)!.ramp.points)).toBe(false);
+  });
+});
+
+describe("speed graph coordinates", () => {
+  it("maps the speed range onto the padded box and round-trips", () => {
+    expect(speedToGraphY(0.25, 4, 140, 22)).toBe(118);
+    expect(speedToGraphY(4, 4, 140, 22)).toBe(22);
+    for (const ceiling of [4, 8]) {
+      for (let speed = 0.25; speed <= ceiling; speed += 0.25) {
+        expectWithinTolerance(graphYToSpeed(speedToGraphY(speed, ceiling, 140, 22), ceiling, 140, 22), speed);
+      }
+    }
+  });
+
+  it("clamps out-of-range values", () => {
+    expect(speedToGraphY(99, 4, 140, 22)).toBe(22);
+    expect(speedToGraphY(NaN, 4, 140, 22)).toBe(118);
+    expect(graphYToSpeed(-100, 4, 140, 22)).toBe(4);
+    expect(graphYToSpeed(1000, 4, 140, 22)).toBe(0.25);
+    expect(graphYToSpeed(-100, 100, 140, 22)).toBe(8);
+  });
+
+  it("returns finite fallbacks for degenerate or non-finite geometry", () => {
+    const boxes: [number, number, number][] = [
+      [0.25, 140, 22], [NaN, 140, 22], [Infinity, 140, 22], [4, 0, 0], [4, 40, 22], [4, NaN, 22], [4, 140, NaN],
+    ];
+    for (const [ceiling, height, padY] of boxes) {
+      expect(speedToGraphY(1, ceiling, height, padY)).toBe(0);
+      expect(graphYToSpeed(50, ceiling, height, padY)).toBe(1);
+    }
+    for (const y of nonFinite) expect(graphYToSpeed(y, 4, 140, 22)).toBe(1);
+    for (const bad of [undefined, null, "2", ...nonFinite] as unknown as number[]) {
+      expect(speedToGraphY(bad, 4, 140, 22)).toBe(118);
+      expect(speedToGraphY(1, bad, 140, 22)).toBe(0);
+      expect(speedToGraphY(1, 4, bad, 22)).toBe(0);
+      expect(speedToGraphY(1, 4, 140, bad)).toBe(0);
+    }
   });
 });
 
@@ -353,5 +546,85 @@ describe("timeline integration", () => {
       expect(left).not.toHaveProperty("speedRamp");
       expect(right).not.toHaveProperty("speedRamp");
     }
+  });
+});
+
+describe("applyGuardedRampMove (drag frames inside a batched state updater)", () => {
+  const base: SpeedRamp = { preset: "custom", points: [{ position: 0, speed: 3 }, { position: 1, speed: 1 }] };
+  type Updater = (ramp: SpeedRamp) => SpeedRamp;
+  /** Mirrors SpeedPanel.editRamp: an `undefined` edit leaves the latest ramp untouched. */
+  const dragFrame = (expected: SpeedRamp["points"], speed: number): Updater => (current) =>
+    applyGuardedRampMove(current, expected, 0, 0, speed) ?? current;
+  const undoTo = (snapshot: SpeedRamp): Updater => () => snapshot;
+  const flush = (start: SpeedRamp, queue: Updater[]) => queue.reduce((ramp, update) => update(ramp), start);
+
+  it("applies sequential frames queued in one batch, each against the curve the drag last committed", () => {
+    const first = moveSpeedRampPoint(base, 0, 0, 3.25)!;
+    const result = flush(base, [dragFrame(base.points, 3.25), dragFrame(first.points, 3.5)]);
+    expect(result.points[0].speed).toBe(3.5);
+  });
+
+  it("drops a stale frame when Undo (3x) lands in the same batch after 3x -> 3.25x", () => {
+    const first = moveSpeedRampPoint(base, 0, 0, 3.25)!;
+    const committed = flush(base, [dragFrame(base.points, 3.25)]);
+    expect(committed.points[0].speed).toBe(3.25);
+    // Undo -> 3x and the next move (expected 3.25x -> 3.5x) are queued before React commits.
+    const result = flush(committed, [undoTo(base), dragFrame(first.points, 3.5)]);
+    expect(result.points[0].speed).toBe(3);
+    expect(isDragTargetIntact(moveSpeedRampPoint(first, 0, 0, 3.5)!.points, result.points)).toBe(false);
+  });
+
+  it("returns undefined for a missing or changed curve and moves when intact", () => {
+    expect(applyGuardedRampMove(undefined, base.points, 0, 0, 2)).toBeUndefined();
+    expect(applyGuardedRampMove(base, [{ position: 0, speed: 3.25 }, { position: 1, speed: 1 }], 0, 0, 3.5)).toBeUndefined();
+    expect(applyGuardedRampMove(base, base.points, 0, 0, 2)?.points[0].speed).toBe(2);
+  });
+});
+
+describe("applyDragRampMove (cancellation token shared by one drag's frames)", () => {
+  const base: SpeedRamp = { preset: "custom", points: [{ position: 0, speed: 3 }, { position: 1, speed: 1 }] };
+  type Updater = (ramp: SpeedRamp) => SpeedRamp;
+  /** Mirrors SpeedPanel.movePoint for drag frames: an `undefined` edit leaves the latest ramp untouched. */
+  const dragFrame = (expected: SpeedRamp["points"], token: RampDragToken, speed: number): Updater => (current) =>
+    applyDragRampMove(current, expected, token, 0, 0, speed) ?? current;
+  const undoTo = (snapshot: SpeedRamp): Updater => () => snapshot;
+  const flush = (start: SpeedRamp, queue: Updater[]) => queue.reduce((ramp, update) => update(ramp), start);
+  const at = (speed: number) => moveSpeedRampPoint(base, 0, 0, speed)!;
+
+  it("keeps Undo (3x) when the queue is Undo(3x) -> move(3x) -> move(3.5x) after committing 3.25x", () => {
+    const token: RampDragToken = { cancelled: false };
+    const committed = flush(base, [dragFrame(base.points, token, 3.25)]);
+    expect(committed.points[0].speed).toBe(3.25);
+    expect(token.cancelled).toBe(false);
+    // The graph advanced its expected curve to 3.25x -> 3x before the updaters ran, so frame two expects 3x.
+    const result = flush(committed, [
+      undoTo(base),
+      dragFrame(at(3.25).points, token, 3),
+      dragFrame(at(3).points, token, 3.5),
+    ]);
+    expect(result.points[0].speed).toBe(3);
+    expect(result).toBe(base);
+    expect(token.cancelled).toBe(true);
+  });
+
+  it("without the token the same queue would overwrite Undo, proving the token is what blocks it", () => {
+    const committed = flush(base, [(c) => applyGuardedRampMove(c, base.points, 0, 0, 3.25) ?? c]);
+    const result = flush(committed, [
+      undoTo(base),
+      (c) => applyGuardedRampMove(c, at(3.25).points, 0, 0, 3) ?? c,
+      (c) => applyGuardedRampMove(c, at(3).points, 0, 0, 3.5) ?? c,
+    ]);
+    expect(result.points[0].speed).toBe(3.5);
+  });
+
+  it("drops every frame once cancelled, and cancels on a missing curve", () => {
+    const cancelled: RampDragToken = { cancelled: true };
+    expect(applyDragRampMove(base, base.points, cancelled, 0, 0, 2)).toBeUndefined();
+    const missing: RampDragToken = { cancelled: false };
+    expect(applyDragRampMove(undefined, base.points, missing, 0, 0, 2)).toBeUndefined();
+    expect(missing.cancelled).toBe(true);
+    const live: RampDragToken = { cancelled: false };
+    expect(applyDragRampMove(base, base.points, live, 0, 0, 2)?.points[0].speed).toBe(2);
+    expect(live.cancelled).toBe(false);
   });
 });

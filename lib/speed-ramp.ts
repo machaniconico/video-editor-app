@@ -6,6 +6,9 @@ export type SpeedRamp = { preset: SpeedRampPresetId; points: SpeedRampPoint[] };
 
 export const MIN_RAMP_SPEED = 0.25;
 export const MAX_RAMP_SPEED = 8;
+/** Editing limits for hand-authored curves. Loading and splitting do not enforce them. */
+export const MAX_RAMP_POINTS = 12;
+export const MIN_RAMP_POINT_GAP = 0.02;
 
 export const SPEED_RAMP_PRESETS: {
   id: Exclude<SpeedRampPresetId, "none" | "custom">;
@@ -35,6 +38,26 @@ export const SPEED_RAMP_PRESETS: {
   { id: "flash-in", label: "フラッシュ", points: [
     { position: 0, speed: 8 }, { position: 0.08, speed: 8 },
     { position: 0.25, speed: 1 }, { position: 1, speed: 1 },
+  ] },
+];
+
+/** Starting shapes that are persisted as `preset: "custom"`, so the saved schema does not change. */
+export const SPEED_RAMP_CUSTOM_TEMPLATES: {
+  id: "slow-focus" | "whip" | "pulse";
+  label: string;
+  points: SpeedRampPoint[];
+}[] = [
+  { id: "slow-focus", label: "スロー強調", points: [
+    { position: 0, speed: 1 }, { position: 0.2, speed: 1 }, { position: 0.35, speed: 0.35 },
+    { position: 0.65, speed: 0.35 }, { position: 0.8, speed: 1 }, { position: 1, speed: 1 },
+  ] },
+  { id: "whip", label: "ウィップ", points: [
+    { position: 0, speed: 1 }, { position: 0.25, speed: 4 }, { position: 0.5, speed: 0.5 },
+    { position: 0.75, speed: 4 }, { position: 1, speed: 1 },
+  ] },
+  { id: "pulse", label: "ビートパルス", points: [
+    { position: 0, speed: 1 }, { position: 0.2, speed: 2.5 }, { position: 0.4, speed: 0.6 },
+    { position: 0.6, speed: 2.5 }, { position: 0.8, speed: 0.6 }, { position: 1, speed: 1 },
   ] },
 ];
 
@@ -170,4 +193,138 @@ export function splitSpeedRamp(
 
 export function effectiveAverageSpeed(sourceSpanSec: number, ramp: SpeedRamp | undefined): number {
   return validSpan(sourceSpanSec) ? sourceSpanSec / computeSpeedRampDuration(sourceSpanSec, ramp) : 1;
+}
+
+// Absorbs float error such as 0.3 - 0.28 < 0.02.
+const GAP_EPSILON = 1e-9;
+
+type SpeedRampEdit = { ramp: SpeedRamp; activeIndex: number };
+
+/** Insert a point; if `position` is crowded, use the middle of the widest free segment instead. */
+export function addSpeedRampPoint(
+  ramp: SpeedRamp, position: number, speed?: number,
+): SpeedRampEdit | undefined {
+  const clean = sanitizeSpeedRamp(ramp);
+  if (!clean || clean.points.length >= MAX_RAMP_POINTS || !Number.isFinite(position)) return undefined;
+  const { points } = clean;
+
+  let insert = clamp(position, MIN_RAMP_POINT_GAP, 1 - MIN_RAMP_POINT_GAP);
+  if (points.some((point) => Math.abs(point.position - insert) < MIN_RAMP_POINT_GAP - GAP_EPSILON)) {
+    let widest = 0;
+    for (let i = 1; i < points.length; i++) {
+      const gap = points[i].position - points[i - 1].position;
+      if (gap > widest) {
+        widest = gap;
+        insert = points[i - 1].position + gap / 2;
+      }
+    }
+    if (widest < 2 * MIN_RAMP_POINT_GAP - GAP_EPSILON) return undefined;
+  }
+
+  const nextSpeed = speed !== undefined && Number.isFinite(speed) ? speed : evaluateSpeedAt(clean, insert);
+  const added = { position: insert, speed: clamp(nextSpeed, MIN_RAMP_SPEED, MAX_RAMP_SPEED) };
+  const next = [...points, added].sort((a, b) => a.position - b.position);
+  return { ramp: { preset: "custom", points: next }, activeIndex: next.indexOf(added) };
+}
+
+/** Remove an interior point. Endpoints always stay. */
+export function removeSpeedRampPoint(ramp: SpeedRamp, index: number): SpeedRampEdit | undefined {
+  const points = sanitizeSpeedRamp(ramp)?.points;
+  if (!points || !Number.isInteger(index) || index <= 0 || index >= points.length - 1) return undefined;
+  const remaining = points.filter((_, i) => i !== index);
+  return {
+    ramp: { preset: "custom", points: remaining },
+    activeIndex: Math.min(index, remaining.length - 1),
+  };
+}
+
+/** Move a point without reordering: endpoints only change speed, interior points stay between neighbours. */
+export function moveSpeedRampPoint(
+  ramp: SpeedRamp, index: number, position: number, speed: number,
+): SpeedRamp | undefined {
+  const points = sanitizeSpeedRamp(ramp)?.points;
+  if (!points || !Number.isInteger(index) || index < 0 || index >= points.length) return undefined;
+  const point = points[index];
+
+  let nextPosition = point.position;
+  if (index > 0 && index < points.length - 1 && Number.isFinite(position)) {
+    // Loaded or split ramps may already be tighter than the gap; never push such a point unasked.
+    const min = Math.min(point.position, points[index - 1].position + MIN_RAMP_POINT_GAP);
+    const max = Math.max(point.position, points[index + 1].position - MIN_RAMP_POINT_GAP);
+    nextPosition = clamp(position, min, max);
+  }
+  const nextSpeed = Number.isFinite(speed) ? clamp(speed, MIN_RAMP_SPEED, MAX_RAMP_SPEED) : point.speed;
+
+  const next = points.map((item, i) => (i === index ? { position: nextPosition, speed: nextSpeed } : item));
+  return { preset: "custom", points: next };
+}
+
+/**
+ * `expected` is the curve the drag last committed. Any difference, including on the dragged point itself
+ * (e.g. an undo of that point), means the curve was changed under the finger.
+ */
+export function isDragTargetIntact(
+  expected: readonly SpeedRampPoint[],
+  current: readonly SpeedRampPoint[],
+): boolean {
+  return expected.length === current.length && expected.every((point, i) =>
+    point.position === current[i].position && point.speed === current[i].speed);
+}
+
+/**
+ * Apply a drag frame only if the latest curve is still the one the drag last committed (`expected`).
+ * Runs inside a functional state updater, so an Undo or external edit queued in the same batch is
+ * seen here and the stale frame is dropped (`undefined`) instead of overwriting it.
+ */
+export function applyGuardedRampMove(
+  currentRamp: SpeedRamp | undefined,
+  expected: readonly SpeedRampPoint[],
+  index: number, position: number, speed: number,
+): SpeedRamp | undefined {
+  if (!currentRamp || !isDragTargetIntact(expected, currentRamp.points)) return undefined;
+  return moveSpeedRampPoint(currentRamp, index, position, speed);
+}
+
+/** Shared by every frame of one drag; once a frame is rejected, the whole drag is dead. */
+export interface RampDragToken { cancelled: boolean }
+
+/**
+ * `applyGuardedRampMove` for a drag session. A rejected (stale) frame cancels the token, and every later
+ * frame of the same drag is then dropped without looking at the curve: the graph advances its expected
+ * curve before the updater runs, so a later frame could otherwise match a curve restored by Undo.
+ */
+export function applyDragRampMove(
+  currentRamp: SpeedRamp | undefined,
+  expected: readonly SpeedRampPoint[],
+  token: RampDragToken,
+  index: number, position: number, speed: number,
+): SpeedRamp | undefined {
+  if (token.cancelled) return undefined;
+  const next = applyGuardedRampMove(currentRamp, expected, index, position, speed);
+  if (!next) token.cancelled = true;
+  return next;
+}
+
+/** Plot height and speed range of a linear graph, or undefined when the box cannot be drawn into. */
+function graphScale(ceiling: number, height: number, padY: number) {
+  if (![ceiling, height, padY].every((value) => Number.isFinite(value))) return undefined;
+  const plot = height - 2 * padY;
+  const range = ceiling - MIN_RAMP_SPEED;
+  return Number.isFinite(plot) && plot > 0 && Number.isFinite(range) && range > 0 ? { plot, range } : undefined;
+}
+
+/** Y grows downwards: `ceiling` sits at `padY`, `MIN_RAMP_SPEED` at `height - padY`. */
+export function speedToGraphY(speed: number, ceiling: number, height: number, padY: number): number {
+  const scale = graphScale(ceiling, height, padY);
+  if (!scale) return 0;
+  // `Number.isFinite` is also false for non-numbers from untyped data; those sit on the floor.
+  const value = Number.isFinite(speed) ? speed : MIN_RAMP_SPEED;
+  return height - padY - (clamp(value, MIN_RAMP_SPEED, ceiling) - MIN_RAMP_SPEED) / scale.range * scale.plot;
+}
+
+export function graphYToSpeed(y: number, ceiling: number, height: number, padY: number): number {
+  const scale = graphScale(ceiling, height, padY);
+  if (!scale || !Number.isFinite(y)) return 1;
+  const speed = MIN_RAMP_SPEED + (height - padY - y) / scale.plot * scale.range;
+  return clamp(speed, MIN_RAMP_SPEED, Math.min(ceiling, MAX_RAMP_SPEED));
 }
