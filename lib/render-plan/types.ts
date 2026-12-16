@@ -8,7 +8,7 @@ export type RGBA = [number, number, number, number];
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
 /** The 11 separable blend modes a plan can carry. "normal" is the absence of `blend`. */
 export type BlendModeWire = Exclude<BlendMode, "normal">;
-export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.blend" | "fx.chroma" | "fx.mask" | "geom.crop" | "geom.flip" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.blend" | "fx.chroma" | "fx.mask" | "geom.crop" | "geom.flip" | "key.mask" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -105,6 +105,16 @@ export interface VideoSegment {
   chroma?: { color: [number, number, number]; similarity: number; smoothness: number; spill: number };
 }
 
+export interface MaskKeyframeWire {
+  t: Sec;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  ease: KeyEase;
+}
+
 /** Percent of the fitted picture, top-left origin. Feather is 0..50 percent of the mask size. */
 export interface MaskWire {
   shape: "rectangle" | "ellipse";
@@ -114,6 +124,10 @@ export interface MaskWire {
   height: number;
   feather: number;
   inverted: boolean;
+  /** Clockwise degrees about the mask centre. */
+  rotation?: number;
+  /** Strictly increasing plan seconds, up to 256 snapshots. */
+  keyframes?: MaskKeyframeWire[];
 }
 
 export interface AudioLayer {
@@ -193,7 +207,7 @@ export interface StickerLayer {
 export class PlanError extends Error {
   readonly missing: readonly ReverseRequest[] | undefined;
 
-  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT" | "LAYER_LIMIT" | "DUCK_LIMIT" | "MASK_LIMIT", missing?: readonly ReverseRequest[]) {
+  constructor(readonly code: "EMPTY_TIMELINE" | "DERIVED_MISSING" | "LUT_LIMIT" | "LAYER_LIMIT" | "DUCK_LIMIT" | "MASK_LIMIT" | "MASK_KEYFRAME_LIMIT", missing?: readonly ReverseRequest[]) {
     super(code);
     this.name = "PlanError";
     this.missing = code === "DERIVED_MISSING" ? missing : undefined;

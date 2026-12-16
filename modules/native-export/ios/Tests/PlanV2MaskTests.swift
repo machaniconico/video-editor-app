@@ -183,7 +183,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 
 /// SPEC 10.4 E16.
 fileprivate let sixteenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
   "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -366,7 +366,7 @@ final class PlanV2MaskTests: XCTestCase {
     XCTAssertEqual(vectors.capabilities, sixteenCapabilities)
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
     XCTAssertEqual(PlanParser.capabilities, sixteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 16)
+    XCTAssertEqual(PlanParser.capabilities.count, 17)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
     XCTAssertEqual(PlanParser.capabilities[4], "fx.chroma")
     XCTAssertEqual(PlanParser.capabilities[5], "fx.mask")

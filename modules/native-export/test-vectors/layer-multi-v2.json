@@ -10,6 +10,7 @@
     "fx.mask",
     "geom.crop",
     "geom.flip",
+    "key.mask",
     "key.opacity",
     "key.transform",
     "layer.multi",

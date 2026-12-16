@@ -775,7 +775,8 @@ internal class MediaComposition(
     val backgroundFade = applyFade && segment.transitionIn?.type == "fade" && segment.start !in compositedStarts
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
-      keyed = segment.chroma != null || segment.masks != null, masks = segment.masks
+      keyed = segment.chroma != null || segment.masks != null, masks = segment.masks,
+      maskTime = { timestamp -> fixedTime ?: openingFrameTime.originalUs(timestamp) / 1_000_000.0 }
     ) { timestamp ->
       val alpha = KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
       if (backgroundFade) {
@@ -802,6 +803,7 @@ internal class MediaComposition(
       opacity = { timestamp -> KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime) },
       backdrop = backdrop,
       masks = segment.masks,
+      maskTime = { timestamp -> fixedTime ?: openingFrameTime.originalUs(timestamp) / 1_000_000.0 },
       // renderFrame blends in this pass (SPEC 7.3); the export blends in BlendCompositeEffect instead.
       blend = if (backdrop is LayerBackdrop.Picture) segment.blend else null
     )

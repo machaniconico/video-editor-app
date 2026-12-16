@@ -524,7 +524,7 @@ function runCapabilities() {
   let want;
   try {
     want = JSON.parse(fs.readFileSync(capabilityVectorsPath, "utf8")).capabilities;
-    const expected = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+    const expected = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
     if (!Array.isArray(want) || want.length !== expected.length || JSON.stringify([...want].sort()) !== JSON.stringify(expected)) {
       throw new Error(`capabilities is not the eleven-name array ${JSON.stringify(expected)}`);
     }

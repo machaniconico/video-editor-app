@@ -2,7 +2,7 @@
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-mask-spec.md sections 4 and 12.2, hand transcribed by scripts/gen-mask-vectors.mjs (node built-ins only, never lib/)",
   "description": "Device vectors for the clip-mask export (fx.mask, spec 12.2). Plans are stored templates over file://{DIR}/<fixture>.mp4; MK-DV-28 and MK-DV-29 are the only `build` cases. The gates MK-DV-F0 / SELF / REG / LOG / PV are the `gates` member. Expected colours are computed by the check script from the measured control colours and the section 4 formulas; probes[].m is the nominal M of each scene layer (null for a layer without mask).",
-  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","geom.crop","geom.flip","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
+  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
   "renderFrameVersion": 1,
   "frame": {
     "width": 1280,

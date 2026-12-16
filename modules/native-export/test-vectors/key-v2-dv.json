@@ -5,7 +5,7 @@
   "launch": "manus20260214001357://dv-export?run=<name>&set=key  (outputs land in Documents/dv-key: out_<name>.mp4, frame_<name>_<k>.png, log_<name>.json)",
   "frame": { "width": 1280, "height": 720 },
   "fps": 30,
-  "capabilities": ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
+  "capabilities": ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"],
   "renderFrameVersion": 1,
   "tolerance": { "key": 6, "png": 3, "parity": 6, "hold": 12, "bg": 4, "abs": 28, "screen": 12 },
   "thresholds": { "high": 190, "low": 70 },

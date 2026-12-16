@@ -32,6 +32,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform",
   "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
+const vectorCapabilities = [...capabilities.slice(0, 8), "key.mask", ...capabilities.slice(8)];
 const SHAPES = ["rectangle", "ellipse"];
 const MAX_MASKS = 8;
 const FEATHER_MAX = 50;
@@ -961,11 +962,11 @@ addBuilt(
 // 自己検査(mask-v2.json)
 // ---------------------------------------------------------------------------------------------
 
-assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 16);
-assert.equal(capabilities[4], "fx.chroma");
-assert.equal(capabilities[5], "fx.mask");
-assert.equal(capabilities[6], "geom.crop");
+assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
+assert.equal(vectorCapabilities.length, 17);
+assert.equal(vectorCapabilities[4], "fx.chroma");
+assert.equal(vectorCapabilities[5], "fx.mask");
+assert.equal(vectorCapabilities[6], "geom.crop");
 for (const [name, list] of Object.entries({ uniforms, coverage, combined, raster, pixels, chained, normalize, built })) {
   const ids = list.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length, `${name}: id の重複なし`);
@@ -1035,7 +1036,7 @@ const minimums = { uniforms: 12, coverage: 900, combined: 60, raster: 8, pixels:
 const maskFile = {
   schema: 1,
   source: ".omc/plans/render-plan-v2-mask-spec.md sections 3 to 6 and 11, hand transcribed by scripts/gen-mask-vectors.mjs (node built-ins only, never lib/)",
-  capabilities,
+  capabilities: vectorCapabilities,
   shapes: SHAPES,
   limits: { maxMasks: MAX_MASKS, featherMax: FEATHER_MAX },
   notes: {
@@ -1631,7 +1632,7 @@ const dvFile = {
   schema: 1,
   source: ".omc/plans/render-plan-v2-mask-spec.md sections 4 and 12.2, hand transcribed by scripts/gen-mask-vectors.mjs (node built-ins only, never lib/)",
   description: "Device vectors for the clip-mask export (fx.mask, spec 12.2). Plans are stored templates over file://{DIR}/<fixture>.mp4; MK-DV-28 and MK-DV-29 are the only `build` cases. The gates MK-DV-F0 / SELF / REG / LOG / PV are the `gates` member. Expected colours are computed by the check script from the measured control colours and the section 4 formulas; probes[].m is the nominal M of each scene layer (null for a layer without mask).",
-  capabilities,
+  capabilities: vectorCapabilities,
   renderFrameVersion: 1,
   frame: { width: FRAME_W, height: FRAME_H },
   fps: 30,

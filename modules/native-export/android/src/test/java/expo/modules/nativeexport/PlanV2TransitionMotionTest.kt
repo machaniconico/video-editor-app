@@ -385,8 +385,8 @@ class PlanV2TransitionMotionTest {
   }
 
   @Test fun TM_AND_09_capabilitiesAndConstantsExact() {
-    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 16, PlanParser.capabilities.size)
+    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
+    assertEquals("no duplicates and nothing extra", 17, PlanParser.capabilities.size)
     assertEquals(
       "vector file and parser agree",
       root.getAsJsonArray("capabilities").map { it.asString },

@@ -25,6 +25,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
+const vectorCapabilities = [...capabilities.slice(0, 8), "key.mask", ...capabilities.slice(8)];
 
 // ---------------------------------------------------------------------------------------------
 // §4 の数式(独立実装・倍精度・正規化値 0〜1)
@@ -729,9 +730,9 @@ const built = builtCases.map((c) => {
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual(nearTies, [], `Uint8Clamped の .5 近傍(1e-6 以内)の期待値がある: ${nearTies.join(" / ")}`);
-assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 16);
-assert.equal(capabilities[4], "fx.chroma");
+assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
+assert.equal(vectorCapabilities.length, 17);
+assert.equal(vectorCapabilities[4], "fx.chroma");
 
 {
   const ids = [...valid, ...v1Ignored, ...invalid].map(({ id }) => id);
@@ -796,7 +797,7 @@ const file = {
   schema: 1,
   source: ".omc/plans/render-plan-v2-chroma-spec.md sections 3 to 6 and 11, hand transcribed by scripts/gen-chroma-vectors.mjs (node built-ins only, never lib/)",
   nonFiniteEncoding: "normalize[].input writes NaN / Infinity / -Infinity / -0 as {\"$number\": \"NaN\" | \"Infinity\" | \"-Infinity\" | \"-0\"} because JSON cannot carry them; plans.*.json is text and may contain tokens such as -0, 2.55e2 and 1e999 on purpose",
-  capabilities,
+  capabilities: vectorCapabilities,
   keys,
   pixels,
   bytes,

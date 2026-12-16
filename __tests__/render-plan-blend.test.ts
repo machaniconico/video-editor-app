@@ -195,15 +195,15 @@ const hexOf = (color: readonly number[]) => `#${color.map((v) => v.toString(16).
 describe("共有ベクタ: capabilities・modes と規模 (BL-01 / BL-02 / BL-C-11)", () => {
   it("BL-01 capabilities: 15 名・昇順・fx.blend は index 3・ベクタと一致", () => {
     const v = loadVectors();
-    expect(v.capabilities).toStrictEqual(E16);
-    expect(v.capabilities).toHaveLength(16);
+    expect(v.capabilities).toStrictEqual([...E16, "key.mask"].sort());
+    expect(v.capabilities).toHaveLength(17);
     expect([...v.capabilities].sort()).toStrictEqual(v.capabilities);
     expect(v.capabilities[3]).toBe("fx.blend");
     expect(v.capabilities[2]).toBe("audio.fade");
     expect(v.capabilities[4]).toBe("fx.chroma");
-    expect(v.capabilities[9]).toBe("key.transform");
-    expect(v.capabilities[10]).toBe("layer.multi");
-    expect(v.capabilities[11]).toBe("look.lut33");
+    expect(v.capabilities[10]).toBe("key.transform");
+    expect(v.capabilities[11]).toBe("layer.multi");
+    expect(v.capabilities[12]).toBe("look.lut33");
   });
 
   it("BL-02 modes: 11 個で、順序と文字列が §3.2 と一致し、BLEND_MODES と一致する", () => {

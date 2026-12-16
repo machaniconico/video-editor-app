@@ -11,13 +11,13 @@ import org.junit.Test
 class AacPrimingInvariantsTest {
   @Test fun ap_j_30_capabilitiesAreUnchanged() {
     val expected = listOf(
-      "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform",
+      "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
       LayerMath.FEATURE,
       "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
     )
     assertEquals("layer.multi", LayerMath.FEATURE)
-    assertEquals(16, PlanParser.capabilities.size)
-    assertEquals(16, PlanParser.capabilities.toSet().size)
+    assertEquals(17, PlanParser.capabilities.size)
+    assertEquals(17, PlanParser.capabilities.toSet().size)
     assertEquals(expected, PlanParser.capabilities)
   }
 }

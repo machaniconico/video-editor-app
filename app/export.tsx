@@ -45,6 +45,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "fx.mask": "マスク",
   "geom.crop": "クロップ",
   "geom.flip": "反転",
+  "key.mask": "マスクのアニメーション・回転",
   "key.opacity": "透明度キーフレーム",
   "key.transform": "位置・スケール・回転キーフレーム",
   "layer.multi": "映像トラックの重ね合わせ（PiP）",
