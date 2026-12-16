@@ -390,10 +390,10 @@ class PreviewSessionMathTest {
   @Test fun previewCapabilitiesAreTheDeviceVerifiedSet() {
     // SPEC 13.2: exactly the features that passed DV-A-1, DV-A-2/3/4 and DV-A-7–9 on emulator-5554 with probe off.
     assertEquals(
-      listOf("fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion"),
+      listOf("fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion"),
       PreviewSessionMath.PREVIEW_CAPABILITIES,
     )
-    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "layer.multi")) {
+    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")) {
       assertFalse("$name has no passing device check", PreviewSessionMath.PREVIEW_CAPABILITIES.contains(name))
     }
   }

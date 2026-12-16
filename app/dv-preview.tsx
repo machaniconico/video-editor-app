@@ -53,6 +53,13 @@ const CASES: Record<string, () => VideoProject> = {
   "fx.chroma": () => project([track("v1", [clip("a", "a.mp4", {
     chromaKey: { enabled: true, keyColor: "#00FF00", similarity: 35, smoothness: 15, spillSuppression: 50 },
   })])]),
+  "fx.mask": () => project([track("v1", [clip("a", "a.mp4", {
+    masks: [{ shape: "ellipse", x: 15, y: 15, width: 70, height: 70, feather: 10, inverted: false }],
+  })])]),
+  "fx.blend": () => project([
+    track("v1", [clip("a", "a.mp4", { trimEnd: 4 })]),
+    track("v2", [clip("b", "b.mp4", { timelineOffset: 1, trimEnd: 2, blendMode: "screen" })]),
+  ]),
   "key.opacity (DV-A-3)": () => project([track("v1", [clip("a", "a.mp4", { keyframes: [kf(0, 0, "opacity"), kf(2, 100, "opacity")] })])]),
   "key.transform": () => project([track("v1", [clip("a", "a.mp4", { keyframes: [kf(0, -100, "x"), kf(2, 0, "x")] })])]),
   "trans.fade": () => project([track("v1", [
@@ -77,7 +84,7 @@ type LogEntry = { at: string; kind: string; detail: unknown };
 
 /** Android probe (SPEC 13.2): every candidate feature, so plans load before PREVIEW_CAPABILITIES lists them. */
 const PROBE_CAPABILITIES = [
-  "audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+  "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "preview.base", "preview.speed", "time.freeze", "trans.fade", "trans.motion",
 ];
 

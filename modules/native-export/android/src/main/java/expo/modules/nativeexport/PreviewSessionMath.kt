@@ -9,7 +9,7 @@ internal object PreviewSessionMath {
   // (DV-A-9 compares the two exports byte for byte with only the mvhd/tkhd/mdhd times zeroed).
   // Features without a passing device check stay out.
   val PREVIEW_CAPABILITIES: List<String> = listOf(
-    "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
+    "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
   )
 
   // --- time (7.1) ---
