@@ -10,7 +10,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { NativePreviewView } from "@/components/editor/native-preview-view";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
-import type { VideoProject } from "@/lib/editor-context";
+import type { ClipMask, VideoProject } from "@/lib/editor-context";
 import {
   REALTIME_PREVIEW_SETTINGS,
   type NativePreviewEvent,
@@ -56,6 +56,31 @@ const CASES: Record<string, () => VideoProject> = {
   "fx.mask": () => project([track("v1", [clip("a", "a.mp4", {
     masks: [{ shape: "ellipse", x: 15, y: 15, width: 70, height: 70, feather: 10, inverted: false }],
   })])]),
+  "fx.mask.poly": () => project([track("v1", [clip("a", "a.mp4", {
+    masks: [{
+      id: "polygon", shape: "custom", x: 0, y: 0, width: 100, height: 100, feather: 8, inverted: false,
+      points: [{ x: 50, y: 10 }, { x: 88, y: 35 }, { x: 75, y: 85 }, { x: 25, y: 85 }, { x: 12, y: 35 }],
+    }] satisfies ClipMask[],
+  })])]),
+  "fx.mask.poly (budget 32pts)": () => project([track("v1", [clip("a", "a.mp4", {
+    masks: [40, 60].map((centerX): ClipMask => ({
+      id: `polygon-${centerX}`, shape: "custom", x: 0, y: 0, width: 100, height: 100, feather: 5, inverted: false,
+      points: Array.from({ length: 16 }, (_, index) => {
+        const angle = index * Math.PI / 8;
+        return { x: centerX + 35 * Math.cos(angle), y: 50 + 40 * Math.sin(angle) };
+      }),
+    })),
+  })])]),
+  "key.mask": () => project([track("v1", [clip("a", "a.mp4", {
+    masks: [{
+      id: "animated-rectangle", shape: "rectangle", x: 10, y: 10, width: 40, height: 40,
+      feather: 8, inverted: false, rotation: 0,
+      keyframes: [
+        { id: "mask-start", time: 0, x: 10, y: 10, width: 40, height: 40, rotation: 0, easing: "linear" },
+        { id: "mask-end", time: 2, x: 45, y: 35, width: 45, height: 45, rotation: 45, easing: "ease-in-out" },
+      ],
+    }] satisfies ClipMask[],
+  })])]),
   "fx.blend": () => project([
     track("v1", [clip("a", "a.mp4", { trimEnd: 4 })]),
     track("v2", [clip("b", "b.mp4", { timelineOffset: 1, trimEnd: 2, blendMode: "screen" })]),
@@ -84,8 +109,9 @@ type LogEntry = { at: string; kind: string; detail: unknown };
 
 /** Android probe (SPEC 13.2): every candidate feature, so plans load before PREVIEW_CAPABILITIES lists them. */
 const PROBE_CAPABILITIES = [
-  "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
-  "look.lut33", "preview.base", "preview.speed", "time.freeze", "trans.fade", "trans.motion",
+  "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+  "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "preview.base", "preview.speed",
+  "time.freeze", "trans.fade", "trans.motion",
 ];
 
 function DVPreviewScreen() {

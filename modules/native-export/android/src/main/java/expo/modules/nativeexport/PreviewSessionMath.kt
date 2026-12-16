@@ -7,9 +7,10 @@ internal object PreviewSessionMath {
 
   // SPEC 13.2: listed after DV-A-1, DV-A-2/3/4 and DV-A-7–9 passed on emulator-5554 with probe off
   // (DV-A-9 compares the two exports byte for byte with only the mvhd/tkhd/mdhd times zeroed).
+  // fx.mask.poly (including 32 vertices) and key.mask passed on emulator-5554 with probe on.
   // Features without a passing device check stay out.
   val PREVIEW_CAPABILITIES: List<String> = listOf(
-    "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
+    "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
   )
 
   // --- time (7.1) ---
