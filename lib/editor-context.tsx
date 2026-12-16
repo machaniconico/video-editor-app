@@ -5,9 +5,25 @@ import type { AudioEqSettings } from "./audio-pro";
 import type { ChromaKeySettings } from "./chroma-key";
 import type { SpeedRamp } from "./speed-ramp";
 import type { WordHighlightStyle } from "./text-animation";
+import type {
+  ColorWheelAdjustments,
+  ColorWheelPoint,
+  ColorWheelZone,
+  HslAdjustments,
+  HslBandAdjustment,
+  HslBandId,
+} from "./engine/hsl-color";
 
 export { DEFAULT_CHROMA_KEY, type ChromaKeySettings } from "./chroma-key";
 export type { WordHighlightStyle } from "./text-animation";
+export type {
+  ColorWheelAdjustments,
+  ColorWheelPoint,
+  ColorWheelZone,
+  HslAdjustments,
+  HslBandAdjustment,
+  HslBandId,
+} from "./engine/hsl-color";
 
 // Types
 
@@ -441,6 +457,10 @@ export interface ColorAdjustments {
   sharpness: number;     // 0 to 100, default 0
   fade: number;          // 0 to 100, default 0
   vignetteAmount: number; // 0 to 100, default 0
+  /** Selective HSL colour grading for 8 hue bands. */
+  hsl?: HslAdjustments;
+  /** 3-way colour wheels for shadows / midtones / highlights. */
+  colorWheels?: ColorWheelAdjustments;
 }
 
 export const DEFAULT_COLOR_ADJUSTMENTS: ColorAdjustments = {

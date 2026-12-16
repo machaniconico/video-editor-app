@@ -4,6 +4,7 @@ import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type View
 import * as Haptics from "expo-haptics";
 
 import { CustomPresetBar } from "@/components/editor/custom-preset-bar";
+import { ColorGradingControls } from "@/components/editor/color-grading-controls";
 import { deleteColorPreset, saveColorPreset, type CustomColorPreset } from "@/lib/custom-presets";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
@@ -222,6 +223,18 @@ export function ColorAdjustmentRows({
 }
 
 export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset }: ColorPanelProps) {
+  const setHsl = (next: ColorAdjustments["hsl"]) => setColorAdj((prev) => {
+    const updated = { ...prev };
+    if (next) updated.hsl = next;
+    else delete updated.hsl;
+    return updated;
+  });
+  const setColorWheels = (next: ColorAdjustments["colorWheels"]) => setColorAdj((prev) => {
+    const updated = { ...prev };
+    if (next) updated.colorWheels = next;
+    else delete updated.colorWheels;
+    return updated;
+  });
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
@@ -237,6 +250,13 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
           />
         </View>
         <ColorAdjustmentRows colors={colors} styles={styles} colorAdj={colorAdj} updateColorAdj={updateColorAdj} />
+        <ColorGradingControls
+          colors={colors}
+          hsl={colorAdj.hsl}
+          colorWheels={colorAdj.colorWheels}
+          onChangeHsl={setHsl}
+          onChangeColorWheels={setColorWheels}
+        />
 
         {/* Reset all */}
         <Pressable

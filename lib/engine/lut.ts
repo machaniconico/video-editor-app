@@ -3,6 +3,8 @@ import { bytesToHex } from "@noble/hashes/utils";
 import type { ColorAdjustments } from "../editor-context";
 import { sampleCubeLut } from "./cube-lut";
 import type { ParsedCubeLut } from "./cube-lut";
+import { applyColorWheels, applyHslAdjustments } from "./hsl-color";
+import type { ColorWheelAdjustments, HslAdjustments } from "./hsl-color";
 import { luminance, mix, presetLooks } from "./looks";
 
 const LUT_SIZE = 33;
@@ -11,11 +13,13 @@ const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 
 type RGB = readonly [number, number, number];
 type Transform = (rgb: RGB) => RGB;
-type ColorParameters = Partial<Omit<ColorAdjustments, "sharpness" | "vignetteAmount">>;
+type ColorParameters = Partial<Omit<ColorAdjustments, "sharpness" | "vignetteAmount" | "hsl" | "colorWheels">>;
 
 export type LutEffect = { enabled?: boolean } & (
   | { type: "preset"; presetId: string; intensity: number }
   | { type: "color"; params: ColorParameters }
+  | { type: "hsl"; hsl: HslAdjustments }
+  | { type: "wheels"; wheels: ColorWheelAdjustments }
   | { type: "cube"; lut: ParsedCubeLut; intensity: number }
 );
 
@@ -62,6 +66,8 @@ function colorTransform(params: ColorParameters): Transform {
 
 function makeTransform(effect: LutEffect): Transform {
   if (effect.type === "color") return colorTransform(effect.params);
+  if (effect.type === "hsl") return (rgb) => applyHslAdjustments(rgb, effect.hsl);
+  if (effect.type === "wheels") return (rgb) => applyColorWheels(rgb, effect.wheels);
   const intensity = slider(effect.intensity, 0);
   if (effect.type === "cube") {
     const { lut } = effect;

@@ -1,4 +1,5 @@
 import type { AdjustmentLayer, ColorAdjustments, ColorAdjustmentKey, VideoFilter } from "./editor-context";
+import { sanitizeColorWheels, sanitizeHslAdjustments } from "./engine/hsl-color";
 import { MAX_TIMELINE_SECONDS } from "./timeline-seek";
 
 export type { AdjustmentLayer };
@@ -48,6 +49,15 @@ function exactFields(value: unknown, fields: object): boolean {
   return isRecord(value) && Object.keys(value).length === Object.keys(fields).length && sameFields(value, fields);
 }
 
+// Structural equality for plain persisted data.
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameData(a[key], b[key]));
+}
+
 function normalizeFilter(value: unknown): VideoFilter | null {
   if (!isRecord(value) || !validId(value.id) || value.id === "original") return null;
   const customLutData = typeof value.customLutData === "string" ? value.customLutData : undefined;
@@ -60,13 +70,24 @@ function normalizeFilter(value: unknown): VideoFilter | null {
   return exactFields(value, filter) ? value as unknown as VideoFilter : filter;
 }
 
-function normalizeColor(value: unknown): ColorAdjustments {
+function normalizeSliders(value: unknown): ColorAdjustments {
   const color = {} as ColorAdjustments;
   for (const key of colorKeys) {
     const raw = isRecord(value) ? value[key] : undefined;
     const { min, max } = ADJUSTMENT_COLOR_RANGES[key];
     color[key] = finite(raw) ? clamp(raw, min, max) : 0;
   }
+  return color;
+}
+
+// HSL and wheels are optional: absent stays absent, and canonical input keeps its reference.
+function normalizeColor(value: unknown): ColorAdjustments {
+  const color = normalizeSliders(value);
+  if (!isRecord(value)) return color;
+  const hsl = sanitizeHslAdjustments(value.hsl);
+  if (hsl) color.hsl = sameData(value.hsl, hsl) ? value.hsl as typeof hsl : hsl;
+  const wheels = sanitizeColorWheels(value.colorWheels);
+  if (wheels) color.colorWheels = sameData(value.colorWheels, wheels) ? value.colorWheels as typeof wheels : wheels;
   return color;
 }
 
@@ -131,7 +152,7 @@ export function updateAdjustmentLayer(layers: readonly AdjustmentLayer[], id: st
   if (!next) return layers as AdjustmentLayer[];
   const filterUnchanged = next.filter === layer.filter ||
     (next.filter !== null && exactFields(layer.filter, next.filter));
-  if (filterUnchanged && exactFields(layer.colorAdjustments, next.colorAdjustments) &&
+  if (filterUnchanged && sameData(layer.colorAdjustments, next.colorAdjustments) &&
       next.label === layer.label && next.startTime === layer.startTime &&
       next.endTime === layer.endTime && next.isVisible === layer.isVisible) return layers as AdjustmentLayer[];
   return layers.map((entry, i) => i === index ? next : entry);
@@ -150,17 +171,32 @@ export function resolveAdjustmentAtTime(
   layers: readonly AdjustmentLayer[] | null | undefined, time: number, base?: AdjustmentBase,
 ): ResolvedAdjustment {
   let filter = normalizeFilter(base?.filter);
-  const colorAdjustments = normalizeColor(base?.colorAdjustments);
+  const sliders = normalizeSliders(base?.colorAdjustments);
+  // Sanitizing copies, so the sums below never touch the caller's objects.
+  const hsl = sanitizeHslAdjustments(base?.colorAdjustments?.hsl) ?? {};
+  const colorWheels = sanitizeColorWheels(base?.colorAdjustments?.colorWheels) ?? {};
   const layerIds: string[] = [];
   if (Number.isFinite(time)) {
     for (const layer of sanitizeAdjustmentLayers(layers)) {
       if (!layer.isVisible || time < layer.startTime || time >= layer.endTime) continue;
       layerIds.push(layer.id);
       filter = layer.filter ?? filter;
-      for (const key of colorKeys) colorAdjustments[key] += layer.colorAdjustments[key];
+      for (const key of colorKeys) sliders[key] += layer.colorAdjustments[key];
+      // Like the sliders, HSL sums unclamped here and is clamped once at the end.
+      for (const id of Object.keys(layer.colorAdjustments.hsl ?? {}) as (keyof typeof hsl)[]) {
+        const band = layer.colorAdjustments.hsl?.[id];
+        const sum = hsl[id];
+        hsl[id] = {
+          hue: (sum?.hue ?? 0) + (band?.hue ?? 0),
+          saturation: (sum?.saturation ?? 0) + (band?.saturation ?? 0),
+          luminance: (sum?.luminance ?? 0) + (band?.luminance ?? 0),
+        };
+      }
+      Object.assign(colorWheels, sanitizeColorWheels(layer.colorAdjustments.colorWheels));
     }
   }
-  return { filter: filter && { ...filter }, colorAdjustments: normalizeColor(colorAdjustments), layerIds };
+  const colorAdjustments = normalizeColor({ ...sliders, hsl, colorWheels });
+  return { filter: filter && { ...filter }, colorAdjustments, layerIds };
 }
 
 export function computeAdjustmentBoundaries(

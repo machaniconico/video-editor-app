@@ -1,4 +1,5 @@
 import { decodeU8RgbBase64ToCubeLut } from "../engine/cube-lut";
+import { sanitizeColorWheels, sanitizeHslAdjustments } from "../engine/hsl-color";
 import { presetLooks } from "../engine/looks";
 import { bakeLut } from "../engine/lut";
 import type { BakedLut, LutEffect } from "../engine/lut";
@@ -41,9 +42,22 @@ function colorEffect(adjustments: unknown): LutEffect | null {
   return Object.values(params).some((value) => value !== 0) ? { type: "color", params } : null;
 }
 
+function hslEffect(adjustments: unknown): LutEffect | null {
+  if (adjustments === null || typeof adjustments !== "object") return null;
+  const hsl = sanitizeHslAdjustments((adjustments as Record<string, unknown>).hsl);
+  return hsl ? { type: "hsl", hsl } : null;
+}
+
+function wheelsEffect(adjustments: unknown): LutEffect | null {
+  if (adjustments === null || typeof adjustments !== "object") return null;
+  const wheels = sanitizeColorWheels((adjustments as Record<string, unknown>).colorWheels);
+  return wheels ? { type: "wheels", wheels } : null;
+}
+
 /** The project's colour controls baked into one table, preset first. Null when they would change no pixel. */
 export function bakeProjectLook(filter: unknown, adjustments: unknown): BakedLut | null {
-  const effects = [presetEffect(filter), colorEffect(adjustments)].filter((effect) => effect !== null);
+  const effects = [presetEffect(filter), colorEffect(adjustments), hslEffect(adjustments), wheelsEffect(adjustments)]
+    .filter((effect) => effect !== null);
   if (effects.length === 0) return null;
   const baked = bakeLut(effects);
   return baked.lutId === bakeLut([]).lutId ? null : baked;

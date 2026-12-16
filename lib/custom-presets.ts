@@ -2,6 +2,7 @@ import { CAPTION_STYLE_PRESETS, type CaptionStyle } from "./auto-captions";
 import { isCustomLutFilterId, sanitizeCustomLutName } from "./custom-luts";
 import { COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS, type ColorAdjustmentKey, type ColorAdjustments } from "./editor-context";
 import { decodeU8RgbBase64ToCubeLut } from "./engine/cube-lut";
+import { sanitizeColorWheels, sanitizeHslAdjustments } from "./engine/hsl-color";
 import type { AsyncStorageLike } from "./storage/project-storage";
 
 export type { AsyncStorageLike } from "./storage/project-storage";
@@ -64,11 +65,15 @@ function cleanColorPreset(input: unknown): CustomColorPreset | undefined {
   const details = cleanDetails(value);
   const adjustments = asRecord(value.colorAdjustments);
   if (!details || !adjustments) return undefined;
-  const colorAdjustments = { ...DEFAULT_COLOR_ADJUSTMENTS };
+  const colorAdjustments: ColorAdjustments = { ...DEFAULT_COLOR_ADJUSTMENTS };
   for (const key of adjustmentKeys) {
     const { min, max } = COLOR_ADJUSTMENT_LABELS[key];
     colorAdjustments[key] = clamp(adjustments[key], min, max, colorAdjustments[key]);
   }
+  const hsl = sanitizeHslAdjustments(adjustments.hsl);
+  const colorWheels = sanitizeColorWheels(adjustments.colorWheels);
+  if (hsl) colorAdjustments.hsl = hsl;
+  if (colorWheels) colorAdjustments.colorWheels = colorWheels;
   const filterId = cleanId(value.filterId);
   return {
     ...details, colorAdjustments,
