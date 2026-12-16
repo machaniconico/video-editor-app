@@ -62,6 +62,7 @@ const PLAN_ERROR_REASONS: Record<PlanError["code"], FallbackReason> = {
   LUT_LIMIT: "lut-limit",
   LAYER_LIMIT: "layer-limit",
   MASK_KEYFRAME_LIMIT: "build-error",
+  MASK_POINT_LIMIT: "build-error",
   MASK_LIMIT: "build-error",
   DUCK_LIMIT: "build-error",
 };

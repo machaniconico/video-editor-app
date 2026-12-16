@@ -33,7 +33,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
-const vectorCapabilities = [...capabilities.slice(0, 8), "key.mask", ...capabilities.slice(8)];
+const vectorCapabilities = [...capabilities.slice(0, 6), "fx.mask.poly", ...capabilities.slice(6, 8), "key.mask", ...capabilities.slice(8)];
 // §3.2: 11 個。順序もこのとおり
 const MODES = [
   "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion",
@@ -823,12 +823,12 @@ const built = builtCases;
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
-assert.equal(vectorCapabilities.length, 17);
+assert.equal(vectorCapabilities.length, 18);
 assert.equal(vectorCapabilities[3], "fx.blend");
 assert.equal(vectorCapabilities[4], "fx.chroma");
-assert.equal(vectorCapabilities[10], "key.transform");
-assert.equal(vectorCapabilities[11], "layer.multi");
-assert.equal(vectorCapabilities[12], "look.lut33");
+assert.equal(vectorCapabilities[11], "key.transform");
+assert.equal(vectorCapabilities[12], "layer.multi");
+assert.equal(vectorCapabilities[13], "look.lut33");
 assert.equal(MODES.length, 11);
 assert.equal(new Set(MODES).size, 11);
 

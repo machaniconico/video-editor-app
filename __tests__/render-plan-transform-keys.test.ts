@@ -750,7 +750,7 @@ describe("共有ベクタ (KT-B-42)", () => {
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
     const { transformAt, transformMatrix, transformDestPoint } = loadTransform();
 
-    expect(vectors.capabilities).toStrictEqual(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
+    expect(vectors.capabilities).toStrictEqual(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
 
     expect(vectors.samples.exact.length).toBeGreaterThanOrEqual(200);

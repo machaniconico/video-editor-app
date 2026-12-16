@@ -133,7 +133,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 }
 
 fileprivate let fifteenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -236,13 +236,13 @@ final class PlanV2BlendTests: XCTestCase {
     let vectors = try loadVectors()
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
     XCTAssertEqual(PlanParser.capabilities, fifteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 17)
+    XCTAssertEqual(PlanParser.capabilities.count, 18)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
     XCTAssertEqual(PlanParser.capabilities[3], "fx.blend")
     XCTAssertEqual(PlanParser.capabilities[4], "fx.chroma")
-    XCTAssertEqual(PlanParser.capabilities[10], "key.transform")
-    XCTAssertEqual(PlanParser.capabilities[11], "layer.multi")
-    XCTAssertEqual(PlanParser.capabilities[12], "look.lut33")
+    XCTAssertEqual(PlanParser.capabilities[11], "key.transform")
+    XCTAssertEqual(PlanParser.capabilities[12], "layer.multi")
+    XCTAssertEqual(PlanParser.capabilities[13], "look.lut33")
     XCTAssertEqual(BlendMath.feature, "fx.blend")
     XCTAssertTrue(PlanParser.capabilities.contains(BlendMath.feature))
   }

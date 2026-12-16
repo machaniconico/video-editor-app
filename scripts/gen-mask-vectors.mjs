@@ -32,7 +32,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform",
   "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
-const vectorCapabilities = [...capabilities.slice(0, 8), "key.mask", ...capabilities.slice(8)];
+const vectorCapabilities = [...capabilities.slice(0, 6), "fx.mask.poly", ...capabilities.slice(6, 8), "key.mask", ...capabilities.slice(8)];
 const SHAPES = ["rectangle", "ellipse"];
 const MAX_MASKS = 8;
 const FEATHER_MAX = 50;
@@ -963,10 +963,10 @@ addBuilt(
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
-assert.equal(vectorCapabilities.length, 17);
+assert.equal(vectorCapabilities.length, 18);
 assert.equal(vectorCapabilities[4], "fx.chroma");
 assert.equal(vectorCapabilities[5], "fx.mask");
-assert.equal(vectorCapabilities[6], "geom.crop");
+assert.equal(vectorCapabilities[7], "geom.crop");
 for (const [name, list] of Object.entries({ uniforms, coverage, combined, raster, pixels, chained, normalize, built })) {
   const ids = list.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length, `${name}: id の重複なし`);

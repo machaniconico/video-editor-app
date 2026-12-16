@@ -1,4 +1,4 @@
-import type { MaskKeyframeWire, MaskWire, Sec } from "./types";
+import type { MaskKeyframeWire, MaskWire, PolyMaskWire, SegmentMaskWire, Sec } from "./types";
 
 export const MASK_FEATURE = "fx.mask" as const;
 export const MAX_SEGMENT_MASKS = 8;
@@ -38,12 +38,25 @@ function normalizeMaskKeys(raw: unknown, offset: Sec): MaskKeyframeWire[] {
 }
 
 /** Keep every valid mask. Only the builder can decide whether an emitted clip exceeds the limit. */
-export function normalizeMasks(raw: unknown, motion?: { offset: Sec }): MaskWire[] | undefined {
+export function normalizeMasks(raw: unknown, motion?: { offset: Sec }): SegmentMaskWire[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  const masks: MaskWire[] = [];
+  const masks: SegmentMaskWire[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const { shape, x, y, width, height, feather, inverted } = item;
+    const { shape, feather, inverted } = item;
+    if (shape === "custom") {
+      if (!finite(feather) || !Array.isArray(item.points) || item.points.length < MIN_MASK_POINTS) continue;
+      const points: PolyMaskWire["points"] = [];
+      for (const p of item.points) {
+        if (!p || typeof p !== "object" || Array.isArray(p) || !finite(p.x) || !finite(p.y)) break;
+        points.push([percent(p.x), percent(p.y)]);
+      }
+      if (points.length === item.points.length) {
+        masks.push({ shape, feather: percent(feather, 50), inverted: inverted === true, points });
+      }
+      continue;
+    }
+    const { x, y, width, height } = item;
     if (shape !== "rectangle" && shape !== "ellipse") continue;
     if (!finite(x) || !finite(y) || !finite(width) || !finite(height) || !finite(feather)) continue;
     const mask: MaskWire = {
@@ -129,6 +142,45 @@ export function maskCoverageAt(mask: MaskWire, u: number, v: number, t: Sec, asp
   return mask.inverted ? 1 - s : s;
 }
 
-export function masksAlphaAt(masks: readonly MaskWire[], u: number, v: number, t: Sec, aspect: number): number {
-  return masks.reduce((alpha, mask) => alpha * maskCoverageAt(mask, u, v, t, aspect), 1);
+export function masksAlphaAt(masks: readonly SegmentMaskWire[], u: number, v: number, t: Sec, aspect: number): number {
+  return masks.reduce((alpha, mask) => alpha * (isPolyMask(mask)
+    ? polyMaskCoverage(mask, u, v, aspect) : maskCoverageAt(mask, u, v, t, aspect)), 1);
+}
+
+export const MASK_POLY_FEATURE = "fx.mask.poly" as const;
+export const MIN_MASK_POINTS = 3;
+export const MAX_MASK_POINTS = 16;
+export const MAX_SEGMENT_MASK_POINTS = 32;
+
+export function isPolyMask(mask: SegmentMaskWire): mask is PolyMaskWire {
+  return mask.shape === "custom";
+}
+
+export function polyMaskUniforms(mask: PolyMaskWire, aspect: number) {
+  if (!finite(aspect) || aspect <= 0) throw new RangeError("Mask aspect must be positive and finite");
+  const xs = mask.points.map(([x]) => x), ys = mask.points.map(([, y]) => y);
+  const radius = Math.min((Math.max(...xs) - Math.min(...xs)) / 100 * aspect,
+    (Math.max(...ys) - Math.min(...ys)) / 100) / 2;
+  return {
+    points: mask.points.map(([x, y]): [number, number] => [x / 100 * aspect, y / 100]),
+    band: mask.feather / 50 * radius, inverted: mask.inverted,
+  };
+}
+
+export function polyMaskCoverage(mask: PolyMaskWire, u: number, v: number, aspect: number): number {
+  const { points, band, inverted } = polyMaskUniforms(mask, aspect);
+  const x = u * aspect;
+  let inside = false, distance = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i], [bx, by] = points[(i + 1) % points.length];
+    const ex = bx - ax, ey = by - ay, wx = x - ax, wy = v - ay;
+    if ((ay > v) !== (by > v) && x < ax + wy / ey * ex) inside = !inside;
+    const length2 = ex * ex + ey * ey;
+    const h = length2 > 0 ? Math.max(0, Math.min(1, (wx * ex + wy * ey) / length2)) : 0;
+    const dx = wx - ex * h, dy = wy - ey * h;
+    distance = Math.min(distance, Math.sqrt(dx * dx + dy * dy));
+  }
+  const t = band > 0 ? Math.min(1, distance / band) : 1;
+  const s = inside ? t * t * (3 - 2 * t) : 0;
+  return inverted ? 1 - s : s;
 }

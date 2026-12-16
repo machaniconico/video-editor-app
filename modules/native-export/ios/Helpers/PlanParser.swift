@@ -68,6 +68,7 @@ struct Segment: Equatable {
   // Video segments of layers 1... of a v2 plan only. See BlendMath.
   var blend: LayerBlend? = nil
   var masks: [SegmentMask]? = nil
+  var polyMasks: [PolyMask]? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -174,7 +175,7 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, MaskPolyMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
@@ -241,7 +242,8 @@ enum PlanParser {
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
     if allVideo.contains(where: { $0.blend != nil }) { used.insert(BlendMath.feature) }
-    if allVideo.contains(where: { $0.masks != nil }) { used.insert(MaskMath.feature) }
+    if allVideo.contains(where: { $0.masks != nil || $0.polyMasks != nil }) { used.insert(MaskMath.feature) }
+    if allVideo.contains(where: { $0.polyMasks != nil }) { used.insert(MaskPolyMath.feature) }
     if allVideo.contains(where: { $0.masks?.contains(where: MaskMath.usesKey) == true }) {
       used.insert(MaskMath.keyFeature)
     }
@@ -742,13 +744,14 @@ enum PlanParser {
       // Masks and chroma follow the same rules as `look`.
       if !v2, !audio, let entries = segment["masks"] as? [Any] {
         for case let entry as [String: Any] in entries {
-          if entry["rotation"] != nil || entry["keyframes"] != nil { throw invalid }
+          if entry["rotation"] != nil || entry["keyframes"] != nil || entry["points"] != nil { throw invalid }
         }
       }
       var masks: [SegmentMask]?
+      var polyMasks: [PolyMask]?
       if v2, segment.keys.contains("masks") {
         guard !audio, members.indices.contains(index), let value = members[index]["masks"] else { throw invalid }
-        masks = try parseMasks(bytes, value)
+        (masks, polyMasks) = try parseMasks(bytes, value)
       }
       var chroma: ChromaKey?
       if v2, segment.keys.contains("chroma") {
@@ -809,7 +812,7 @@ enum PlanParser {
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
                      transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
-                     duck: duck, blend: blend, masks: masks)
+                     duck: duck, blend: blend, masks: masks, polyMasks: polyMasks)
     }
   }
 
@@ -952,27 +955,47 @@ enum PlanParser {
     }
   }
 
-  private static func parseMasks(_ bytes: [UInt8], _ range: Range<Int>) throws -> [SegmentMask] {
+  private static func parseMasks(_ bytes: [UInt8], _ range: Range<Int>) throws -> ([SegmentMask]?, [PolyMask]?) {
     guard let entries = try parseValue(bytes, range) as? [Any],
           (1...MaskMath.maxMasks).contains(entries.count) else { throw invalid }
     let starts = objectStarts(bytes, from: range.lowerBound)
     guard starts.count == entries.count else { throw invalid }
-    return try starts.map { start in
+    var boxes: [SegmentMask] = [], polygons: [PolyMask] = []
+    var total = 0
+    for start in starts {
       let members = memberValues(bytes, from: start)
-      guard Set(members.keys).subtracting(["rotation", "keyframes"]) == maskKeys,
-            let shape = try MaskShape(rawValue: string(parseValue(bytes, members["shape"]))) else { throw invalid }
+      let name = try string(parseValue(bytes, members["shape"]))
       func percent(_ name: String, limit: Double = 100) throws -> Double {
         let value = try number(parseValue(bytes, members[name]))
         guard (0...limit).contains(value) else { throw invalid }
         return value + 0
       }
-      return try SegmentMask(shape: shape, x: percent("x"), y: percent("y"),
+      if name == "custom" {
+        guard Set(members.keys) == ["shape", "feather", "inverted", "points"],
+              let pairs = try parseValue(bytes, members["points"]) as? [Any],
+              (MaskPolyMath.minPoints...MaskPolyMath.maxPoints).contains(pairs.count) else { throw invalid }
+        total += pairs.count
+        guard total <= MaskPolyMath.maxSegmentPoints else { throw invalid }
+        let points = try pairs.map { pair -> MaskPoint in
+          guard let xy = pair as? [Any], xy.count == 2 else { throw invalid }
+          let x = try number(xy[0]), y = try number(xy[1])
+          guard (0...100).contains(x), (0...100).contains(y) else { throw invalid }
+          return MaskPoint(x: x + 0, y: y + 0)
+        }
+        polygons.append(try PolyMask(points: points, feather: percent("feather", limit: 50),
+                                     inverted: bool(parseValue(bytes, members["inverted"]))))
+        continue
+      }
+      guard Set(members.keys).subtracting(["rotation", "keyframes"]) == maskKeys,
+            let shape = MaskShape(rawValue: name) else { throw invalid }
+      boxes.append(try SegmentMask(shape: shape, x: percent("x"), y: percent("y"),
                              width: percent("width"), height: percent("height"),
                              feather: percent("feather", limit: 50),
                              inverted: bool(parseValue(bytes, members["inverted"])),
                              rotation: members["rotation"].map { try maskRotation(bytes, $0) },
-                             keyframes: members["keyframes"].map { try parseMaskKeys(bytes, $0) })
+                             keyframes: members["keyframes"].map { try parseMaskKeys(bytes, $0) }))
     }
+    return (boxes.isEmpty ? nil : boxes, polygons.isEmpty ? nil : polygons)
   }
 
   private static let chromaKeys: Set<String> = ["color", "similarity", "smoothness", "spill"]

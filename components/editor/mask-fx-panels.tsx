@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { MAX_MASK_KEYFRAMES, type MaskState } from "@/lib/render-plan/mask";
+import { MAX_MASK_KEYFRAMES, MIN_MASK_POINTS, type MaskState } from "@/lib/render-plan/mask";
 import { Platform, Text, View, Pressable, ScrollView, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
@@ -12,7 +12,8 @@ import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout
 import {
   MASK_PRESETS,
   MAX_CLIP_MASKS,
-  canAddClipMask,
+  canAddClipMask, isPolyClipMask, createPolyMaskFromPreset, canAddPolyMask,
+  MASK_POLY_PRESETS, canApplyPolyPreset, applyPolyPreset, canAddMaskPoint, addMaskPoint, removeMaskPoint, moveMaskPoint,
   canAddMaskKeyframe,
   findMaskKeyframe,
   maskGeometryAt,
@@ -221,6 +222,7 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
   if (!clip) return null;
   const clipMasks = clip.masks ?? [];
   const maskCount = countActiveClipMasks(clipMasks);
+  const polyAddable = canAddPolyMask(clipMasks, "triangle");
   const addable = canAddClipMask(clipMasks);
   const onPrimary = readableTextOn(colors.primary);
   const neutral = { backgroundColor: colors.surface, borderColor: colors.muted };
@@ -262,6 +264,17 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
               <Text style={[styles.applyBtnText, { color: onPrimary }]}>{shape === "rectangle" ? "□ 矩形" : "○ 楕円"}</Text>
             </Pressable>
           ))}
+          <Pressable accessibilityRole="button" accessibilityLabel="カスタムマスクを追加"
+            accessibilityHint="三角形から始めて、ひし形、六角形、星型にも変更できます"
+            disabled={!polyAddable} accessibilityState={{ disabled: !polyAddable }}
+            onPress={() => {
+              updateSelectedClip({ masks: [...clipMasks, createPolyMaskFromPreset("triangle", `mask_${Date.now()}`)] });
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }}
+            style={({ pressed }) => [styles.applyBtn, maskStyles.addButton, { backgroundColor: colors.primary },
+              pressed && { opacity: 0.8 }, !polyAddable && { opacity: 0.45 }]}>
+            <Text style={[styles.applyBtnText, { color: onPrimary }]}>◇ カスタム</Text>
+          </Pressable>
         </View>
 
         {!addable && (
@@ -280,6 +293,8 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
 
         {clipMasks.map((mask, idx) => {
           const name = `マスク${idx + 1}`;
+          const poly = isPolyClipMask(mask);
+          const pointAddable = poly && canAddMaskPoint(clipMasks, mask.id);
           const geometry = maskGeometryAt(mask, clipTimeSec) ?? mask;
           const keyed = !!findMaskKeyframe(mask, clipTimeSec);
           const canKey = canAddMaskKeyframe(mask, clipTimeSec);
@@ -290,9 +305,9 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
             <View key={mask.id} style={[maskStyles.card, { borderColor: colors.border }]}>
               <View style={maskStyles.cardHeader}>
                 <Text style={[maskStyles.cardTitle, { color: colors.foreground }]}>
-                  {mask.shape === "rectangle" ? "矩形マスク" : mask.shape === "ellipse" ? "楕円マスク" : "カスタムマスク（書き出し対象外）"} {idx + 1}
+                  {mask.shape === "rectangle" ? "矩形マスク" : mask.shape === "ellipse" ? "楕円マスク" : poly ? "カスタムマスク" : "カスタムマスク（書き出し対象外）"} {idx + 1}
                 </Text>
-                <Pressable
+                {!poly && <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${name} のキーフレームを${keyed ? "削除" : "追加"}`}
                   accessibilityState={{ selected: keyed, disabled: !canKey }}
@@ -305,7 +320,7 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
                   <Text style={[maskStyles.countText, { color: keyed ? onPrimary : colors.foreground }]}>
                     {keyed ? "◆" : "◇"} {mask.keyframes?.length ?? 0} / {MAX_MASK_KEYFRAMES}
                   </Text>
-                </Pressable>
+                </Pressable>}
                 <Pressable
                   accessibilityRole="switch"
                   accessibilityLabel={`${name}を反転`}
@@ -329,7 +344,20 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
               </View>
 
               <View style={maskStyles.presets}>
-                {MASK_PRESETS.map((preset) => {
+                {poly ? MASK_POLY_PRESETS.map((preset) => {
+                  const active = mask.points.length === preset.points.length && preset.points.every((p, i) =>
+                    p.x === mask.points[i]?.x && p.y === mask.points[i]?.y);
+                  const disabled = !canApplyPolyPreset(clipMasks, mask.id, preset.id);
+                  return (
+                    <Pressable key={preset.id} accessibilityRole="button" accessibilityLabel={`${name}を${preset.label}にする`}
+                      accessibilityState={{ selected: active, disabled }} disabled={disabled}
+                      onPress={() => updateMask(mask.id, applyPolyPreset(mask, preset.id))}
+                      style={({ pressed }) => [maskStyles.control, maskStyles.chip, active ? selected : neutral,
+                        pressed && { opacity: 0.7 }, disabled && { opacity: 0.45 }]}>
+                      <Text style={[maskStyles.label, { color: active ? onPrimary : colors.foreground }]}>{preset.label}</Text>
+                    </Pressable>
+                  );
+                }) : MASK_PRESETS.map((preset) => {
                   const active = geometry.x === preset.x && geometry.y === preset.y
                     && geometry.width === preset.width && geometry.height === preset.height;
                   // Framing only: the user's feather and invert choices stay as they are.
@@ -353,6 +381,7 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
               </View>
 
               {MASK_STEPPERS.map(({ field, label, step, max, unit }) => {
+                if (poly && field !== "feather") return null;
                 const min = field === "rotation" ? -360 : 0;
                 const raw = field === "feather" ? mask.feather : geometry[field] ?? 0;
                 const value = Number.isFinite(raw) ? Math.max(min, Math.min(max, raw)) : 0;
@@ -389,6 +418,39 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
                   </View>
                 );
               })}
+              {poly && mask.points.map((point, i) => {
+                const title = `頂点${i + 1}`;
+                const action = (label: string, text: string, disabled: boolean, change: () => ClipMask) => (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${name}の${title}${label}`}
+                    accessibilityState={{ disabled }} disabled={disabled} onPress={() => updateMask(mask.id, change())}
+                    style={({ pressed }) => [maskStyles.control, maskStyles.chip, neutral,
+                      pressed && { opacity: 0.7 }, disabled && { opacity: 0.45 }]}>
+                    <Text style={[maskStyles.label, { color: colors.foreground }]}>{text}</Text>
+                  </Pressable>
+                );
+                return (
+                  <View key={i}>
+                    <View style={maskStyles.cardHeader}>
+                      <Text style={[maskStyles.cardTitle, { color: colors.foreground }]}>{title}</Text>
+                      {action("の次に追加", "次に追加", !pointAddable, () => addMaskPoint(mask, i))}
+                      {action("を削除", "削除", mask.points.length <= MIN_MASK_POINTS, () => removeMaskPoint(mask, i))}
+                    </View>
+                    {(["x", "y"] as const).map((axis) => {
+                      const value = point?.[axis];
+                      if (!Number.isFinite(value)) return null;
+                      const label = axis.toUpperCase();
+                      return (
+                        <View key={axis} style={maskStyles.cardHeader}>
+                          <Text style={[maskStyles.stepperLabel, { color: colors.foreground }]}>{label}</Text>
+                          {action(`の${label}を2%下げる`, "−", value <= 0, () => moveMaskPoint(mask, i, { [axis]: value - 2 }))}
+                          <Text style={[maskStyles.countText, { color: colors.foreground }]}>{Number(value.toFixed(2))}%</Text>
+                          {action(`の${label}を2%上げる`, "+", value >= 100, () => moveMaskPoint(mask, i, { [axis]: value + 2 }))}
+                        </View>
+                      );
+                    })}
+                  </View>
+                );
+              })}
             </View>
           );
         })}
@@ -408,8 +470,8 @@ const maskStyles = StyleSheet.create({
   title: { marginBottom: 0 },
   countBadge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   countText: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  addRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
-  addButton: { flex: 1, minHeight: TOUCH_SIZE },
+  addRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 },
+  addButton: { flex: 1, minWidth: 92, minHeight: TOUCH_SIZE },
   note: { fontSize: 12, lineHeight: 18, marginBottom: 8 },
   card: { marginBottom: 12, padding: 10, borderRadius: 10, borderWidth: 1 },
   cardHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 8 },

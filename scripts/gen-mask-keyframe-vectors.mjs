@@ -25,7 +25,7 @@ for (let i = 0; i < args.length; i++) {
 
 // §2 D1・§6-1: 17 名・昇順。key.mask は index 8(geom.flip と key.opacity の間)
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity",
   "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 const SHAPES = ["rectangle", "ellipse"];
@@ -932,9 +932,9 @@ addBuilt(
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 17);
-assert.equal(capabilities[8], "key.mask");
-assert.equal(capabilities[9], "key.opacity");
+assert.equal(capabilities.length, 18);
+assert.equal(capabilities[9], "key.mask");
+assert.equal(capabilities[10], "key.opacity");
 for (const [name, list] of Object.entries({ states, uniforms, coverage, combined, normalize, built })) {
   const ids = list.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length, `${name}: id の重複なし`);

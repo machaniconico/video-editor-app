@@ -9,6 +9,7 @@
     "fx.blend",
     "fx.chroma",
     "fx.mask",
+    "fx.mask.poly",
     "geom.crop",
     "geom.flip",
     "key.mask",

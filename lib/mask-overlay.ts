@@ -1,5 +1,5 @@
 import type { ClipMask, MaskKeyframe, MaskShape } from "./editor-context";
-import { maskStateAt, type MaskState, MAX_MASK_KEYFRAMES, MAX_SEGMENT_MASKS, normalizeMasks } from "./render-plan/mask";
+import { isPolyMask, MIN_MASK_POINTS, MAX_MASK_POINTS, MAX_SEGMENT_MASK_POINTS, maskStateAt, type MaskState, MAX_MASK_KEYFRAMES, MAX_SEGMENT_MASKS, normalizeMasks } from "./render-plan/mask";
 
 /** Same ceiling as the export builder: one clip with more supported masks fails with MASK_LIMIT. */
 export const MAX_CLIP_MASKS = MAX_SEGMENT_MASKS;
@@ -8,7 +8,7 @@ export const MASK_KEYFRAME_SNAP_SEC = 1 / 60;
 
 export function maskGeometryAt(mask: ClipMask, timeSec: number): MaskState | null {
   const wire = normalizeMasks([mask], { offset: 0 })?.[0];
-  return wire && Number.isFinite(timeSec) ? maskStateAt(wire, timeSec) : null;
+  return wire && !isPolyMask(wire) && Number.isFinite(timeSec) ? maskStateAt(wire, timeSec) : null;
 }
 
 export function findMaskKeyframe(mask: ClipMask, timeSec: number): MaskKeyframe | undefined {
@@ -38,6 +38,7 @@ function insertMaskKey(mask: ClipMask, timeSec: number, id: string, patch: Parti
 }
 
 export function toggleMaskKeyframe(mask: ClipMask, timeSec: number, newId: string): ClipMask {
+  if (mask.shape === "custom") return mask;
   const key = findMaskKeyframe(mask, timeSec);
   if (!key) return insertMaskKey(mask, timeSec, newId, {});
   const keys = mask.keyframes?.filter((item) => item !== key);
@@ -91,7 +92,7 @@ export function computeMaskOverlayRects(
   const rects: MaskOverlayRect[] = [];
   masks?.forEach((mask, index) => {
     const base = normalizeMasks([mask], { offset: 0 })?.[0];
-    if (!base || !Number.isFinite(timeSec)) return;
+    if (!base || isPolyMask(base) || !Number.isFinite(timeSec)) return;
     const wire = { ...base, ...maskStateAt(base, timeSec) };
     const width = (frameWidth * wire.width) / 100;
     const height = (frameHeight * wire.height) / 100;
@@ -118,7 +119,7 @@ export function computeMaskOverlayRects(
  * because editing such a mask can make it exportable again.
  */
 export function countActiveClipMasks(masks: readonly ClipMask[] | undefined): number {
-  return masks?.filter((mask) => mask.shape === "rectangle" || mask.shape === "ellipse").length ?? 0;
+  return masks?.filter((mask) => mask.shape === "rectangle" || mask.shape === "ellipse" || isPolyClipMask(mask)).length ?? 0;
 }
 
 export function canAddClipMask(masks: readonly ClipMask[] | undefined): boolean {
@@ -154,4 +155,97 @@ export type MaskPresetId = (typeof MASK_PRESETS)[number]["id"];
 export function createMaskFromPreset(shape: MaskShape, presetId: MaskPresetId, id: string): ClipMask {
   const { x, y, width, height, feather } = MASK_PRESETS.find((preset) => preset.id === presetId) ?? MASK_PRESETS[0];
   return { id, shape, inverted: false, feather, x, y, width, height };
+}
+
+type Vertex = { x: number; y: number };
+const vertices = (...pairs: [number, number][]) => pairs.map(([x, y]) => ({ x, y }));
+export const MASK_POLY_PRESETS = [
+  { id: "triangle", label: "三角形", points: vertices([50,10],[90,85],[10,85]) },
+  { id: "diamond", label: "ひし形", points: vertices([50,10],[90,50],[50,90],[10,50]) },
+  { id: "hexagon", label: "六角形", points: vertices([50,10],[84.64,30],[84.64,70],[50,90],[15.36,70],[15.36,30]) },
+  { id: "star", label: "星型", points: vertices([50,10],[59.4,37.06],[88.04,37.64],[65.22,54.94],[73.51,82.36],
+    [50,66],[26.49,82.36],[34.78,54.94],[11.96,37.64],[40.6,37.06]) },
+] as const;
+export type MaskPolyPresetId = (typeof MASK_POLY_PRESETS)[number]["id"];
+const presetPoints = (id: MaskPolyPresetId) => MASK_POLY_PRESETS.find((p) => p.id === id)!.points;
+
+export function createPolyMaskFromPreset(presetId: MaskPolyPresetId, id: string): ClipMask {
+  return applyPolyPreset(createMaskFromPreset("custom", "full", id), presetId);
+}
+
+export function isPolyClipMask(mask: ClipMask): mask is ClipMask & { shape: "custom"; points: Vertex[] } {
+  return mask.shape === "custom" && Array.isArray(mask.points);
+}
+
+export function clipMaskPointTotal(masks: readonly ClipMask[] | undefined): number {
+  return normalizeMasks(masks)?.reduce((n, m) => n + (isPolyMask(m) ? m.points.length : 0), 0) ?? 0;
+}
+
+export function canAddPolyMask(masks: readonly ClipMask[] | undefined, presetId: MaskPolyPresetId): boolean {
+  return canAddClipMask(masks) && clipMaskPointTotal(masks) + presetPoints(presetId).length <= MAX_SEGMENT_MASK_POINTS;
+}
+
+export function canApplyPolyPreset(masks: readonly ClipMask[], id: string, presetId: MaskPolyPresetId): boolean {
+  const mask = masks.find((m) => m.id === id);
+  return !!mask && isPolyClipMask(mask)
+    && clipMaskPointTotal(masks.filter((m) => m !== mask)) + presetPoints(presetId).length <= MAX_SEGMENT_MASK_POINTS;
+}
+
+export function applyPolyPreset(mask: ClipMask, presetId: MaskPolyPresetId): ClipMask {
+  return { ...mask, points: presetPoints(presetId).map((p) => ({ ...p })) };
+}
+
+export function canAddMaskPoint(masks: readonly ClipMask[], id: string): boolean {
+  const mask = masks.find((m) => m.id === id);
+  return !!mask && isPolyClipMask(mask) && mask.points.length < MAX_MASK_POINTS
+    && clipMaskPointTotal(masks) < MAX_SEGMENT_MASK_POINTS;
+}
+
+export function addMaskPoint(mask: ClipMask, afterIndex: number): ClipMask {
+  if (!isPolyClipMask(mask) || mask.points.length >= MAX_MASK_POINTS || !Number.isInteger(afterIndex)) return mask;
+  const points = mask.points.slice();
+  const a = points[afterIndex], b = points[(afterIndex + 1) % points.length];
+  if (!a || !b) return mask;
+  points.splice(afterIndex + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  return { ...mask, points };
+}
+
+export function removeMaskPoint(mask: ClipMask, index: number): ClipMask {
+  if (!isPolyClipMask(mask) || mask.points.length <= MIN_MASK_POINTS || !Number.isInteger(index) || !mask.points[index]) return mask;
+  return { ...mask, points: mask.points.filter((_, i) => i !== index) };
+}
+
+export function moveMaskPoint(mask: ClipMask, index: number, patch: Partial<Vertex>): ClipMask {
+  if (!isPolyClipMask(mask) || !Number.isInteger(index)) return mask;
+  const p = mask.points[index];
+  if (!p) return mask;
+  const x = patch.x !== undefined && Number.isFinite(patch.x) ? sanitizeMaskValue(patch.x, 100) : p.x;
+  const y = patch.y !== undefined && Number.isFinite(patch.y) ? sanitizeMaskValue(patch.y, 100) : p.y;
+  if (x === p.x && y === p.y) return mask;
+  const points = mask.points.slice();
+  points[index] = { x, y };
+  return { ...mask, points };
+}
+
+export type MaskOverlayPolygon = {
+  id: string; index: number; inverted: boolean; points: Vertex[]; featherPoints: Vertex[] | null;
+};
+
+export function computeMaskOverlayPolygons(
+  masks: readonly ClipMask[] | undefined, frameWidth: number, frameHeight: number,
+): MaskOverlayPolygon[] {
+  if (!Number.isFinite(frameWidth) || !Number.isFinite(frameHeight) || frameWidth <= 0 || frameHeight <= 0) return [];
+  const polygons: MaskOverlayPolygon[] = [];
+  masks?.forEach((mask, index) => {
+    const wire = normalizeMasks([mask])?.[0];
+    if (!wire || !isPolyMask(wire)) return;
+    const points = wire.points.map(([x, y]) => ({ x: frameWidth * x / 100, y: frameHeight * y / 100 }));
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const k = 1 - wire.feather / 50;
+    const featherPoints = k > 0 && k < 1
+      ? points.map(({ x, y }) => ({ x: cx + (x - cx) * k, y: cy + (y - cy) * k })) : null;
+    polygons.push({ id: mask.id, index, inverted: wire.inverted, points, featherPoints });
+  });
+  return polygons;
 }

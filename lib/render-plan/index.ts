@@ -28,8 +28,10 @@ export {
 export type { MotionFrame } from "./transition-motion";
 export { checkPlanSupport } from "./support";
 export { BLEND_FEATURE, BLEND_MODES, blendChannel, blendOver, normalizeBlend } from "./blend";
-export type { MaskWire, MaskKeyframeWire } from "./types";
+export type { MaskWire, PolyMaskWire, SegmentMaskWire, MaskKeyframeWire } from "./types";
 export { type MaskState, MASK_KEY_FEATURE, MAX_MASK_KEYFRAMES, maskStateAt, maskCoverageAt, masksAlphaAt } from "./mask";
+export { MASK_POLY_FEATURE, MIN_MASK_POINTS, MAX_MASK_POINTS, MAX_SEGMENT_MASK_POINTS,
+  isPolyMask, polyMaskUniforms, polyMaskCoverage } from "./mask";
 export { MASK_FEATURE, MAX_SEGMENT_MASKS, MASK_SHAPES, normalizeMasks, maskCoverage, masksAlpha } from "./mask";
 export { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 export { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";

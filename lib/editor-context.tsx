@@ -592,6 +592,7 @@ export interface MaskKeyframe {
 }
 
 export interface ClipMask {
+  points?: { x: number; y: number }[];
   rotation?: number;
   keyframes?: MaskKeyframe[];
   id: string;
