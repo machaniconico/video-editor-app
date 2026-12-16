@@ -1,16 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
+import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
+import Svg, { Circle, Line, Path } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
 import { estimateBpmFromBeats } from "@/lib/beat-sync";
-import { AUDIO_EQ_PRESETS, clampAudioEq, DEFAULT_DUCK_AMOUNT, type AudioEqSettings } from "@/lib/audio-pro";
+import {
+  AUDIO_EQ_BAND_HZ,
+  AUDIO_EQ_PRESETS,
+  AUDIO_FINISHING_PRESETS,
+  AUDIO_NOISE_REDUCTION_PROFILES,
+  clampAudioEq,
+  DEFAULT_DUCK_AMOUNT,
+  eqFrequencyToNormX,
+  evaluateEqResponseDb,
+  matchAudioFinishingPreset,
+  matchNoiseReductionProfile,
+  sampleEqCurve,
+  type AudioEqSettings,
+} from "@/lib/audio-pro";
 import { loadAudioWaveform } from "@/lib/audio-waveform";
-import { readableTextOn } from "@/lib/editor-layout";
-import type { TimelineTrack, TimelineClip, BeatMarker } from "@/lib/editor-context";
+import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
 import { sanitizeClipTiming } from "@/lib/timeline-seek";
 
 const SILENCE_PRESETS = [
@@ -25,6 +39,9 @@ type ClipAudioSettings = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "au
 const EQ_PRESETS = [
   { id: "flat", label: "フラット" },
   { id: "voice", label: "声強調" },
+  { id: "podcast", label: "ポッドキャスト" },
+  { id: "de-rumble", label: "低周波カット" },
+  { id: "de-hiss", label: "ヒス低減" },
   { id: "bass-boost", label: "低音" },
   { id: "bright", label: "クリア" },
 ] as const;
@@ -34,12 +51,73 @@ const EQ_BANDS = [
   { id: "highDb", label: "高音" },
 ] as const;
 
-function AudioSettingButton({ label, text, onPress, selected, disabled = false }: {
+const EQ_MARKERS = [
+  { hz: AUDIO_EQ_BAND_HZ.low, label: "200Hz" },
+  { hz: AUDIO_EQ_BAND_HZ.mid, label: "1kHz" },
+  { hz: AUDIO_EQ_BAND_HZ.high, label: "6kHz" },
+] as const;
+const EQ_GRAPH_HEIGHT = 88;
+/** Vertical range of the response graph, in dB above and below zero. */
+const EQ_GRAPH_DB = 15;
+const EQ_AXIS_LABEL_WIDTH = 48;
+
+function lightImpact() {
+  if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+}
+
+function EqResponseGraph({ eq }: { eq: AudioEqSettings }) {
+  const colors = useColors();
+  const [width, setWidth] = useState(280);
+  const stroke = readableAccentOn(colors.surface, colors.primary);
+  const zeroY = EQ_GRAPH_HEIGHT / 2;
+  const toY = (db: number) => zeroY - (Math.max(-EQ_GRAPH_DB, Math.min(EQ_GRAPH_DB, db)) / EQ_GRAPH_DB) * (zeroY - 6);
+  const curve = sampleEqCurve(eq, 64)
+    .map(({ normX, db }, index) => `${index ? "L" : "M"}${(normX * width).toFixed(1)} ${toY(db).toFixed(1)}`)
+    .join(" ");
+  const markers = EQ_MARKERS.map(({ hz, label }) => {
+    const db = evaluateEqResponseDb(eq, hz);
+    return { label, db, x: eqFrequencyToNormX(hz) * width };
+  });
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`EQレスポンス。${markers.map(({ label, db }) => `${label} ${db.toFixed(1)}dB`).join("、")}`}
+    >
+      <View
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        style={[clipStyles.graph, { borderColor: colors.border, backgroundColor: colors.surface }]}
+      >
+        <Svg width={width} height={EQ_GRAPH_HEIGHT}>
+          {markers.map(({ label, x }) => (
+            <Line key={label} x1={x} x2={x} y1={0} y2={EQ_GRAPH_HEIGHT} stroke={colors.border} strokeWidth={1} />
+          ))}
+          <Path d={`${curve} L${width} ${zeroY} L0 ${zeroY} Z`} fill={stroke} fillOpacity={0.18} />
+          <Line x1={0} x2={width} y1={zeroY} y2={zeroY} stroke={colors.muted} strokeWidth={1} strokeDasharray="4 4" />
+          <Path d={curve} fill="none" stroke={stroke} strokeWidth={2} strokeLinejoin="round" />
+          {markers.map(({ label, x, db }) => (
+            <Circle key={label} cx={x} cy={toY(db)} r={3.5} fill={colors.surface} stroke={stroke} strokeWidth={2} />
+          ))}
+        </Svg>
+      </View>
+      <View style={clipStyles.graphAxis}>
+        {markers.map(({ label, x }) => (
+          <Text key={label} style={[clipStyles.graphLabel, { color: colors.muted, left: x - EQ_AXIS_LABEL_WIDTH / 2 }]}>
+            {label}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function AudioSettingButton({ label, text, onPress, selected, disabled = false, style }: {
   label: string;
   text: string;
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   const colors = useColors();
   const [focused, setFocused] = useState(false);
@@ -56,7 +134,7 @@ function AudioSettingButton({ label, text, onPress, selected, disabled = false }
       onBlur={() => setFocused(false)}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
-      style={({ pressed }) => [clipStyles.button, {
+      style={({ pressed }) => [clipStyles.button, style, {
         borderColor: focused || selected ? colors.primary : colors.border,
         borderWidth: focused ? 2 : 1,
         backgroundColor: !disabled && (pressed || hovered || selected) ? colors.border : colors.surface,
@@ -129,11 +207,22 @@ function ClipAudioControls({ clip, onChange }: {
     Number.isFinite(seconds) ? Math.max(0, Math.min(5, seconds ?? 0)) : 0;
   const duckEnabled = clip.autoDuck === true;
   const amount = clip.autoDuckAmount ?? DEFAULT_DUCK_AMOUNT;
+  const finishing = matchAudioFinishingPreset(clip);
   return (
     <View style={clipStyles.inspector}>
       <Text accessibilityRole="header" style={[clipStyles.heading, { color: colors.foreground }]}>クリップ音声</Text>
       <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13 }}>{clip.name}</Text>
-      <Text style={{ color: colors.muted, fontSize: 13 }}>WAV書き出しに反映されます。</Text>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 20 }}>動画・WAV書き出しに反映されます。</Text>
+      <View style={[clipStyles.section, { borderColor: colors.border }]}>
+        <Text accessibilityRole="header" style={labelStyle}>ワンタップ仕上げ</Text>
+        <View style={clipStyles.choices}>
+          {AUDIO_FINISHING_PRESETS.map(({ id, label, createPatch }) => (
+            <AudioSettingButton key={id} label={`ワンタップ仕上げ ${label}`} text={label}
+              selected={finishing === id} style={clipStyles.half}
+              onPress={() => { onChange(createPatch()); lightImpact(); }} />
+          ))}
+        </View>
+      </View>
       <View style={[clipStyles.section, { borderColor: colors.border }]}>
         <Text accessibilityRole="header" style={labelStyle}>フェード</Text>
         <AudioStepper label="フェードイン" value={fade(clip.audioFadeIn)} min={0} max={5} step={0.5} unit="s"
@@ -143,6 +232,7 @@ function ClipAudioControls({ clip, onChange }: {
       </View>
       <View style={[clipStyles.section, { borderColor: colors.border }]}>
         <Text accessibilityRole="header" style={labelStyle}>3バンドEQ</Text>
+        <EqResponseGraph eq={eq} />
         <View style={clipStyles.choices}>
           {EQ_PRESETS.map(({ id, label }) => {
             const preset: AudioEqSettings = AUDIO_EQ_PRESETS[id];
@@ -183,6 +273,14 @@ const clipStyles = StyleSheet.create({
   controls: { flexDirection: "row", alignItems: "center", gap: 6 },
   value: { minWidth: 54, textAlign: "center", fontSize: 13, fontVariant: ["tabular-nums"] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  half: { flexGrow: 1, flexBasis: "46%" },
+  fill: { flexGrow: 1, flexBasis: 0 },
+  graph: { borderWidth: 1, borderRadius: 8, overflow: "hidden" },
+  graphAxis: { height: 18, marginTop: 2 },
+  graphLabel: {
+    position: "absolute", width: EQ_AXIS_LABEL_WIDTH, textAlign: "center",
+    fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"],
+  },
   button: {
     minWidth: MIN_TOUCH_HEIGHT, minHeight: MIN_TOUCH_HEIGHT, paddingHorizontal: 10, paddingVertical: 4,
     justifyContent: "center", alignItems: "center", borderRadius: 8,
@@ -207,8 +305,6 @@ type AudioToolsPanelProps = {
   beatMarkers: BeatMarker[];
   setBeatMarkers: Dispatch<SetStateAction<BeatMarker[]>>;
   currentPlaybackTime: number;
-  tracks: TimelineTrack[];
-  setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
   voiceStatus: "idle" | "starting" | "recording" | "stopping";
   audioError: string | null;
   onToggleVoiceOver: () => void;
@@ -230,8 +326,6 @@ export function AudioToolsPanel({
   beatMarkers,
   setBeatMarkers,
   currentPlaybackTime,
-  tracks,
-  setTracks,
   voiceStatus,
   audioError,
   onToggleVoiceOver,
@@ -250,6 +344,7 @@ export function AudioToolsPanel({
   const [analysisStatus, setAnalysisStatus] = useState({ beat: "", silence: "" });
   const [beatSplitStatus, setBeatSplitStatus] = useState("");
   const estimatedBpm = estimateBpmFromBeats(beatMarkers);
+  const noiseProfile = selectedClip && matchNoiseReductionProfile(selectedClip.audioEq);
   const splitSelectedClipAtBeats = () => {
     if (!onSplitSelectedClipAtBeats) return;
     const splitCount = onSplitSelectedClipAtBeats();
@@ -565,40 +660,27 @@ export function AudioToolsPanel({
         </View>
 
         {/* Noise Reduction */}
-        <Text style={[styles.subLabel, { color: colors.muted, marginTop: 8 }]}>ノイズリダクション</Text>
-        <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 8 }}>
-          音声トラックのノイズを軽減
-        </Text>
-        {(() => {
-          const audioTrack = tracks.find((t) => t.type === "audio");
-          if (!audioTrack) return <Text style={{ color: colors.muted, fontSize: 12 }}>音声トラックがありません</Text>;
-          return (
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-              {["なし", "軽い", "中", "強い"].map((level, i) => {
-                const volumes = [1.0, 0.9, 0.8, 0.7]; // Simulated via volume for now
-                const isActive = Math.abs(audioTrack.volume - volumes[i]) < 0.05;
-                return (
-                  <Pressable
-                    key={level}
-                    onPress={() => {
-                      setTracks((prev) => prev.map((t) =>
-                        t.id === audioTrack.id ? { ...t, volume: volumes[i] } : t
-                      ));
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    }}
-                    style={({ pressed }) => [
-                      styles.miniChip,
-                      { flex: 1, alignItems: "center" as const, paddingVertical: 10, backgroundColor: isActive ? colors.primary : colors.border },
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Text style={{ color: isActive ? readableTextOn(colors.primary) : colors.foreground, fontSize: 12, fontWeight: "600" }}>{level}</Text>
-                  </Pressable>
-                );
-              })}
+        <View style={{ marginTop: 8, marginBottom: 16, gap: 8 }}>
+          <Text accessibilityRole="header" style={[styles.subLabel, { color: colors.foreground, marginBottom: 0 }]}>
+            ノイズリダクション
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 20 }}>
+            環境音・風切り音・ヒスノイズをEQで軽減（動画・WAV書き出し反映）
+          </Text>
+          {selectedClip ? (
+            <View style={clipStyles.choices}>
+              {AUDIO_NOISE_REDUCTION_PROFILES.map((profile) => (
+                <AudioSettingButton key={profile.id} label={`ノイズリダクション ${profile.label}`} text={profile.label}
+                  selected={noiseProfile === profile.id} style={clipStyles.fill}
+                  onPress={() => { updateSelectedClip({ audioEq: { ...profile.eq } }); lightImpact(); }} />
+              ))}
             </View>
-          );
-        })()}
+          ) : (
+            <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20 }}>
+              ノイズを軽減するクリップを選択してください。
+            </Text>
+          )}
+        </View>
 
         {/* Voice Over */}
         <Text style={[styles.subLabel, { color: colors.muted, marginTop: 8 }]}>ボイスオーバー</Text>

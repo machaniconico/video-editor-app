@@ -13,9 +13,62 @@ export const AUDIO_EQ_PRESETS = {
   voice: { lowDb: -4, midDb: 4, highDb: 2 },
   "bass-boost": { lowDb: 6, midDb: 0, highDb: 0 },
   bright: { lowDb: -2, midDb: 0, highDb: 6 },
+  podcast: { lowDb: -6, midDb: 4, highDb: 3 },
+  "de-rumble": { lowDb: -10, midDb: 2, highDb: 0 },
+  "de-hiss": { lowDb: 0, midDb: 2, highDb: -8 },
 } as const satisfies Record<string, AudioEqSettings>;
 
 export const DEFAULT_DUCK_AMOUNT = 50;
+
+/** Noise reduction is EQ shaping, so it reaches every export path that reads `audioEq`. */
+export const AUDIO_NOISE_REDUCTION_PROFILES = [
+  { id: "none", label: "なし", eq: DEFAULT_AUDIO_EQ },
+  { id: "light", label: "軽い", eq: { lowDb: -4, midDb: 1, highDb: -2 } },
+  { id: "medium", label: "中", eq: { lowDb: -8, midDb: 2, highDb: -4 } },
+  { id: "strong", label: "強い", eq: { lowDb: -12, midDb: 3, highDb: -6 } },
+] as const;
+
+export interface AudioFinishingPatch {
+  audioEq?: AudioEqSettings;
+  audioFadeIn?: number;
+  audioFadeOut?: number;
+  autoDuck?: boolean;
+  autoDuckAmount?: number;
+}
+
+/** One-tap recipes. Each call returns a fresh patch so clips never share preset objects. */
+export const AUDIO_FINISHING_PRESETS = [
+  {
+    id: "narration",
+    label: "ナレーション",
+    createPatch: (): AudioFinishingPatch => ({
+      audioEq: { ...AUDIO_EQ_PRESETS.podcast }, audioFadeIn: 0.5, audioFadeOut: 0.5, autoDuck: false,
+    }),
+  },
+  {
+    id: "bgm-duck",
+    label: "BGMダッキング",
+    createPatch: (): AudioFinishingPatch => ({
+      audioEq: { lowDb: -2, midDb: -2, highDb: 0 }, audioFadeIn: 1, audioFadeOut: 1.5,
+      autoDuck: true, autoDuckAmount: 50,
+    }),
+  },
+  {
+    id: "outdoor-clean",
+    label: "環境音カット",
+    createPatch: (): AudioFinishingPatch => ({
+      audioEq: { ...AUDIO_EQ_PRESETS["de-rumble"] }, audioFadeIn: 0.5, audioFadeOut: 0.5, autoDuck: false,
+    }),
+  },
+  {
+    id: "reset",
+    label: "リセット",
+    createPatch: (): AudioFinishingPatch => ({
+      audioEq: { ...DEFAULT_AUDIO_EQ }, audioFadeIn: 0, audioFadeOut: 0,
+      autoDuck: false, autoDuckAmount: DEFAULT_DUCK_AMOUNT,
+    }),
+  },
+] as const;
 
 export interface SpeechDetectOptions {
   threshold?: number;
@@ -163,8 +216,44 @@ export function applyClipFades(
 }
 
 export function clampAudioEq(eq: AudioEqSettings = DEFAULT_AUDIO_EQ): AudioEqSettings {
+  // Same shape rule as normalizeAudioEq: null, primitives and arrays are a flat EQ.
+  if (!eq || typeof eq !== "object" || Array.isArray(eq)) return { ...DEFAULT_AUDIO_EQ };
   const band = (db: number) => clamp(typeof db === "number" && !Number.isNaN(db) ? db : 0, -12, 12);
   return { lowDb: band(eq.lowDb), midDb: band(eq.midDb), highDb: band(eq.highDb) };
+}
+
+/** The EQ that the curve and every export path apply, so a match never contradicts what is heard. */
+function effectiveAudioEq(eq: AudioEqSettings | undefined): AudioEqSettings {
+  return clampAudioEq(eq);
+}
+
+function sameEq(a: AudioEqSettings, b: AudioEqSettings): boolean {
+  return a.lowDb === b.lowDb && a.midDb === b.midDb && a.highDb === b.highDb;
+}
+
+export function matchNoiseReductionProfile(
+  eq: AudioEqSettings | undefined,
+): (typeof AUDIO_NOISE_REDUCTION_PROFILES)[number]["id"] | null {
+  const current = effectiveAudioEq(eq);
+  return AUDIO_NOISE_REDUCTION_PROFILES.find((profile) => sameEq(current, profile.eq))?.id ?? null;
+}
+
+/** The finishing preset whose every patched field equals the clip's effective setting. */
+export function matchAudioFinishingPreset(
+  settings: AudioFinishingPatch,
+): (typeof AUDIO_FINISHING_PRESETS)[number]["id"] | null {
+  const eq = effectiveAudioEq(settings.audioEq);
+  const fadeIn = Math.max(0, finite(settings.audioFadeIn));
+  const fadeOut = Math.max(0, finite(settings.audioFadeOut));
+  const duckAmount = clamp(finite(settings.autoDuckAmount, DEFAULT_DUCK_AMOUNT), 0, 100);
+  return AUDIO_FINISHING_PRESETS.find(({ createPatch }) => {
+    const patch = createPatch();
+    return sameEq(eq, effectiveAudioEq(patch.audioEq)) &&
+      fadeIn === patch.audioFadeIn &&
+      fadeOut === patch.audioFadeOut &&
+      (settings.autoDuck === true) === patch.autoDuck &&
+      (patch.autoDuckAmount === undefined || duckAmount === patch.autoDuckAmount);
+  })?.id ?? null;
 }
 
 type Biquad = readonly [b0: number, b1: number, b2: number, a0: number, a1: number, a2: number];
@@ -213,14 +302,59 @@ function filterBiquad(samples: Float32Array, [b0, b1, b2, a0, a1, a2]: Biquad): 
   }
 }
 
-export function applyThreeBandEq(samples: Float32Array, sampleRate: number, eq: AudioEqSettings): Float32Array<ArrayBuffer> {
+export const AUDIO_EQ_BAND_HZ = { low: 200, mid: 1000, high: 6000 } as const;
+
+/** Filters for the non-flat bands, shared by PCM processing and the response curve. */
+function eqBiquads(eq: AudioEqSettings | undefined, sampleRate: number): Biquad[] {
   const { lowDb, midDb, highDb } = clampAudioEq(eq);
+  return ([["low", lowDb], ["mid", midDb], ["high", highDb]] as const)
+    .filter(([, db]) => db !== 0)
+    .map(([band, db]) => coefficients(band, sampleRate, AUDIO_EQ_BAND_HZ[band], db));
+}
+
+export function applyThreeBandEq(samples: Float32Array, sampleRate: number, eq: AudioEqSettings): Float32Array<ArrayBuffer> {
   const output = samples.slice();
   if (!validRate(sampleRate)) return output;
-  if (lowDb) filterBiquad(output, coefficients("low", sampleRate, 200, lowDb));
-  if (midDb) filterBiquad(output, coefficients("mid", sampleRate, 1000, midDb));
-  if (highDb) filterBiquad(output, coefficients("high", sampleRate, 6000, highDb));
+  for (const biquad of eqBiquads(eq, sampleRate)) filterBiquad(output, biquad);
   return output;
+}
+
+function magnitude([b0, b1, b2, a0, a1, a2]: Biquad, omega: number): number {
+  const at = (c0: number, c1: number, c2: number) => Math.hypot(
+    c0 + c1 * Math.cos(omega) + c2 * Math.cos(2 * omega),
+    c1 * Math.sin(omega) + c2 * Math.sin(2 * omega),
+  );
+  return at(b0, b1, b2) / at(a0, a1, a2);
+}
+
+/** Combined response of the three filters in dB, limited to ±24 so it is always plottable. */
+export function evaluateEqResponseDb(
+  eq: AudioEqSettings | undefined, frequencyHz: number, sampleRate = 48000,
+): number {
+  if (!validRate(frequencyHz) || !validRate(sampleRate)) return 0;
+  const omega = 2 * Math.PI * Math.min(frequencyHz / sampleRate, 0.5);
+  const db = eqBiquads(eq, sampleRate).reduce((sum, biquad) => sum + 20 * Math.log10(magnitude(biquad, omega)), 0);
+  return Number.isNaN(db) ? 0 : clamp(db, -24, 24);
+}
+
+const EQ_CURVE_MIN_HZ = 50;
+const EQ_CURVE_MAX_HZ = 16000;
+
+/** Position on the curve's log axis, from 0 (50 Hz and below, or invalid) to 1 (16 kHz and above). */
+export function eqFrequencyToNormX(frequencyHz: number): number {
+  if (!validRate(frequencyHz)) return 0;
+  return clamp(Math.log(frequencyHz / EQ_CURVE_MIN_HZ) / Math.log(EQ_CURVE_MAX_HZ / EQ_CURVE_MIN_HZ), 0, 1);
+}
+
+export function sampleEqCurve(
+  eq: AudioEqSettings | undefined, count = 25,
+): { freqHz: number; normX: number; db: number }[] {
+  const size = Math.floor(clamp(finite(count, 25), 2, 128));
+  return Array.from({ length: size }, (_, index) => {
+    const normX = index / (size - 1);
+    const freqHz = EQ_CURVE_MIN_HZ * (EQ_CURVE_MAX_HZ / EQ_CURVE_MIN_HZ) ** normX;
+    return { freqHz, normX, db: evaluateEqResponseDb(eq, freqHz) };
+  });
 }
 
 function measure(channels: readonly Float32Array[]) {

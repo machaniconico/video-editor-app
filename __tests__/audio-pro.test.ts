@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  AUDIO_EQ_PRESETS, DEFAULT_AUDIO_EQ, applyClipFades, applyDuckingEnvelope, applyThreeBandEq,
-  clampAudioEq, computeDuckingGainAt, detectSpeechIntervals, measureRmsDb, normalizeLoudness,
-  processClipAudioChannels,
+  AUDIO_EQ_PRESETS, AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ,
+  applyClipFades, applyDuckingEnvelope, applyThreeBandEq, clampAudioEq, computeDuckingGainAt,
+  detectSpeechIntervals, eqFrequencyToNormX, evaluateEqResponseDb, matchAudioFinishingPreset,
+  matchNoiseReductionProfile, measureRmsDb, normalizeLoudness, processClipAudioChannels, sampleEqCurve,
 } from "../lib/audio-pro";
 import { exportAudioOnly } from "../lib/export-audio";
+import { normalizeAudioEq } from "../lib/render-plan/audio-fx";
 import { clip, project, track } from "./fixtures/interchange";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -152,6 +154,197 @@ describe("three-band EQ", () => {
     const output = applyThreeBandEq(input, WAV_RATE, { lowDb: 12, midDb: -12, highDb: -12 });
     expect(output.every(Number.isFinite)).toBe(true);
     expect(measureRmsDb(output)).toBeLessThan(measureRmsDb(input));
+  });
+});
+
+describe("EQ and noise reduction presets", () => {
+  it("keeps the original presets and adds the voice and noise presets", () => {
+    expect(AUDIO_EQ_PRESETS).toEqual({
+      flat: { lowDb: 0, midDb: 0, highDb: 0 },
+      voice: { lowDb: -4, midDb: 4, highDb: 2 },
+      "bass-boost": { lowDb: 6, midDb: 0, highDb: 0 },
+      bright: { lowDb: -2, midDb: 0, highDb: 6 },
+      podcast: { lowDb: -6, midDb: 4, highDb: 3 },
+      "de-rumble": { lowDb: -10, midDb: 2, highDb: 0 },
+      "de-hiss": { lowDb: 0, midDb: 2, highDb: -8 },
+    });
+  });
+
+  it("matches every noise reduction profile exactly", () => {
+    expect(AUDIO_NOISE_REDUCTION_PROFILES.map(({ id, eq }) => [id, eq])).toEqual([
+      ["none", { lowDb: 0, midDb: 0, highDb: 0 }],
+      ["light", { lowDb: -4, midDb: 1, highDb: -2 }],
+      ["medium", { lowDb: -8, midDb: 2, highDb: -4 }],
+      ["strong", { lowDb: -12, midDb: 3, highDb: -6 }],
+    ]);
+    for (const { id, eq } of AUDIO_NOISE_REDUCTION_PROFILES) expect(matchNoiseReductionProfile({ ...eq })).toBe(id);
+  });
+
+  it("matches after clamping and rejects custom values", () => {
+    expect(matchNoiseReductionProfile(undefined)).toBe("none");
+    expect(matchNoiseReductionProfile({ lowDb: NaN, midDb: 0, highDb: 0 })).toBe("none");
+    expect(matchNoiseReductionProfile({ lowDb: -Infinity, midDb: 3, highDb: -6 })).toBe("strong");
+    expect(matchNoiseReductionProfile({ lowDb: -4, midDb: 1, highDb: -1 })).toBeNull();
+  });
+
+  it("reports inherited EQ bands the same way the curve and exports apply them", () => {
+    const eq = Object.create({ lowDb: -12, midDb: 3, highDb: -6 }) as { lowDb: number; midDb: number; highDb: number };
+    const strong = { lowDb: -12, midDb: 3, highDb: -6 };
+    expect(clampAudioEq(eq)).toEqual(strong);
+    expect(normalizeAudioEq(eq)).toEqual(strong);
+    expect(sampleEqCurve(eq)).toEqual(sampleEqCurve(strong));
+    expect(matchNoiseReductionProfile(eq)).toBe("strong");
+    expect(matchAudioFinishingPreset({ audioEq: eq })).toBeNull();
+    const narration = Object.create(AUDIO_EQ_PRESETS.podcast) as typeof eq;
+    expect(matchAudioFinishingPreset({ audioEq: narration, audioFadeIn: 0.5, audioFadeOut: 0.5 })).toBe("narration");
+  });
+
+  it("treats a null or non-object EQ as flat", () => {
+    for (const eq of [null, 3, "strong"] as never[]) {
+      expect(matchNoiseReductionProfile(eq)).toBe("none");
+      expect(matchAudioFinishingPreset({ audioEq: eq })).toBe("reset");
+    }
+  });
+});
+
+describe("one-tap finishing presets", () => {
+  it("defines the four recipes", () => {
+    expect(AUDIO_FINISHING_PRESETS.map(({ id, label, createPatch }) => ({ id, label, patch: createPatch() }))).toEqual([
+      {
+        id: "narration", label: "ナレーション",
+        patch: { audioEq: AUDIO_EQ_PRESETS.podcast, audioFadeIn: 0.5, audioFadeOut: 0.5, autoDuck: false },
+      },
+      {
+        id: "bgm-duck", label: "BGMダッキング",
+        patch: {
+          audioEq: { lowDb: -2, midDb: -2, highDb: 0 }, audioFadeIn: 1, audioFadeOut: 1.5,
+          autoDuck: true, autoDuckAmount: 50,
+        },
+      },
+      {
+        id: "outdoor-clean", label: "環境音カット",
+        patch: { audioEq: AUDIO_EQ_PRESETS["de-rumble"], audioFadeIn: 0.5, audioFadeOut: 0.5, autoDuck: false },
+      },
+      {
+        id: "reset", label: "リセット",
+        patch: { audioEq: DEFAULT_AUDIO_EQ, audioFadeIn: 0, audioFadeOut: 0, autoDuck: false, autoDuckAmount: 50 },
+      },
+    ]);
+  });
+
+  it("returns independent patches so edits cannot leak into the presets", () => {
+    for (const { createPatch } of AUDIO_FINISHING_PRESETS) {
+      const original = structuredClone(createPatch());
+      const edited = createPatch();
+      edited.audioEq!.lowDb = 11;
+      edited.audioFadeIn = 4;
+      expect(createPatch()).toEqual(original);
+    }
+    expect(AUDIO_EQ_PRESETS.podcast.lowDb).toBe(-6);
+    expect(AUDIO_EQ_PRESETS["de-rumble"].lowDb).toBe(-10);
+    expect(DEFAULT_AUDIO_EQ.lowDb).toBe(0);
+  });
+
+  it("recognizes applied presets and drops the match after a manual change", () => {
+    for (const { id, createPatch } of AUDIO_FINISHING_PRESETS) {
+      expect(matchAudioFinishingPreset(createPatch())).toBe(id);
+      expect(matchAudioFinishingPreset({ ...createPatch(), audioFadeOut: 3 })).toBeNull();
+    }
+    expect(matchAudioFinishingPreset({})).toBe("reset");
+    expect(matchAudioFinishingPreset({ autoDuckAmount: 75 })).toBeNull();
+    const bgm = AUDIO_FINISHING_PRESETS[1].createPatch();
+    expect(matchAudioFinishingPreset({ ...bgm, autoDuckAmount: undefined })).toBe("bgm-duck");
+    expect(matchAudioFinishingPreset({ ...bgm, autoDuckAmount: 75 })).toBeNull();
+  });
+
+  it("matches the effective fades and duck amount", () => {
+    expect(matchAudioFinishingPreset({ audioFadeIn: -1 })).toBe("reset");
+    expect(matchAudioFinishingPreset({ audioFadeOut: -0.5 })).toBe("reset");
+    expect(matchAudioFinishingPreset({ audioFadeIn: NaN, audioFadeOut: Infinity })).toBe("reset");
+    expect(matchAudioFinishingPreset({ autoDuckAmount: NaN })).toBe("reset");
+    const narration = AUDIO_FINISHING_PRESETS[0].createPatch();
+    expect(matchAudioFinishingPreset({ ...narration, autoDuckAmount: 75 })).toBe("narration");
+  });
+});
+
+describe("EQ response curve", () => {
+  const response = (preset: keyof typeof AUDIO_EQ_PRESETS, frequency: number) =>
+    evaluateEqResponseDb(AUDIO_EQ_PRESETS[preset], frequency);
+
+  it("is exactly 0 dB everywhere for a flat or missing EQ", () => {
+    for (const frequency of [50, 200, 1000, 6000, 16000]) {
+      expect(response("flat", frequency)).toBe(0);
+      expect(evaluateEqResponseDb(undefined, frequency)).toBe(0);
+    }
+    expect(sampleEqCurve(DEFAULT_AUDIO_EQ).every(({ db }) => db === 0)).toBe(true);
+  });
+
+  it("treats a null EQ as flat instead of throwing", () => {
+    expect(clampAudioEq(null as never)).toEqual({ lowDb: 0, midDb: 0, highDb: 0 });
+    expect(evaluateEqResponseDb(null as never, 1000)).toBe(0);
+    const curve = sampleEqCurve(null as never);
+    expect(curve).toHaveLength(25);
+    expect(curve.every(({ db }) => db === 0)).toBe(true);
+    expect(matchNoiseReductionProfile(null as never)).toBe("none");
+  });
+
+  it("treats an array EQ as flat, matching the RenderPlan normalizer", () => {
+    const arrEq = Object.assign([], { lowDb: -12, midDb: 3, highDb: -6 });
+    expect(normalizeAudioEq(arrEq)).toBeUndefined();
+    expect(clampAudioEq(arrEq as never)).toEqual({ lowDb: 0, midDb: 0, highDb: 0 });
+    expect(evaluateEqResponseDb(arrEq as never, 100)).toBe(0);
+    expect(sampleEqCurve(arrEq as never).every(({ db }) => db === 0)).toBe(true);
+    expect(matchNoiseReductionProfile(arrEq as never)).toBe("none");
+    expect(matchAudioFinishingPreset({ audioEq: arrEq as never })).toBe("reset");
+  });
+
+  it("shapes the noise presets in the intended bands", () => {
+    expect(response("de-rumble", 100)).toBeLessThan(-7);
+    expect(response("de-rumble", 1000)).toBeGreaterThan(1);
+    expect(response("de-hiss", 10000)).toBeLessThan(-6);
+  });
+
+  it.each([100, 1000, 10000])("agrees with the filtered PCM level at %d Hz", (frequency) => {
+    const eq = AUDIO_EQ_PRESETS.podcast;
+    const input = sine(frequency);
+    const measured = measureRmsDb(applyThreeBandEq(input, RATE, eq).subarray(4000)) - measureRmsDb(input.subarray(4000));
+    expect(evaluateEqResponseDb(eq, frequency, RATE)).toBeCloseTo(measured, 1);
+  });
+
+  it.each([NaN, Infinity, -100, 0])("returns 0 for an invalid frequency or sample rate %s", (invalid) => {
+    expect(evaluateEqResponseDb(AUDIO_EQ_PRESETS.podcast, invalid)).toBe(0);
+    expect(evaluateEqResponseDb(AUDIO_EQ_PRESETS.podcast, 1000, invalid)).toBe(0);
+  });
+
+  it("stays finite and within the plot limits at extreme settings", () => {
+    const eq = { lowDb: Infinity, midDb: NaN, highDb: -999 };
+    for (const frequency of [1, 200, 24000, 1e9]) {
+      const db = evaluateEqResponseDb(eq, frequency, WAV_RATE);
+      expect(Number.isFinite(db)).toBe(true);
+      expect(Math.abs(db)).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it("samples log-spaced points from 50 Hz to 16 kHz", () => {
+    const curve = sampleEqCurve(AUDIO_EQ_PRESETS.voice);
+    expect(curve).toHaveLength(25);
+    expect(curve[0]).toMatchObject({ freqHz: 50, normX: 0 });
+    expect(curve[24].freqHz).toBeCloseTo(16000, 6);
+    expect(curve[24].normX).toBe(1);
+    expect(curve[2].freqHz / curve[1].freqHz).toBeCloseTo(curve[1].freqHz / curve[0].freqHz, 9);
+    expect(eqFrequencyToNormX(curve[7].freqHz)).toBeCloseTo(curve[7].normX, 9);
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity, "1000" as never])("places an invalid frequency %s at 0", (frequency) => {
+    expect(eqFrequencyToNormX(frequency)).toBe(0);
+  });
+
+  it.each([[1, 0], [50, 0], [16000, 1], [32000, 1]])("keeps %d Hz on the axis at %d", (frequency, normX) => {
+    expect(eqFrequencyToNormX(frequency)).toBe(normX);
+  });
+
+  it.each([[0, 2], [-5, 2], [NaN, 25], [999, 128]])("limits a sample count of %s to %d points", (count, length) => {
+    expect(sampleEqCurve(AUDIO_EQ_PRESETS.voice, count)).toHaveLength(length);
   });
 });
 

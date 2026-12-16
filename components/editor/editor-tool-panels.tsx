@@ -121,8 +121,6 @@ export function renderEditorToolPanel({
           selectedClip={compound ? undefined : clip}
           updateSelectedClip={updateSelectedClip}
           currentPlaybackTime={currentPlaybackTime}
-          tracks={tracks}
-          setTracks={setTracks}
         />
       );
     }
