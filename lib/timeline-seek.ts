@@ -17,7 +17,7 @@ export const MAX_TIMELINE_SECONDS = 10_000_000;
 /** Upper bound for ruler ticks, so a tiny interval can never build a huge array. */
 export const MAX_RULER_MARKS = 10_000;
 
-type ClipTiming = Pick<TimelineClip, "trimStart" | "trimEnd" | "timelineOffset" | "speed" | "speedRamp">;
+type ClipTiming = Pick<TimelineClip, "trimStart" | "trimEnd" | "timelineOffset" | "speed" | "speedRamp" | "isReversed">;
 
 /** Clip speed clamped to the safe range; non-finite or non-positive speed plays at 1x. */
 export function clipSpeed(clip: Pick<TimelineClip, "speed">): number {
@@ -46,7 +46,7 @@ export function sanitizeClipTiming(clip: ClipTiming): ClipTiming {
   const trimEnd = Number.isFinite(clip.trimEnd) && clip.trimEnd >= trimStart ? clip.trimEnd : trimStart;
   return { timelineOffset, trimStart, trimEnd, speed: clipSpeed(clip), ...(
     clip.speedRamp ? { speedRamp: sanitizeSpeedRamp(clip.speedRamp) } : {}
-  ) };
+  ), ...(clip.isReversed === true ? { isReversed: true } : {}) };
 }
 
 function outputDuration(clip: ClipTiming): number {
@@ -76,30 +76,42 @@ export function clipEndTimeForEdit(clip: ClipTiming): number {
 
 /**
  * Source second where a clip is split at timeline `time`; strictly inside (trimStart, trimEnd)
- * when `time` is strictly inside the clip, undefined otherwise (no split).
+ * when `time` is strictly inside the clip, undefined otherwise (no split). Reversed clips play
+ * from trimEnd down to trimStart.
  */
 export function splitSourceTime(clip: ClipTiming, time: number): number | undefined {
   const c = sanitizeClipTiming(clip);
   if (!Number.isFinite(time) || time <= c.timelineOffset || time >= clipEndTime(clip)) return undefined;
-  const source = c.trimStart + sourceOffsetAt(c, time - c.timelineOffset);
+  const sourceOffset = sourceOffsetAt(c, time - c.timelineOffset);
+  if (!Number.isFinite(sourceOffset) || sourceOffset <= 0 || sourceOffset >= c.trimEnd - c.trimStart) return undefined;
+  const source = c.isReversed === true ? c.trimEnd - sourceOffset : c.trimStart + sourceOffset;
   return Number.isFinite(source) && source > c.trimStart && source < c.trimEnd ? source : undefined;
 }
 
 export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineClip, TimelineClip] | undefined {
-  const sourceTime = splitSourceTime(clip, time);
-  if (sourceTime === undefined) return undefined;
   const timing = sanitizeClipTiming(clip);
   const { timelineOffset, trimStart, trimEnd, speedRamp } = timing;
+  const sourceTime = splitSourceTime(clip, time);
+  if (sourceTime === undefined) return undefined;
+  const span = trimEnd - trimStart;
+  const sourceOffset = sourceOffsetAt(timing, time - timelineOffset);
+  const reversed = clip.isReversed === true;
   const leftDuration = time - timelineOffset;
-  const ramps = speedRamp && splitSpeedRamp(speedRamp, (sourceTime - trimStart) / (trimEnd - trimStart));
+  // Ramp positions follow playback order, which is the same forward time fraction for both directions.
+  const rampFraction = sourceOffset / span;
+  const ramps = speedRamp && splitSpeedRamp(speedRamp, rampFraction);
   const leftId = `${clip.id}_L`;
   const rightId = `${clip.id}_R`;
   const left = {
-    ...clip, id: leftId, timelineOffset, trimStart, trimEnd: sourceTime,
+    ...clip, id: leftId, timelineOffset, speed: timing.speed,
+    trimStart: reversed ? sourceTime : trimStart,
+    trimEnd: reversed ? trimEnd : sourceTime,
     keyframes: sliceKeyframesForSubclip(clip.keyframes, 0, leftDuration, leftId),
   };
   const right = {
-    ...clip, id: rightId, timelineOffset: time, trimStart: sourceTime, trimEnd,
+    ...clip, id: rightId, timelineOffset: time, speed: timing.speed,
+    trimStart: reversed ? trimStart : sourceTime,
+    trimEnd: reversed ? sourceTime : trimEnd,
     keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, outputDuration(timing) - leftDuration, rightId),
   };
   if (ramps) {
@@ -150,17 +162,52 @@ export function clipAtTimelineTime<C extends ClipTiming>(clips: C[], rawTime: nu
   return nearest;
 }
 
-/** Source second the player must show for timeline `time` (clamped into the chosen clip's trim). */
+/**
+ * Reflects a source second inside a reversed clip's trim, converting between the true reversed
+ * frame (shown while paused) and the forward-only player's position (while playing). Its own
+ * inverse; returns `sourceTime` unchanged for forward clips and non-finite input.
+ */
+export function mirrorReversedSourceTime(clip: ClipTiming, sourceTime: number): number {
+  const c = sanitizeClipTiming(clip);
+  if (!c.isReversed || !Number.isFinite(sourceTime)) return sourceTime;
+  return Math.max(c.trimStart, Math.min(c.trimEnd, c.trimEnd - (sourceTime - c.trimStart)));
+}
+
+/**
+ * Source second the player must show for timeline `time` (clamped into the chosen clip's trim).
+ * Reversed clips run from trimEnd down to trimStart. `forwardPreview` ignores the reversal, for
+ * seeks during playback: the preview player can only run forward.
+ */
 export function timelineToSourceTime<C extends ClipTiming>(
   clips: C[],
   time: number,
+  forwardPreview = false,
 ): { clip: C | undefined; sourceTime: number } {
   const t = Number.isFinite(time) ? Math.max(0, time) : 0;
   const clip = clipAtTimelineTime(clips, t);
   if (!clip) return { clip, sourceTime: t };
   const c = sanitizeClipTiming(clip);
-  const raw = c.trimStart + sourceOffsetAt(c, t - c.timelineOffset);
-  return { clip, sourceTime: Number.isFinite(raw) ? Math.max(c.trimStart, Math.min(c.trimEnd, raw)) : c.trimStart };
+  const reversed = c.isReversed === true && !forwardPreview;
+  const sourceOffset = sourceOffsetAt(c, t - c.timelineOffset);
+  const raw = reversed ? c.trimEnd - sourceOffset : c.trimStart + sourceOffset;
+  const fallback = reversed ? c.trimEnd : c.trimStart;
+  return { clip, sourceTime: Number.isFinite(raw) ? Math.max(c.trimStart, Math.min(c.trimEnd, raw)) : fallback };
+}
+
+/** Absorbs float error between a clip's computed end and the next clip's offset. */
+const CUT_EPSILON_SECONDS = 1e-6;
+
+/**
+ * Clip and forward-preview source second that playback continues from at timeline `time`. On a cut
+ * the incoming clip wins, whereas timelineToSourceTime keeps the outgoing one.
+ */
+export function playingSourceAt<C extends ClipTiming>(
+  clips: C[],
+  time: number,
+): { clip: C | undefined; sourceTime: number } {
+  const running = clips.filter((c) =>
+    sanitizeClipTiming(c).timelineOffset <= time + CUT_EPSILON_SECONDS && time < clipEndTime(c) - CUT_EPSILON_SECONDS);
+  return timelineToSourceTime(running.length > 0 ? running : clips, time, true);
 }
 
 export interface PlaybackPosition<C> {
@@ -172,9 +219,10 @@ export interface PlaybackPosition<C> {
   seekSourceTime?: number;
 }
 
-function toTimeline(clip: ClipTiming, sourceTime: number): number {
+function toTimeline(clip: ClipTiming, sourceTime: number, forwardPreview: boolean): number {
   const c = sanitizeClipTiming(clip);
-  const sourceOffset = sourceTime - c.trimStart;
+  // Offset along playback order: reversed clips count down from trimEnd.
+  const sourceOffset = c.isReversed && !forwardPreview ? c.trimEnd - sourceTime : sourceTime - c.trimStart;
   const t = c.timelineOffset + (c.speedRamp
     ? mapSourceToTimelineTime(sourceOffset, c.trimEnd - c.trimStart, c.speedRamp)
     : sourceOffset / c.speed);
@@ -187,6 +235,9 @@ function toTimeline(clip: ClipTiming, sourceTime: number): number {
  *
  * While playing, the active clip controls transitions in timeline order. A source time
  * below both the active and first clip's starts signals a source loop back to the first clip.
+ *
+ * `enforceBounds` means playing. The preview player only runs forward, so reversed clips then map
+ * like forward ones; paused positions follow the reversed mapping of timelineToSourceTime.
  */
 export function resolvePlaybackTimelinePosition<C extends ClipTiming & { id: string }>(
   sourceTime: number,
@@ -198,7 +249,7 @@ export function resolvePlaybackTimelinePosition<C extends ClipTiming & { id: str
   const startOf = (c: C) => sanitizeClipTiming(c).trimStart;
   if (!Number.isFinite(sourceTime)) {
     const clip = preferred ?? clips[0];
-    return { clip, timelineTime: clip ? toTimeline(clip, startOf(clip)) : 0 };
+    return { clip, timelineTime: clip ? toTimeline(clip, startOf(clip), true) : 0 };
   }
   const contains = (c: C) => {
     const { trimStart, trimEnd } = sanitizeClipTiming(c);
@@ -207,11 +258,11 @@ export function resolvePlaybackTimelinePosition<C extends ClipTiming & { id: str
   const holding = preferred && contains(preferred)
     ? preferred
     : !enforceBounds || !preferred ? clips.find(contains) : undefined;
-  if (holding) return { clip: holding, timelineTime: toTimeline(holding, sourceTime) };
+  if (holding) return { clip: holding, timelineTime: toTimeline(holding, sourceTime, enforceBounds) };
 
   const active = preferred ?? clips[0];
   if (!active) return { clip: undefined, timelineTime: Math.min(MAX_TIMELINE_SECONDS, Math.max(0, sourceTime)) };
-  if (!enforceBounds) return { clip: active, timelineTime: toTimeline(active, sourceTime) };
+  if (!enforceBounds) return { clip: active, timelineTime: toTimeline(active, sourceTime, false) };
 
   const ordered = clips
     .map((c, i) => ({ c, i, offset: sanitizeClipTiming(c).timelineOffset }))
@@ -222,16 +273,16 @@ export function resolvePlaybackTimelinePosition<C extends ClipTiming & { id: str
   if (sourceTime < activeTiming.trimStart) {
     const target = sourceTime < startOf(first) ? first : active;
     const start = startOf(target);
-    return { clip: target, timelineTime: toTimeline(target, start), seekSourceTime: start };
+    return { clip: target, timelineTime: toTimeline(target, start, true), seekSourceTime: start };
   }
 
   const next = ordered[ordered.indexOf(active) + 1];
   if (next && startOf(next) === activeTiming.trimEnd && contains(next)) {
-    return { clip: next, timelineTime: toTimeline(next, sourceTime) };
+    return { clip: next, timelineTime: toTimeline(next, sourceTime, true) };
   }
   const target = next ?? first;
   const start = startOf(target);
-  return { clip: target, timelineTime: toTimeline(target, start), seekSourceTime: start };
+  return { clip: target, timelineTime: toTimeline(target, start, true), seekSourceTime: start };
 }
 
 /** Playhead time while dragging: start time plus the pointer's page-x travel since the drag began. */

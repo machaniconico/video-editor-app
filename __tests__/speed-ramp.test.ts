@@ -73,7 +73,7 @@ describe("analytical speed ramp time mapping", () => {
 
   it("integrates flat, near-flat, rising, falling, and mixed segments analytically", () => {
     expect(computeSpeedRampDuration(12, rampFrom([0, 0.5], [1, 0.5]))).toBe(24);
-    expect(computeSpeedRampDuration(12, rampFrom([0, 2], [1, 2 + 5e-10]))).toBe(6);
+    expectWithinTolerance(computeSpeedRampDuration(12, rampFrom([0, 2], [1, 2 + 5e-10])), 6);
     expectWithinTolerance(computeSpeedRampDuration(12, linear), 6 * Math.log(3));
     expectWithinTolerance(computeSpeedRampDuration(12, rampFrom([0, 3], [1, 1])), 6 * Math.log(3));
     const mixed = rampFrom([0, 1], [0.25, 1], [0.75, 3], [1, 3]);
@@ -251,6 +251,98 @@ describe("timeline integration", () => {
     expect(right.audioFadeIn).toBeUndefined();
     expect(splitTimelineClip(ramped, clip.timelineOffset)).toBeUndefined();
     expect(splitTimelineClip(ramped, clipEndTime(ramped))).toBeUndefined();
+  });
+
+  it("splits reversed speed-ramped clips preserving playback continuity", () => {
+    const reversedRamps = [
+      ...rampCases,
+      rampFrom([0, 7], [0.1, 7], [0.3, 0.5], [0.65, 4], [1, 0.75]),
+    ];
+    const seek = (clips: TimelineClip[], time: number) => timelineToSourceTime(clips, time).sourceTime;
+
+    for (const speedRamp of reversedRamps) {
+      const original: TimelineClip = { ...clip, speed: 1, speedRamp, isReversed: true };
+      const start = original.timelineOffset;
+      const end = clipEndTime(original);
+      for (const fraction of [0.13, 0.37, 0.5, 0.81]) {
+        const splitTime = start + (end - start) * fraction;
+        const result = splitTimelineClip(original, splitTime);
+        expect(result).toBeDefined();
+        const [left, right] = result!;
+        expect(left.isReversed).toBe(true);
+        expect(right.isReversed).toBe(true);
+        expect(right.timelineOffset).toBe(splitTime);
+        expectWithinTolerance(clipEndTime(left), splitTime);
+        expectWithinTolerance(clipEndTime(right), end);
+        // Reversed order: left covers high source seconds, right covers low source seconds.
+        expect(left.trimEnd).toBe(original.trimEnd);
+        expect(right.trimStart).toBe(original.trimStart);
+        expectWithinTolerance(left.trimStart, right.trimEnd);
+        expectWithinTolerance(left.trimStart, 2 + 14 - (2 + mapTimelineToSourceTime(splitTime - start, 12, speedRamp)));
+        expectWithinTolerance(seek([left], splitTime), seek([original], splitTime));
+        expectWithinTolerance(seek([right], splitTime), seek([original], splitTime));
+
+        const steps = 40;
+        const times = Array.from({ length: steps + 1 }, (_, i) => start + (end - start) * (i / steps));
+        for (const t of [...times, splitTime - 0.001, splitTime, splitTime + 0.001]) {
+          expectWithinTolerance(seek([left, right], t), seek([original], t));
+        }
+        expectWithinTolerance(seek([original], start), original.trimEnd);
+        expectWithinTolerance(seek([original], end), original.trimStart);
+      }
+      expect(splitTimelineClip(original, start)).toBeUndefined();
+      expect(splitTimelineClip(original, end)).toBeUndefined();
+    }
+  });
+
+  it("splits each reversed speed-ramp preset at the seam speed without losing ramp shape", () => {
+    for (const { points } of rampCases) {
+      const speedRamp = rampFrom(...points.map(({ position, speed }) => [position, speed] as [number, number]));
+      const original: TimelineClip = { ...clip, speed: 1, speedRamp, isReversed: true };
+      const start = original.timelineOffset;
+      const end = clipEndTime(original);
+      const splitTime = start + (end - start) * 0.42;
+      const forward = mapTimelineToSourceTime(splitTime - start, 12, speedRamp);
+      const fraction = forward / 12;
+      const seam = evaluateSpeedAt(speedRamp, fraction);
+      const [left, right] = splitTimelineClip(original, splitTime)!;
+      expect(left.speedRamp).toBeDefined();
+      expect(right.speedRamp).toBeDefined();
+      expectWithinTolerance(evaluateSpeedAt(left.speedRamp, 1), seam);
+      expectWithinTolerance(evaluateSpeedAt(right.speedRamp, 0), seam);
+      expectWithinTolerance(
+        clipEndTime(left) - left.timelineOffset + clipEndTime(right) - right.timelineOffset,
+        end - start,
+      );
+    }
+  });
+
+  it("preserves duration and exact inverses when splitting a near-flat speed ramp", () => {
+    const nearFlat = rampFrom([0, 0.25], [1, 0.2500000008]);
+    const original: TimelineClip = {
+      ...clip, trimStart: 0, trimEnd: 10, timelineOffset: 0, speed: 1,
+      speedRamp: nearFlat, isReversed: true,
+    };
+    const end = clipEndTime(original);
+    const splitTime = 20;
+    const [left, right] = splitTimelineClip(original, splitTime)!;
+    expectWithinTolerance(clipEndTime(left), splitTime);
+    expectWithinTolerance(clipEndTime(right), end);
+    expect(Math.abs(clipEndTime(right) - end)).toBeLessThan(1e-9);
+
+    const span = 10;
+    for (const s of [0, 0.5, 2.5, 5, 7.5, 9.5, 10]) {
+      const t = mapSourceToTimelineTime(s, span, nearFlat);
+      expectWithinTolerance(mapTimelineToSourceTime(t, span, nearFlat), s);
+    }
+    for (const [segment, ramp] of [[left, left.speedRamp], [right, right.speedRamp]] as const) {
+      const segmentSpan = segment.trimEnd - segment.trimStart;
+      for (const s of [0.5, 2.5, 3.75]) {
+        const offset = segmentSpan * (s / 5);
+        const t = mapSourceToTimelineTime(offset, segmentSpan, ramp);
+        expectWithinTolerance(mapTimelineToSourceTime(t, segmentSpan, ramp), offset);
+      }
+    }
   });
 
   it("keeps constant-speed trim math and the original optional property shape", () => {

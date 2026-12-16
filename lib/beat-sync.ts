@@ -102,20 +102,15 @@ export function splitClipAtBeatMarkers(
   const beatTimes = extractBeatSnapAnchors(beatMarkers)
     .filter((time) => time > clipStart && time < clipEnd);
 
-  // Reversed clips play from trimEnd down to trimStart, so a forward source clock mirrors inside the trim.
+  // Reversed clips play from trimEnd down to trimStart, so their source boundaries descend.
   const reversed = target.isReversed === true;
-  const sourceAt = (time: number): number | undefined => {
-    const forward = splitSourceTime(timing, time);
-    if (forward === undefined) return undefined;
-    return reversed ? timing.trimStart + timing.trimEnd - forward : forward;
-  };
 
   // Greedy selection from left to right keeps each piece viable on both clocks.
   const selected: { time: number; source: number }[] = [];
   let previousTime = clipStart;
   let previousSource = reversed ? timing.trimEnd : timing.trimStart;
   for (const time of beatTimes) {
-    const source = sourceAt(time);
+    const source = splitSourceTime(timing, time);
     if (source === undefined) continue;
     if (!meetsMinimum(time - previousTime, minimum)) continue;
     if (!meetsMinimum(clipEnd - time, minimum)) continue;

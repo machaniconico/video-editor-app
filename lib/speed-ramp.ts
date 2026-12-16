@@ -39,7 +39,7 @@ export const SPEED_RAMP_PRESETS: {
 ];
 
 const presetIds = new Set<unknown>(["custom", ...SPEED_RAMP_PRESETS.map(({ id }) => id)]);
-const FLAT_SPEED_DELTA = 1e-9;
+const FLAT_SPEED_DELTA = 1e-12;
 
 function clamp(value: number, min: number, max: number): number {
   return Number.isNaN(value) ? min : Math.min(max, Math.max(min, value));
@@ -81,12 +81,14 @@ export function evaluateSpeedAt(ramp: SpeedRamp | undefined, normalizedSourcePos
   return speedBetween(points[right - 1], points[right], position);
 }
 
-/** Integral in normalized source units. log1p preserves precision for short partial segments. */
+/** Integral in normalized source units. Midpoint speed for flat segments; log1p for the rest. */
 function segmentDuration(left: SpeedRampPoint, right: SpeedRampPoint, position: number): number {
   const distance = position - left.position;
   const delta = right.speed - left.speed;
-  if (Math.abs(delta) <= FLAT_SPEED_DELTA) return distance / left.speed;
   const span = right.position - left.position;
+  if (Math.abs(delta) <= FLAT_SPEED_DELTA) {
+    return distance / (left.speed + delta * (distance / (2 * span)));
+  }
   return span * Math.log1p((delta / left.speed) * (distance / span)) / delta;
 }
 
@@ -135,7 +137,7 @@ export function mapTimelineToSourceTime(
       const span = right.position - left.position;
       const delta = right.speed - left.speed;
       const distance = Math.abs(delta) <= FLAT_SPEED_DELTA
-        ? remaining * left.speed
+        ? (remaining * left.speed) / (1 - (remaining * delta) / (2 * span))
         : (span * left.speed / delta) * Math.expm1(delta * (remaining / span));
       return clamp(left.position + distance, left.position, right.position) * sourceSpanSec;
     }

@@ -7,6 +7,7 @@ import {
   clipAtTimelineTime,
   timelineToSourceTime,
   resolvePlaybackTimelinePosition,
+  mirrorReversedSourceTime,
   computeDraggedPlayheadTime,
   rulerMarkTimes,
   safeTimelineDuration,
@@ -452,6 +453,111 @@ describe("timeline and player edge cases", () => {
     }
   });
 
+  it("splits reversed constant-speed clips keeping playback continuity and order", () => {
+    // Reversed clip plays source 12 -> 2 over timeline 4..9 at 2x.
+    const reversed = {
+      ...videoClip(clip("rev", 2, 12, 4, 2)),
+      isReversed: true,
+    };
+    const end = clipEndTime(reversed);
+    expect(end).toBe(9);
+    const splitTime = 6;
+    const [left, right] = splitTimelineClip(reversed, splitTime)!;
+
+    // Forward source at 6s is 2 + 2*2 = 6, so mirrored source is 2 + 12 - 6 = 8.
+    expect(left.trimStart).toBe(8);
+    expect(left.trimEnd).toBe(12);
+    expect(left.timelineOffset).toBe(4);
+    expect(right.trimStart).toBe(2);
+    expect(right.trimEnd).toBe(8);
+    expect(right.timelineOffset).toBe(splitTime);
+    expect(left.isReversed).toBe(true);
+    expect(right.isReversed).toBe(true);
+    expect(clipEndTime(left)).toBe(splitTime);
+    expect(clipEndTime(right)).toBe(end);
+    expect(left).not.toHaveProperty("speedRamp");
+    expect(right).not.toHaveProperty("speedRamp");
+
+    const seek = (clips: TimelineClip[], t: number) => timelineToSourceTime(clips, t).sourceTime;
+    expect(seek([left, right], 6)).toBe(8);
+    expect(seek([left, right], 6.001)).toBeCloseTo(7.998, 9);
+    for (const t of [0, 4, 4.5, 5.25, 5.999, 6, 6.001, 6.75, 7.5, 8.5, 9, 10]) {
+      expect(seek([left, right], t)).toBeCloseTo(seek([reversed], t), 9);
+    }
+  });
+
+  it("seeks a reversed clip from trimEnd to trimStart and clamps outside it", () => {
+    const reversed = { ...videoClip(clip("rev", 2, 12, 4, 2)), isReversed: true };
+    const seek = (t: number, forward?: boolean) => timelineToSourceTime([reversed], t, forward).sourceTime;
+    expect([0, 4, 6, 9, 20].map((t) => seek(t))).toEqual([12, 12, 8, 2, 2]);
+    // Seeks during playback preview the clip forward.
+    expect([4, 6, 9].map((t) => seek(t, true))).toEqual([2, 6, 12]);
+  });
+
+  it("maps paused reversed positions back to the seeked time and playing ones forward", () => {
+    const reversed = { ...videoClip(clip("rev", 2, 12, 4, 2)), isReversed: true };
+    const at = (source: number, playing: boolean) =>
+      resolvePlaybackTimelinePosition(source, [reversed], "rev", playing);
+    for (const t of [4, 5.25, 6, 9]) {
+      const paused = timelineToSourceTime([reversed], t).sourceTime;
+      expect(at(paused, false).timelineTime).toBeCloseTo(t, 9);
+      // Play/pause reflects the player position, so the playhead does not move.
+      const playing = mirrorReversedSourceTime(reversed, paused);
+      expect(mirrorReversedSourceTime(reversed, playing)).toBeCloseTo(paused, 9);
+      if (t < 9) {
+        expect(at(playing, true).timelineTime).toBeCloseTo(t, 9);
+        expect(at(playing, true).seekSourceTime).toBeUndefined();
+      }
+    }
+    expect(at(NaN, false).timelineTime).toBe(4);
+    expect(mirrorReversedSourceTime(videoClip(clip("fwd", 2, 12, 4, 2)), 3)).toBe(3);
+  });
+
+  it("rejects reversed splits on/outside the clip and keeps audio edge fades", () => {
+    const reversed = {
+      ...videoClip(clip("rev", 2, 12, 4, 2)),
+      isReversed: true,
+      audioFadeIn: 0.5,
+      audioFadeOut: 0.5,
+    };
+    expect(splitTimelineClip(reversed, 4)).toBeUndefined();
+    expect(splitTimelineClip(reversed, 9)).toBeUndefined();
+    expect(splitTimelineClip(reversed, 3)).toBeUndefined();
+    expect(splitTimelineClip(reversed, 10)).toBeUndefined();
+    expect(splitTimelineClip(reversed, NaN)).toBeUndefined();
+    expect(splitTimelineClip(reversed, Infinity)).toBeUndefined();
+    expect(splitTimelineClip({ ...reversed, trimEnd: NaN }, 5)).toBeUndefined();
+
+    const [left, right] = splitTimelineClip(reversed, 6)!;
+    expect(left.audioFadeIn).toBe(0.5);
+    expect(left.audioFadeOut).toBeUndefined();
+    expect(right.audioFadeIn).toBeUndefined();
+    expect(right.audioFadeOut).toBe(0.5);
+  });
+
+  it("clamps speeds on both halves when splitting a reversed high-speed clip", () => {
+    const reversed = { ...videoClip(clip("fast", 0, 10, 0, 32)), isReversed: true };
+    const end = clipEndTime(reversed);
+    const splitTime = 0.3125;
+    const [left, right] = splitTimelineClip(reversed, splitTime)!;
+    expect(left.speed).toBe(MAX_CLIP_SPEED);
+    expect(right.speed).toBe(MAX_CLIP_SPEED);
+    expect(clipEndTime(left)).toBe(splitTime);
+    expect(clipEndTime(right)).toBe(end);
+  });
+
+  it("splits a reversed clip at large timestamps without cancellation", () => {
+    const reversed = {
+      ...videoClip(clip("big", 8388608, 8388618.000000002, 0, 1)),
+      isReversed: true,
+    };
+    const end = clipEndTime(reversed);
+    const [left, right] = splitTimelineClip(reversed, 5)!;
+    expect(left.trimStart).toBe(right.trimEnd);
+    expect(Math.abs(clipEndTime(left) - 5)).toBeLessThan(1e-9);
+    expect(Math.abs(clipEndTime(right) - end)).toBeLessThan(1e-9);
+  });
+
   it("lays out a clip with NaN timing at zero and splits it at timeline second 1", () => {
     const broken = videoClip(clip("clip", NaN, 3, NaN));
     expect(sanitizeClipTiming(broken)).toEqual({ timelineOffset: 0, trimStart: 0, trimEnd: 3, speed: 1 });
@@ -491,5 +597,20 @@ describe("timeline and player edge cases", () => {
     expect(webTime).toBe(2);
     expect(() => seekVideoPlayer(3, player, unavailable)).not.toThrow();
     expect(player.currentTime).toBe(3);
+  });
+});
+
+describe("splitSourceTime agrees with splitTimelineClip on reversed clips", () => {
+  const reversed = { ...clip("r", 2, 12, 4, 2), isReversed: true }; // timeline 4..9
+
+  it("counts the source down from trimEnd", () => {
+    expect(splitSourceTime(reversed, 6)).toBe(8);
+    const [left, right] = splitTimelineClip(reversed as Parameters<typeof splitTimelineClip>[0], 6)!;
+    expect([left.trimStart, left.trimEnd]).toEqual([8, 12]);
+    expect([right.trimStart, right.trimEnd]).toEqual([2, 8]);
+  });
+
+  it("does not split outside or on an edge", () => {
+    for (const time of [4, 9, 100, NaN]) expect(splitSourceTime(reversed, time)).toBeUndefined();
   });
 });

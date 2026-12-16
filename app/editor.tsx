@@ -204,10 +204,6 @@ export default function EditorScreen() {
         // below owns it, so this delayed callback cannot restore a stale value.
         player.volume = effectivePlayerState.volume;
         player.muted = effectivePlayerState.muted;
-        // This delayed rewind must not undo a frame step / seek the user already made.
-        if (effectivePlayerState.trimStart > 0 && !transport.hasSought(player)) {
-          player.currentTime = effectivePlayerState.trimStart;
-        }
       } catch (e) { /* ignore */ }
       // Also apply to Web DOM video element
       if (Platform.OS === "web") {
@@ -217,12 +213,11 @@ export default function EditorScreen() {
             const videoEl = videos[0];
             videoEl.volume = effectivePlayerState.volume;
             videoEl.muted = effectivePlayerState.muted;
-            if (effectivePlayerState.trimStart > 0 && !transport.hasSought(player)) {
-              videoEl.currentTime = effectivePlayerState.trimStart;
-            }
           }
         } catch (e) { /* ignore */ }
       }
+      // This delayed rewind must not undo a frame step / seek the user already made.
+      if (!transport.hasSought(player)) seekToStart({ delayedInit: true });
     };
     // Delay slightly to ensure video element is mounted on Web
     const timer = setTimeout(applyState, 300);
@@ -297,7 +292,7 @@ export default function EditorScreen() {
   expoSuspendedRef.current = nativePreview;
   const {
     effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
-    transportMap, timing, timeUnreadable,
+    transportMap, timing, timeUnreadable, seekToStart,
     seekToTimelineTime: seekFallback, stepFrame: stepFallback, togglePlay: toggleFallback,
   } = useEditorPlayback({ player, isPlaying, transport, project, tracks: playbackTracks, setCurrentPlaybackTime, suspended: nativePreview });
   const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay } = useRoutedTransport({
