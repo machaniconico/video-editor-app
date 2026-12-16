@@ -33,6 +33,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
   "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
+const vectorCapabilities = [...capabilities.slice(0, 8), "key.mask", ...capabilities.slice(8)];
 // §3.2: 11 個。順序もこのとおり
 const MODES = [
   "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion",
@@ -821,13 +822,13 @@ const built = builtCases;
 // 自己検査(blend-v2.json)
 // ---------------------------------------------------------------------------------------------
 
-assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 16);
-assert.equal(capabilities[3], "fx.blend");
-assert.equal(capabilities[4], "fx.chroma");
-assert.equal(capabilities[9], "key.transform");
-assert.equal(capabilities[10], "layer.multi");
-assert.equal(capabilities[11], "look.lut33");
+assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
+assert.equal(vectorCapabilities.length, 17);
+assert.equal(vectorCapabilities[3], "fx.blend");
+assert.equal(vectorCapabilities[4], "fx.chroma");
+assert.equal(vectorCapabilities[10], "key.transform");
+assert.equal(vectorCapabilities[11], "layer.multi");
+assert.equal(vectorCapabilities[12], "look.lut33");
 assert.equal(MODES.length, 11);
 assert.equal(new Set(MODES).size, 11);
 
@@ -909,7 +910,7 @@ const minimums = { channel: 1100, pixels: 600, chained: 40, normalize: 30, modeA
 const blendFile = {
   schema: 1,
   source: ".omc/plans/render-plan-v2-blend-spec.md sections 3 to 7 and 9 to 11, hand transcribed by scripts/gen-blend-vectors.mjs (node built-ins only, never lib/)",
-  capabilities,
+  capabilities: vectorCapabilities,
   modes: MODES,
   notes: {
     channel: "B(cb, cs) of SPEC 4.2 for one channel, inputs clamped to 0..1; groups: grid (id grid_* is {0,.25,.5,.75,1}^2 x 11 modes, id rep_* is the SPEC 4.5 representative table), edge (exact), branch (+-1/255 around the 0.5 and 0.25 branches), bytes ({0,1,63,64,127,128,191,254,255}/255)",
@@ -1356,7 +1357,7 @@ const dvFile = {
   schema: 1,
   source: ".omc/plans/render-plan-v2-blend-spec.md sections 4, 7.3 and 12.2, hand transcribed by scripts/gen-blend-vectors.mjs (node built-ins only, never lib/)",
   description: "Device vectors for the blend-mode export (fx.blend, spec 12.2). Plans are stored (templates over file://{DIR}/<fixture>.mp4); BL-DV-24 and BL-DV-25 are the only `build` cases. The gates BL-DV-F0 / SELF / LOG / REG / PV are not cases: they are the `gates` member below. BL-DV-00c and BL-DV-15 inline the table WARM40 of look-v2.json because the generic plan path of app/dv-export.tsx does not expand {{blob}} placeholders. Expected colours are computed by the check script from the measured control colours (never from the nominal ones); the per-cell `s` and `tol` here are only the generator's choice of judged cells (sensitivity <= 8 on the nominal colours) and the tolerance 8 + ceil(s) (+ extra for stack cases, max with the floor for hold cases). Layers are bottom first; layer 0 never carries blend.",
-  capabilities,
+  capabilities: vectorCapabilities,
   renderFrameVersion: 1,
   frame: { width: FRAME_W, height: FRAME_H },
   fps: 30,

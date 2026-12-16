@@ -318,7 +318,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
           .transformed(by: CGAffineTransform(translationX: fit.minX, y: fit.minY))
       }
       if let masks = instruction.masks {
-        guard let masked = MaskKernel.masked(fitted, masks: masks, rect: pictureRect) else { return nil }
+        guard let masked = MaskKernel.masked(fitted, masks: masks, rect: pictureRect, time: time) else { return nil }
         fitted = masked
       }
       var picture: CIImage? = fitted

@@ -1,8 +1,8 @@
-import { Fragment, type Dispatch, type SetStateAction } from "react";
+import { type Dispatch, type SetStateAction } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
-import Svg, { Ellipse, Rect } from "react-native-svg";
+import Svg, { G, Ellipse, Rect } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
@@ -54,7 +54,7 @@ type EditorPreviewProps = {
    */
   nativePreviewSessionId?: string | null;
   /** Position guide for the selected clip's masks, shown while the mask panel is open. */
-  maskOverlay?: { masks: readonly ClipMask[]; visible: boolean };
+  maskOverlay?: { timeSec: number; masks: readonly ClipMask[]; visible: boolean };
 };
 
 export function EditorPreview({
@@ -290,7 +290,7 @@ export function EditorPreview({
         </View>
       ))}
       {!isFullscreenPreview && maskOverlay?.visible && overlayBounds && (
-        <MaskFrameOverlay masks={maskOverlay.masks} frame={overlayBounds} />
+        <MaskFrameOverlay timeSec={maskOverlay.timeSec} masks={maskOverlay.masks} frame={overlayBounds} />
       )}
       {/* Status badges (speed / volume / muted) */}
       <View style={styles.previewBadges} pointerEvents="none">
@@ -372,11 +372,12 @@ function MaskOutline({ rect, inset, stroke, strokeWidth, dash }: {
     : <Rect x={x} y={y} width={width} height={height} {...line} />;
 }
 
-function MaskFrameOverlay({ masks, frame }: {
+function MaskFrameOverlay({ masks, frame, timeSec }: {
+  timeSec: number;
   masks: readonly ClipMask[];
   frame: { left: number; top: number; width: number; height: number };
 }) {
-  const rects = computeMaskOverlayRects(masks, frame.width, frame.height);
+  const rects = computeMaskOverlayRects(masks, frame.width, frame.height, timeSec);
   // Inset by half the stroke so a full-frame mask keeps its whole outline.
   const edge = { x: 1, y: 1 };
   return (
@@ -391,13 +392,15 @@ function MaskFrameOverlay({ masks, frame }: {
         {rects.map((rect) => {
           const color = rect.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
           return (
-            <Fragment key={rect.id}>
+            <G key={rect.id} transform={rect.rotation
+              ? `rotate(${rect.rotation} ${rect.left + rect.width / 2} ${rect.top + rect.height / 2})`
+              : undefined}>
               <MaskOutline rect={rect} inset={edge} stroke={MASK_HALO} strokeWidth={4} />
               <MaskOutline rect={rect} inset={edge} stroke={color} strokeWidth={2} dash="6 4" />
               {(rect.featherInsetX > 0 || rect.featherInsetY > 0) && (
                 <MaskOutline rect={rect} inset={{ x: rect.featherInsetX, y: rect.featherInsetY }} stroke={color} strokeWidth={1} dash="2 4" />
               )}
-            </Fragment>
+            </G>
           );
         })}
       </Svg>

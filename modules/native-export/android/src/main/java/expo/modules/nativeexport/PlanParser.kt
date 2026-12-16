@@ -85,7 +85,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, "geom.crop", "geom.flip", "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -155,6 +155,7 @@ internal object PlanParser {
         if (overlays.any { layer -> layer.any { it.blend != null } }) add(BlendMath.FEATURE)
         if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
         if (allVideo.any { it.masks != null }) add(MaskMath.FEATURE)
+        if (allVideo.any { it.masks?.any(MaskMath::usesKey) == true }) add(MaskMath.KEY_FEATURE)
         if (allVideo.any { it.opacity != null }) add("key.opacity")
         if (allVideo.any { it.transform != null }) add("key.transform")
         if (allVideo.any { it.look != null }) add("look.lut33")
@@ -359,6 +360,12 @@ internal object PlanParser {
         parseFreeze(segment.get("freeze"))
       } else null
       // Masks and chroma follow the same rules as `look`.
+      if (!v2 && !audio) {
+        val entries = segment.get("masks")
+        if (entries != null && entries.isJsonArray && entries.asJsonArray.any {
+            it.isJsonObject && (it.asJsonObject.has("rotation") || it.asJsonObject.has("keyframes"))
+          }) throw invalid()
+      }
       val masks = if (v2 && segment.has("masks")) {
         if (audio) throw invalid()
         parseMasks(segment.get("masks"))
@@ -462,16 +469,37 @@ internal object PlanParser {
 
   private val maskKeys = setOf("shape", "x", "y", "width", "height", "feather", "inverted")
 
+  private val maskKeyMembers = setOf("t", "x", "y", "width", "height", "rotation", "ease")
+
+  private fun JsonObject.maskRotation() = (number("rotation") + 0.0).also { require(it in -360.0..360.0) }
+
+  private fun parseMaskKeys(value: JsonElement): List<MaskKeyframe> {
+    if (!value.isJsonArray || value.asJsonArray.size() !in 1..MaskMath.MAX_KEYFRAMES) throw invalid()
+    var previous = -1.0
+    return value.asJsonArray.map { entry ->
+      if (!entry.isJsonObject || entry.asJsonObject.keySet() != maskKeyMembers) throw invalid()
+      val key = entry.asJsonObject
+      val t = key.time("t") + 0.0
+      val ease = key.string("ease")
+      require(t > previous && ease in keyEases)
+      previous = t
+      fun percent(name: String) = (key.number(name) + 0.0).also { require(it in 0.0..100.0) }
+      MaskKeyframe(t, percent("x"), percent("y"), percent("width"), percent("height"), key.maskRotation(), ease)
+    }
+  }
+
   private fun parseMasks(value: JsonElement): List<SegmentMask> {
     if (!value.isJsonArray || value.asJsonArray.size() !in 1..MaskMath.MAX_MASKS) throw invalid()
     return value.asJsonArray.map { entry ->
-      if (!entry.isJsonObject || entry.asJsonObject.keySet() != maskKeys) throw invalid()
+      if (!entry.isJsonObject || entry.asJsonObject.keySet() - "rotation" - "keyframes" != maskKeys) throw invalid()
       val data = entry.asJsonObject
       val shape = MaskShape.fromWire(data.string("shape")) ?: throw invalid()
       fun percent(key: String, limit: Double = 100.0): Double =
         (data.number(key) + 0.0).also { if (it !in 0.0..limit) throw invalid() }
       SegmentMask(shape, percent("x"), percent("y"), percent("width"), percent("height"),
-        percent("feather", 50.0), data.bool("inverted"))
+        percent("feather", 50.0), data.bool("inverted"),
+        if (data.has("rotation")) data.maskRotation() else null,
+        if (data.has("keyframes")) parseMaskKeys(data.get("keyframes")) else null)
     }
   }
 

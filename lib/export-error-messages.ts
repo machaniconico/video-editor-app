@@ -120,6 +120,14 @@ export function formatExportError(error: unknown): ExportErrorMessage {
       canRetry: false,
     };
   }
+  if (error instanceof PlanError && error.code === "MASK_KEYFRAME_LIMIT") {
+    return {
+      title: "マスクのキーフレームが多すぎます",
+      message: "1 つのマスクに打てるキーフレームは 256 個までです。",
+      recoveryHint: "使わないキーフレームを削除してから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   if (error instanceof PlanError && error.code === "MASK_LIMIT") {
     return {
       title: "マスクが多すぎます",

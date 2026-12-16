@@ -174,7 +174,7 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, "geom.crop", "geom.flip", "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
@@ -242,6 +242,9 @@ enum PlanParser {
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
     if allVideo.contains(where: { $0.blend != nil }) { used.insert(BlendMath.feature) }
     if allVideo.contains(where: { $0.masks != nil }) { used.insert(MaskMath.feature) }
+    if allVideo.contains(where: { $0.masks?.contains(where: MaskMath.usesKey) == true }) {
+      used.insert(MaskMath.keyFeature)
+    }
     if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
     for geom in allVideo.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
@@ -737,6 +740,11 @@ enum PlanParser {
         freezeAt = try parseFreeze(bytes, value)
       }
       // Masks and chroma follow the same rules as `look`.
+      if !v2, !audio, let entries = segment["masks"] as? [Any] {
+        for case let entry as [String: Any] in entries {
+          if entry["rotation"] != nil || entry["keyframes"] != nil { throw invalid }
+        }
+      }
       var masks: [SegmentMask]?
       if v2, segment.keys.contains("masks") {
         guard !audio, members.indices.contains(index), let value = members[index]["masks"] else { throw invalid }
@@ -914,6 +922,36 @@ enum PlanParser {
 
   private static let maskKeys: Set<String> = ["shape", "x", "y", "width", "height", "feather", "inverted"]
 
+  private static func maskRotation(_ bytes: [UInt8], _ range: Range<Int>) throws -> Double {
+    let value = try number(parseValue(bytes, range))
+    guard (-360...360).contains(value) else { throw invalid }
+    return value + 0
+  }
+
+  private static func parseMaskKeys(_ bytes: [UInt8], _ range: Range<Int>) throws -> [MaskKeyframe] {
+    guard let entries = try parseValue(bytes, range) as? [Any],
+          (1...MaskMath.maxKeyframes).contains(entries.count) else { throw invalid }
+    let starts = objectStarts(bytes, from: range.lowerBound)
+    guard starts.count == entries.count else { throw invalid }
+    var previous = -1.0
+    return try starts.map { start in
+      let key = memberValues(bytes, from: start)
+      guard Set(key.keys) == ["t", "x", "y", "width", "height", "rotation", "ease"],
+            let rotation = key["rotation"] else { throw invalid }
+      let t = try time(parseValue(bytes, key["t"])) + 0
+      let ease = try string(parseValue(bytes, key["ease"]))
+      guard t > previous, ["linear", "ease-in", "ease-out", "ease-in-out"].contains(ease) else { throw invalid }
+      previous = t
+      func percent(_ name: String) throws -> Double {
+        let value = try number(parseValue(bytes, key[name]))
+        guard (0...100).contains(value) else { throw invalid }
+        return value + 0
+      }
+      return try MaskKeyframe(t: t, x: percent("x"), y: percent("y"), width: percent("width"),
+                              height: percent("height"), rotation: maskRotation(bytes, rotation), ease: ease)
+    }
+  }
+
   private static func parseMasks(_ bytes: [UInt8], _ range: Range<Int>) throws -> [SegmentMask] {
     guard let entries = try parseValue(bytes, range) as? [Any],
           (1...MaskMath.maxMasks).contains(entries.count) else { throw invalid }
@@ -921,7 +959,7 @@ enum PlanParser {
     guard starts.count == entries.count else { throw invalid }
     return try starts.map { start in
       let members = memberValues(bytes, from: start)
-      guard Set(members.keys) == maskKeys,
+      guard Set(members.keys).subtracting(["rotation", "keyframes"]) == maskKeys,
             let shape = try MaskShape(rawValue: string(parseValue(bytes, members["shape"]))) else { throw invalid }
       func percent(_ name: String, limit: Double = 100) throws -> Double {
         let value = try number(parseValue(bytes, members[name]))
@@ -931,7 +969,9 @@ enum PlanParser {
       return try SegmentMask(shape: shape, x: percent("x"), y: percent("y"),
                              width: percent("width"), height: percent("height"),
                              feather: percent("feather", limit: 50),
-                             inverted: bool(parseValue(bytes, members["inverted"])))
+                             inverted: bool(parseValue(bytes, members["inverted"])),
+                             rotation: members["rotation"].map { try maskRotation(bytes, $0) },
+                             keyframes: members["keyframes"].map { try parseMaskKeys(bytes, $0) })
     }
   }
 

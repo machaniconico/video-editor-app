@@ -45,6 +45,7 @@ internal class GeometryEffect(
   // `backdrop`, so the trailing-lambda call sites are unchanged.
   private val blend: LayerBlend? = null,
   private val masks: List<SegmentMask>? = null,
+  private val maskTime: (Long) -> Double = { it / 1_000_000.0 },
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
   init {
@@ -53,7 +54,7 @@ internal class GeometryEffect(
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     GeometryShaderProgram(
-      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks
+      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks, maskTime
     )
 
   companion object {
@@ -79,8 +80,11 @@ private class GeometryShaderProgram(
   private val keyed: Boolean,
   private val backdrop: LayerBackdrop,
   private val blend: LayerBlend?,
-  private val masks: List<SegmentMask>?
+  private val masks: List<SegmentMask>?,
+  private val maskTime: (Long) -> Double
 ) : BaseGlShaderProgram(useHdr, 1) {
+  private val rotated = masks?.any(MaskMath::usesKey) == true
+  private var maskAspect = 1.0
   private val program: GlProgram = createProgram()
   // The backdrop picture of a Picture pass, uploaded once on the GL thread. 0 when there is none.
   private val backdropTexId: Int = createBackdropTexture()
@@ -99,6 +103,7 @@ private class GeometryShaderProgram(
       crop = floatArrayOf(
         layout.crop.x.toFloat(), layout.crop.y.toFloat(), layout.crop.width.toFloat(), layout.crop.height.toFloat()
       )
+      if (rotated) maskAspect = layout.dest.width / layout.dest.height
       dest = floatArrayOf(
         layout.dest.x.toFloat(), layout.dest.y.toFloat(), layout.dest.width.toFloat(), layout.dest.height.toFloat()
       )
@@ -126,6 +131,19 @@ private class GeometryShaderProgram(
       }
       if (blend != null) program.setFloatUniform("uBlendMode", BlendGlsl.code(blend))
       program.setFloatUniform("uOpacity", opacity(presentationTimeUs))
+      if (rotated) {
+        val time = maskTime(presentationTimeUs)
+        masks?.forEachIndexed { i, mask ->
+          val u = MaskMath.uniforms(mask, time, maskAspect)
+          program.setFloatsUniform("uMaskBox$i", floatArrayOf(
+            u.cx.toFloat(), u.cy.toFloat(), u.hw.toFloat(), u.hh.toFloat()
+          ))
+          program.setFloatsUniform("uMaskOpt$i", floatArrayOf(
+            u.feather.toFloat(), if (u.ellipse) 1f else 0f, if (u.inverted) 1f else 0f
+          ))
+          program.setFloatsUniform("uMaskRot$i", floatArrayOf(u.rc.toFloat(), u.rx.toFloat(), u.ry.toFloat()))
+        }
+      }
       transform?.invoke(presentationTimeUs)?.let { state ->
         val (cosine, sine) = TransformMath.unitRotation(state.rotation)
         rotationScale[0] = cosine.toFloat()
@@ -187,13 +205,13 @@ private class GeometryShaderProgram(
         LayerBackdrop.Transparent -> TRANSPARENT_FRAGMENT_SHADER
         is LayerBackdrop.Picture -> if (blend != null) BLEND_PICTURE_FRAGMENT_SHADER else PICTURE_FRAGMENT_SHADER
       }
-      GlProgram(VERTEX_SHADER, if (masks == null) fragment else maskedFragment(fragment, masks.size))
+      GlProgram(VERTEX_SHADER, if (masks == null) fragment else maskedFragment(fragment, masks.size, rotated))
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
     }
     try {
-      // Mask uniforms stay constant for the lifetime of this item's program.
-      masks?.forEachIndexed { i, mask ->
+      // Static segments keep their original one-time upload.
+      if (!rotated) masks?.forEachIndexed { i, mask ->
         val u = MaskMath.uniforms(mask)
         created.setFloatsUniform("uMaskBox$i", floatArrayOf(
           u.cx.toFloat(), u.cy.toFloat(), u.hw.toFloat(), u.hh.toFloat()
@@ -289,18 +307,20 @@ void main() {
 
     // Keep the fitted coordinates before flip and attenuate the sampled premultiplied picture
     // before any backdrop-specific output, including conversion to straight colour.
-    private fun maskedFragment(base: String, count: Int): String {
+    private fun maskedFragment(base: String, count: Int, rotated: Boolean): String {
       require(count in 1..MaskMath.MAX_MASKS)
       val declarations = (0 until count).joinToString("\n") {
-        "uniform vec4 uMaskBox$it;\nuniform vec3 uMaskOpt$it;"
+        "uniform vec4 uMaskBox$it;\nuniform vec3 uMaskOpt$it;" +
+          if (rotated) "\nuniform vec3 uMaskRot$it;" else ""
       }
       val product = (0 until count).joinToString(" * ") {
-        "maskCoverage(maskUv, uMaskBox$it, uMaskOpt$it)"
+        if (rotated) "maskCoverageRotated(maskUv, uMaskBox$it, uMaskOpt$it, uMaskRot$it)"
+        else "maskCoverage(maskUv, uMaskBox$it, uMaskOpt$it)"
       }
       val uv = "highp vec2 uv = (pixel - uDest.xy) / uDest.zw;"
       val sample = base.lineSequence().single { it.startsWith("  vec4 picture = texture2D(") }
       return base
-        .replacing("void main() {", declarations + MaskGlsl.FUNCTIONS + "void main() {")
+        .replacing("void main() {", declarations + (if (rotated) MaskGlsl.ROTATED_FUNCTIONS else MaskGlsl.FUNCTIONS) + "void main() {")
         .replacing(uv, "$uv\n  highp vec2 maskUv = uv;")
         .replacing(sample, "$sample\n  picture *= $product;")
     }

@@ -16,7 +16,7 @@ import {
   type DuckSource,
 } from "./audio-duck";
 import { BLEND_FEATURE, normalizeBlend } from "./blend";
-import { MASK_FEATURE, MAX_SEGMENT_MASKS, normalizeMasks } from "./mask";
+import { MASK_FEATURE, MASK_KEY_FEATURE, MAX_MASK_KEYFRAMES, MAX_SEGMENT_MASKS, normalizeMasks } from "./mask";
 import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
 import { parseColor } from "./color";
 import { LAYER_FEATURE, MAX_VIDEO_LAYERS } from "./layers";
@@ -141,7 +141,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -418,8 +418,11 @@ function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, ski
   const geom = clipGeom(clip, skip);
   if (geom) segment.geom = geom;
   if (!skip.has(MASK_FEATURE)) {
-    const masks = normalizeMasks(clip.masks);
+    const masks = skip.has(MASK_KEY_FEATURE) ? normalizeMasks(clip.masks) : normalizeMasks(clip.masks, { offset });
     if (masks && masks.length > MAX_SEGMENT_MASKS) throw new PlanError("MASK_LIMIT");
+    if (masks?.some((mask) => (mask.keyframes?.length ?? 0) > MAX_MASK_KEYFRAMES)) {
+      throw new PlanError("MASK_KEYFRAME_LIMIT");
+    }
     if (masks) segment.masks = masks;
   }
   const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
@@ -807,7 +810,9 @@ function compilePlan(
       const { masks, keyframes, look, freeze, ...base } = segment;
       segments[index] = {
         ...base,
-        masks: masks.map((mask) => ({ ...mask })),
+        masks: masks.map((mask) => mask.keyframes
+          ? { ...mask, keyframes: mask.keyframes.map((key) => ({ ...key })) }
+          : { ...mask }),
         ...(keyframes ? { keyframes } : {}),
         ...(look ? { look } : {}),
         ...(freeze ? { freeze } : {}),
@@ -835,6 +840,9 @@ function compilePlan(
   if (videoSegments.some((segment) => segment.masks)) requires.push(MASK_FEATURE);
   if (videoSegments.some((segment) => segment.geom?.crop)) requires.push("geom.crop");
   if (videoSegments.some((segment) => segment.geom?.flipH || segment.geom?.flipV)) requires.push("geom.flip");
+  if (videoSegments.some((segment) => segment.masks?.some((mask) => mask.rotation !== undefined || mask.keyframes))) {
+    requires.push(MASK_KEY_FEATURE);
+  }
   if (videoSegments.some((segment) => segment.keyframes?.some((key) => key.prop === "opacity"))) {
     requires.push("key.opacity");
   }

@@ -1,10 +1,65 @@
-import type { ClipMask, MaskShape } from "./editor-context";
-import { MAX_SEGMENT_MASKS, normalizeMasks } from "./render-plan/mask";
+import type { ClipMask, MaskKeyframe, MaskShape } from "./editor-context";
+import { maskStateAt, type MaskState, MAX_MASK_KEYFRAMES, MAX_SEGMENT_MASKS, normalizeMasks } from "./render-plan/mask";
 
 /** Same ceiling as the export builder: one clip with more supported masks fails with MASK_LIMIT. */
 export const MAX_CLIP_MASKS = MAX_SEGMENT_MASKS;
 
+export const MASK_KEYFRAME_SNAP_SEC = 1 / 60;
+
+export function maskGeometryAt(mask: ClipMask, timeSec: number): MaskState | null {
+  const wire = normalizeMasks([mask], { offset: 0 })?.[0];
+  return wire && Number.isFinite(timeSec) ? maskStateAt(wire, timeSec) : null;
+}
+
+export function findMaskKeyframe(mask: ClipMask, timeSec: number): MaskKeyframe | undefined {
+  let nearest: MaskKeyframe | undefined;
+  let distance = MASK_KEYFRAME_SNAP_SEC;
+  for (const key of mask.keyframes ?? []) {
+    const delta = Math.abs(key.time - timeSec);
+    if (delta < distance || (delta === distance && (!nearest || key.time < nearest.time))) {
+      nearest = key;
+      distance = delta;
+    }
+  }
+  return nearest;
+}
+
+export function canAddMaskKeyframe(mask: ClipMask, timeSec: number): boolean {
+  return !!findMaskKeyframe(mask, timeSec) || ((mask.keyframes?.length ?? 0) < MAX_MASK_KEYFRAMES
+    && timeSec >= 0 && timeSec <= 86_400 && maskGeometryAt(mask, timeSec) !== null);
+}
+
+function insertMaskKey(mask: ClipMask, timeSec: number, id: string, patch: Partial<MaskState>): ClipMask {
+  if (!canAddMaskKeyframe(mask, timeSec)) return mask;
+  const state = maskGeometryAt(mask, timeSec);
+  if (!state) return mask;
+  const key: MaskKeyframe = { id, time: Math.round(timeSec * 1000) / 1000, ...state, ...patch, easing: "linear" };
+  return { ...mask, keyframes: [...(mask.keyframes ?? []), key].sort((a, b) => a.time - b.time) };
+}
+
+export function toggleMaskKeyframe(mask: ClipMask, timeSec: number, newId: string): ClipMask {
+  const key = findMaskKeyframe(mask, timeSec);
+  if (!key) return insertMaskKey(mask, timeSec, newId, {});
+  const keys = mask.keyframes?.filter((item) => item !== key);
+  if (keys?.length) return { ...mask, keyframes: keys };
+  return { ...mask, ...maskGeometryAt(mask, key.time), keyframes: undefined };
+}
+
+export function patchMaskGeometry(mask: ClipMask, timeSec: number, patch: Partial<MaskState>, newId: string): ClipMask {
+  const changes: Partial<MaskState> = {};
+  for (const field of ["x", "y", "width", "height", "rotation"] as const) {
+    const value = patch[field];
+    if (value === undefined || !Number.isFinite(value)) continue;
+    changes[field] = field === "rotation" ? Math.max(-360, Math.min(360, value)) || 0 : sanitizeMaskValue(value, 100);
+  }
+  if (!mask.keyframes?.length) return { ...mask, ...changes };
+  const key = findMaskKeyframe(mask, timeSec);
+  if (!key) return insertMaskKey(mask, timeSec, newId, changes);
+  return { ...mask, keyframes: mask.keyframes.map((item) => item === key ? { ...item, ...changes } : item) };
+}
+
 export type MaskOverlayRect = {
+  rotation?: number;
   id: string;
   /** Position in the clip's mask array, so the badge number matches the panel heading. */
   index: number;
@@ -30,16 +85,19 @@ export function computeMaskOverlayRects(
   masks: readonly ClipMask[] | undefined,
   frameWidth: number,
   frameHeight: number,
+  timeSec = 0,
 ): MaskOverlayRect[] {
   if (!Number.isFinite(frameWidth) || !Number.isFinite(frameHeight) || frameWidth <= 0 || frameHeight <= 0) return [];
   const rects: MaskOverlayRect[] = [];
   masks?.forEach((mask, index) => {
-    const wire = normalizeMasks([mask])?.[0];
-    if (!wire) return;
+    const base = normalizeMasks([mask], { offset: 0 })?.[0];
+    if (!base || !Number.isFinite(timeSec)) return;
+    const wire = { ...base, ...maskStateAt(base, timeSec) };
     const width = (frameWidth * wire.width) / 100;
     const height = (frameHeight * wire.height) / 100;
     rects.push({
       id: mask.id,
+      ...(wire.rotation ? { rotation: wire.rotation } : {}),
       index,
       shape: wire.shape,
       inverted: wire.inverted,

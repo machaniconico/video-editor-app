@@ -92,7 +92,7 @@ class PlanV2BlendTest {
   private fun layersOf(plan: RenderPlan): List<List<Segment>> = listOf(plan.video) + plan.overlays
 
   private val fifteenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi",
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -134,13 +134,13 @@ class PlanV2BlendTest {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(vectorCapabilities, PlanParser.capabilities)
     assertEquals(fifteenCapabilities, PlanParser.capabilities)
-    assertEquals(16, PlanParser.capabilities.size)
+    assertEquals(17, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
     assertEquals("fx.blend", PlanParser.capabilities[3])
     assertEquals("fx.chroma", PlanParser.capabilities[4])
-    assertEquals("key.transform", PlanParser.capabilities[9])
-    assertEquals("layer.multi", PlanParser.capabilities[10])
-    assertEquals("look.lut33", PlanParser.capabilities[11])
+    assertEquals("key.transform", PlanParser.capabilities[10])
+    assertEquals("layer.multi", PlanParser.capabilities[11])
+    assertEquals("look.lut33", PlanParser.capabilities[12])
   }
 
   @Test fun `BL-01 the vector file has the required size and ids`() {

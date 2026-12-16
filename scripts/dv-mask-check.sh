@@ -501,7 +501,7 @@ function selfProbe(id, label, scene, size, probe, softPicture) {
 /** The device vectors against this script: check types, tolerances, probe nominal M and selection conditions. */
 function selfVectors(id) {
   for (const t of Object.keys(V.checkTypes)) if (!KNOWN_CHECK_TYPES.includes(t)) fail(id, `checkTypes has ${t}, which this script does not handle`);
-  if (!V.capabilities || V.capabilities.length !== 16 || V.capabilities[5] !== "fx.mask") fail(id, `capabilities must have 16 names with fx.mask at index 5`);
+  if (!V.capabilities || V.capabilities.length !== 17 || V.capabilities[5] !== "fx.mask") fail(id, `capabilities must have 17 names with fx.mask at index 5`);
   for (const [name, value] of Object.entries(SPEC_TOL)) if (TOL[name] !== value) fail(id, `tolerance.${name} is ${TOL[name]}, expected ${value}`);
   const allowedTol = [
     { picture: SPEC_TOL.parity, backdrop: SPEC_TOL.bg, ramp: SPEC_TOL.ramp },
@@ -670,7 +670,7 @@ function runLogs() {
   const id = V.gates.log.id;
   gate(id);
   const want = JSON.stringify([...V.capabilities].sort());
-  if (V.capabilities.length !== 16) { fail(id, `vectors capabilities must have 16 names, got ${V.capabilities.length}`); return; }
+  if (V.capabilities.length !== 17) { fail(id, `vectors capabilities must have 17 names, got ${V.capabilities.length}`); return; }
   const patterns = V.forbiddenTempPatterns.map((p) => new RegExp(p));
   const entries = [...V.cases.map((c) => ({ name: c.name, kind: "mp4" })), ...(skipFrames ? [] : V.frameCases.map((c) => ({ name: c.name, kind: "frame" })))];
   const durations = [];

@@ -578,7 +578,21 @@ export interface AudioMixerTrackState {
 
 export type MaskShape = "rectangle" | "ellipse" | "custom";
 
+export interface MaskKeyframe {
+  id: string;
+  /** Seconds from the clip start on the timeline. */
+  time: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  easing: "linear" | "ease-in" | "ease-out" | "ease-in-out";
+}
+
 export interface ClipMask {
+  rotation?: number;
+  keyframes?: MaskKeyframe[];
   id: string;
   shape: MaskShape;
   /** Invert the mask (effect outside instead of inside) */

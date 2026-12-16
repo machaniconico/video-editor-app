@@ -288,8 +288,8 @@ class ReverseMathTest {
   // --- pins: the wire and the capabilities do not change ----------------------------------------------
 
   @Test fun RV_AND_14_capabilitiesAreUnchanged() {
-    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 16, PlanParser.capabilities.size)
+    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
+    assertEquals("no duplicates and nothing extra", 17, PlanParser.capabilities.size)
     assertFalse(PlanParser.capabilities.contains("time.reverse"))
     assertEquals("vector file and parser agree", root.getAsJsonArray("capabilities").map { it.asString }, PlanParser.capabilities.sorted())
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())

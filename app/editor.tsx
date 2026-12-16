@@ -15,6 +15,8 @@ import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
+import { MaskClipTime } from "@/components/editor/mask-fx-panels";
+import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
@@ -950,6 +952,10 @@ export default function EditorScreen() {
   }
 
 
+  const maskClip = tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId);
+  const clipTimeSec = maskClip && Number.isFinite(currentPlaybackTime)
+    ? Math.max(0, Math.min(currentPlaybackTime, clipEndTime(maskClip)) - sanitizeClipTiming(maskClip).timelineOffset)
+    : 0;
   const preview = (
     <EditorPreview
       colors={colors}
@@ -984,7 +990,8 @@ export default function EditorScreen() {
       setStickers={setStickers}
       minHeight={isLandscape ? undefined : budget.previewMinHeight}
       maskOverlay={{
-        masks: tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId)?.masks ?? [],
+        masks: maskClip?.masks ?? [],
+        timeSec: clipTimeSec,
         visible: activePanel === "mask",
       }}
     />
@@ -1076,7 +1083,7 @@ export default function EditorScreen() {
     });
   };
 
-  const panel = !isFullscreenPreview && renderEditorToolPanel({
+  const toolPanel = !isFullscreenPreview && renderEditorToolPanel({
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     filter: {
@@ -1114,6 +1121,8 @@ export default function EditorScreen() {
     loudness: { loudnessTarget, setLoudnessTarget },
     template: { onApplyTemplate: applyTemplate, revision: `${state.openRevision}:${state.historyRevision}` },
   });
+
+  const panel = <MaskClipTime.Provider value={clipTimeSec}>{toolPanel}</MaskClipTime.Provider>;
 
   const toolbar = !isFullscreenPreview && (
     <EditorToolbar
