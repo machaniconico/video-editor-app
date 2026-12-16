@@ -974,6 +974,10 @@ export default function EditorScreen() {
       setSelectedStickerId={setSelectedStickerId}
       setStickers={setStickers}
       minHeight={isLandscape ? undefined : budget.previewMinHeight}
+      maskOverlay={{
+        masks: tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId)?.masks ?? [],
+        visible: activePanel === "mask",
+      }}
     />
   );
 

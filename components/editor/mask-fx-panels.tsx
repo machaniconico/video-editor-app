@@ -7,6 +7,15 @@ import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey, type C
 import type { TimelineClip, ClipMask } from "@/lib/editor-context";
 import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import {
+  MASK_PRESETS,
+  MAX_CLIP_MASKS,
+  canAddClipMask,
+  canPatchClipMask,
+  countActiveClipMasks,
+  createMaskFromPreset,
+  sanitizeMaskValue,
+} from "@/lib/mask-overlay";
 
 /** Subset of the editor screen's stylesheet used by the mask and FX control panels. */
 type MaskFxPanelStyles = {
@@ -177,8 +186,17 @@ const chromaStyles = StyleSheet.create({
   note: { fontSize: 12, lineHeight: 18 },
 });
 
+const TOUCH_SIZE = Platform.OS === "android" ? 48 : 44;
+
+const MASK_STEPPERS = [
+  { field: "feather", label: "ぼかし", step: 5, max: 50, unit: "" },
+  { field: "x", label: "X", step: 2, max: 100, unit: "%" },
+  { field: "y", label: "Y", step: 2, max: 100, unit: "%" },
+  { field: "width", label: "幅", step: 2, max: 100, unit: "%" },
+  { field: "height", label: "高さ", step: 2, max: 100, unit: "%" },
+] as const;
+
 export function MaskPanel({ colors, styles, onApply, clip, selectedClipId, updateSelectedClip }: MaskPanelProps) {
-  const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   if (!selectedClipId) {
     return (
       <View style={styles.panelInner}>
@@ -189,95 +207,155 @@ export function MaskPanel({ colors, styles, onApply, clip, selectedClipId, updat
   }
   if (!clip) return null;
   const clipMasks = clip.masks ?? [];
+  const maskCount = countActiveClipMasks(clipMasks);
+  const addable = canAddClipMask(clipMasks);
+  const onPrimary = readableTextOn(colors.primary);
+  const neutral = { backgroundColor: colors.surface, borderColor: colors.muted };
+  const selected = { backgroundColor: colors.primary, borderColor: colors.primary };
+  const updateMask = (id: string, patch: Partial<ClipMask>) => {
+    if (!canPatchClipMask(clipMasks, id, patch)) return;
+    updateSelectedClip({ masks: clipMasks.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+  };
 
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={[styles.panelInner, { flex: undefined }]}>
-        <Text style={[styles.panelTitle, { color: colors.foreground }]}>マスク</Text>
+        <View style={maskStyles.header}>
+          <Text style={[styles.panelTitle, maskStyles.title, { color: colors.foreground }]}>マスク</Text>
+          <View style={[maskStyles.countBadge, { borderColor: colors.muted }]}>
+            <Text
+              accessibilityLabel={`マスク ${maskCount}個、上限${MAX_CLIP_MASKS}個`}
+              accessibilityLiveRegion="polite"
+              style={[maskStyles.countText, { color: colors.foreground }]}
+            >{maskCount} / {MAX_CLIP_MASKS}</Text>
+          </View>
+        </View>
 
-        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+        <View style={maskStyles.addRow}>
           {(["rectangle", "ellipse"] as const).map((shape) => (
             <Pressable
               key={shape}
+              accessibilityRole="button"
+              accessibilityLabel={shape === "rectangle" ? "矩形マスクを追加" : "楕円マスクを追加"}
+              accessibilityState={{ disabled: !addable }}
+              disabled={!addable}
               onPress={() => {
-                const newMask: ClipMask = {
-                  id: `mask_${Date.now()}`,
-                  shape,
-                  inverted: false,
-                  feather: 10,
-                  x: 25, y: 25, width: 50, height: 50,
-                };
-                updateSelectedClip({ masks: [...clipMasks, newMask] });
+                updateSelectedClip({ masks: [...clipMasks, createMaskFromPreset(shape, "center", `mask_${Date.now()}`)] });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               }}
-              style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, flex: 1 }, pressed && { opacity: 0.8 }]}
+              style={({ pressed }) => [styles.applyBtn, maskStyles.addButton, { backgroundColor: colors.primary },
+                pressed && { opacity: 0.8 }, !addable && { opacity: 0.45 }]}
             >
-              <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>{shape === "rectangle" ? "□ 矩形" : "○ 楕円"}</Text>
+              <Text style={[styles.applyBtnText, { color: onPrimary }]}>{shape === "rectangle" ? "□ 矩形" : "○ 楕円"}</Text>
             </Pressable>
           ))}
         </View>
 
-        {clipMasks.map((mask, idx) => (
-          <View key={mask.id} style={{ marginBottom: 12, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
-                {mask.shape === "rectangle" ? "矩形マスク" : "楕円マスク"} {idx + 1}
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Pressable onPress={() => {
-                  const updated = clipMasks.map((m) => m.id === mask.id ? { ...m, inverted: !m.inverted } : m);
-                  updateSelectedClip({ masks: updated });
-                }}>
-                  <Text style={{ color: mask.inverted ? accent : colors.muted, fontSize: 11, fontWeight: "600" }}>{mask.inverted ? "反転ON" : "反転"}</Text>
+        {!addable && (
+          <Text style={[maskStyles.note, { color: colors.foreground }]}>
+            上限の{MAX_CLIP_MASKS}個に達しました。追加するには、どれかを削除してください。
+          </Text>
+        )}
+        {clipMasks.length === 0 && (
+          <Text style={[maskStyles.note, { color: colors.foreground }]}>
+            マスクはまだありません。矩形か楕円を追加してください。
+          </Text>
+        )}
+        <Text style={[maskStyles.note, { color: colors.foreground }]}>
+          位置とサイズは、クロップ後のクリップ映像を0〜100%とした値で、書き出し時に適用されます。プレビューの点線枠は目安です（映像の縦横比・クロップ・拡大の設定によってずれます）。
+        </Text>
+
+        {clipMasks.map((mask, idx) => {
+          const name = `マスク${idx + 1}`;
+          return (
+            <View key={mask.id} style={[maskStyles.card, { borderColor: colors.border }]}>
+              <View style={maskStyles.cardHeader}>
+                <Text style={[maskStyles.cardTitle, { color: colors.foreground }]}>
+                  {mask.shape === "rectangle" ? "矩形マスク" : mask.shape === "ellipse" ? "楕円マスク" : "カスタムマスク（書き出し対象外）"} {idx + 1}
+                </Text>
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityLabel={`${name}を反転`}
+                  accessibilityState={{ checked: mask.inverted }}
+                  onPress={() => updateMask(mask.id, { inverted: !mask.inverted })}
+                  style={({ pressed }) => [maskStyles.control, maskStyles.chip, mask.inverted ? selected : neutral,
+                    pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[maskStyles.label, { color: mask.inverted ? onPrimary : colors.foreground }]}>
+                    {mask.inverted ? "反転ON" : "反転"}
+                  </Text>
                 </Pressable>
-                <Pressable onPress={() => updateSelectedClip({ masks: clipMasks.filter((m) => m.id !== mask.id) })}>
-                  <IconSymbol name="trash" size={14} color={colors.error} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${name}を削除`}
+                  onPress={() => updateSelectedClip({ masks: clipMasks.filter((m) => m.id !== mask.id) })}
+                  style={({ pressed }) => [maskStyles.control, neutral, pressed && { opacity: 0.7 }]}
+                >
+                  <IconSymbol name="trash" size={18} color={colors.error} />
                 </Pressable>
               </View>
-            </View>
 
-            {/* Feather */}
-            <View style={styles.sliderRow}>
-              <Text style={[styles.sliderLabel, { color: colors.muted }]}>ぼかし</Text>
-              <View style={styles.sliderTrack}>
-                <View style={[styles.sliderFill, { width: `${mask.feather * 2}%`, backgroundColor: colors.primary }]} />
+              <View style={maskStyles.presets}>
+                {MASK_PRESETS.map((preset) => {
+                  const active = mask.x === preset.x && mask.y === preset.y
+                    && mask.width === preset.width && mask.height === preset.height;
+                  // Framing only: the user's feather and invert choices stay as they are.
+                  const patch = { x: preset.x, y: preset.y, width: preset.width, height: preset.height };
+                  const disabled = !canPatchClipMask(clipMasks, mask.id, patch);
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${name}を${preset.label}に配置`}
+                      accessibilityState={{ selected: active, disabled }}
+                      disabled={disabled}
+                      onPress={() => updateMask(mask.id, patch)}
+                      style={({ pressed }) => [maskStyles.control, maskStyles.chip, active ? selected : neutral,
+                        pressed && { opacity: 0.7 }, disabled && { opacity: 0.45 }]}
+                    >
+                      <Text style={[maskStyles.label, { color: active ? onPrimary : colors.foreground }]}>{preset.label}</Text>
+                    </Pressable>
+                  );
+                })}
               </View>
-              <Pressable onPress={() => {
-                const updated = clipMasks.map((m) => m.id === mask.id ? { ...m, feather: Math.min(50, m.feather + 5) } : m);
-                updateSelectedClip({ masks: updated });
-              }} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-              </Pressable>
-              <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600", width: 30, textAlign: "center" }}>{mask.feather}</Text>
-            </View>
 
-            {/* Position/Size */}
-            {(["x", "y", "width", "height"] as const).map((prop) => {
-              const labels: Record<string, string> = { x: "X", y: "Y", width: "幅", height: "高さ" };
-              return (
-                <View key={prop} style={styles.sliderRow}>
-                  <Text style={[styles.sliderLabel, { color: colors.muted }]}>{labels[prop]}</Text>
-                  <Pressable onPress={() => {
-                    const updated = clipMasks.map((m) => m.id === mask.id ? { ...m, [prop]: Math.max(0, m[prop] - 2) } : m);
-                    updateSelectedClip({ masks: updated });
-                  }} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                    <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
-                  </Pressable>
-                  <View style={styles.sliderTrack}>
-                    <View style={[styles.sliderFill, { width: `${mask[prop]}%`, backgroundColor: colors.primary }]} />
+              {MASK_STEPPERS.map(({ field, label, step, max, unit }) => {
+                const value = sanitizeMaskValue(mask[field], max);
+                const stepButton = (delta: number) => {
+                  const patch = { [field]: sanitizeMaskValue(value + delta, max) };
+                  const disabled = (delta < 0 ? value <= 0 : value >= max) || !canPatchClipMask(clipMasks, mask.id, patch);
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${name}の${label}を${step}${unit}${delta < 0 ? "下げる" : "上げる"}`}
+                      accessibilityState={{ disabled }}
+                      disabled={disabled}
+                      onPress={() => updateMask(mask.id, patch)}
+                      style={({ pressed }) => [styles.fineBtn, maskStyles.stepButton, { backgroundColor: colors.border },
+                        pressed && { opacity: 0.6 }, disabled && { opacity: 0.45 }]}
+                    >
+                      <Text style={[maskStyles.step, { color: colors.foreground }]}>{delta < 0 ? "−" : "+"}</Text>
+                    </Pressable>
+                  );
+                };
+                return (
+                  <View key={field} style={[styles.sliderRow, maskStyles.stepperRow]}>
+                    <Text style={[styles.sliderLabel, maskStyles.stepperLabel, { color: colors.foreground }]}>{label}</Text>
+                    {stepButton(-step)}
+                    <View accessible={false} style={styles.sliderTrack}>
+                      <View style={[styles.sliderFill, { width: `${(value / max) * 100}%`, backgroundColor: colors.primary }]} />
+                    </View>
+                    {stepButton(step)}
+                    <Text
+                      accessibilityLabel={`${name}の${label} ${Math.round(value)}${unit}`}
+                      style={[maskStyles.stepperValue, { color: colors.foreground }]}
+                    >{Math.round(value)}{unit}</Text>
                   </View>
-                  <Pressable onPress={() => {
-                    const updated = clipMasks.map((m) => m.id === mask.id ? { ...m, [prop]: Math.min(100, m[prop] + 2) } : m);
-                    updateSelectedClip({ masks: updated });
-                  }} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                    <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-                  </Pressable>
-                  <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600", width: 30, textAlign: "center" }}>{Math.round(mask[prop])}%</Text>
-                </View>
-              );
-            })}
-          </View>
-        ))}
+                );
+              })}
+            </View>
+          );
+        })}
 
         <ChromaKeyControls colors={colors} settings={clip.chromaKey} onChange={(chromaKey) => updateSelectedClip({ chromaKey })} />
 
@@ -288,6 +366,31 @@ export function MaskPanel({ colors, styles, onApply, clip, selectedClipId, updat
     </ScrollView>
   );
 }
+
+const maskStyles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12, gap: 8 },
+  title: { marginBottom: 0 },
+  countBadge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  countText: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  addRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
+  addButton: { flex: 1, minHeight: TOUCH_SIZE },
+  note: { fontSize: 12, lineHeight: 18, marginBottom: 8 },
+  card: { marginBottom: 12, padding: 10, borderRadius: 10, borderWidth: 1 },
+  cardHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
+  cardTitle: { flex: 1, fontSize: 13, fontWeight: "700" },
+  control: {
+    minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE,
+    borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center",
+  },
+  chip: { paddingHorizontal: 10 },
+  label: { fontSize: 12, fontWeight: "600" },
+  presets: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 },
+  stepperRow: { marginBottom: 8 },
+  stepperLabel: { width: 38 },
+  stepButton: { width: TOUCH_SIZE, height: TOUCH_SIZE, borderRadius: TOUCH_SIZE / 2 },
+  step: { fontSize: 18, fontWeight: "700" },
+  stepperValue: { width: 38, fontSize: 12, fontWeight: "600", textAlign: "right", fontVariant: ["tabular-nums"] },
+});
 
 export function FxControlPanel({ colors, styles, clip, selectedClipId }: ClipPanelProps) {
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);

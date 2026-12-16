@@ -1,12 +1,15 @@
-import type { Dispatch, SetStateAction } from "react";
+import { Fragment, type Dispatch, type SetStateAction } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
+import Svg, { Ellipse, Rect } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
-import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
+import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
+import { readableTextOn } from "@/lib/editor-layout";
+import { computeMaskOverlayRects, type MaskOverlayRect } from "@/lib/mask-overlay";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
@@ -50,6 +53,8 @@ type EditorPreviewProps = {
    * The native frames already carry the look, so the paused frame and the filter tint are not drawn.
    */
   nativePreviewSessionId?: string | null;
+  /** Position guide for the selected clip's masks, shown while the mask panel is open. */
+  maskOverlay?: { masks: readonly ClipMask[]; visible: boolean };
 };
 
 export function EditorPreview({
@@ -58,7 +63,7 @@ export function EditorPreview({
   player, isPlaying, togglePlay, pausedImage, selectedFilter, filterIntensity,
   textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
   textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers, minHeight,
-  nativePreviewSessionId = null,
+  nativePreviewSessionId = null, maskOverlay,
 }: EditorPreviewProps) {
   const nativeSurface = nativePreviewSessionId !== null;
   const filterOverlay = nativeSurface ? undefined : FILTERS.find((f) => f.id === selectedFilter);
@@ -87,6 +92,10 @@ export function EditorPreview({
   })();
   // Follow VideoView in the same commit (without videoFrame it fills the container); onLayout bounds arrive one frame late.
   const pausedFrameStyle = videoFrame ?? StyleSheet.absoluteFill;
+  // Without a project ratio the video fills the container, so the mask guide uses the container bounds.
+  const overlayBounds = videoFrame ?? (previewSize && previewSize.width > 0 && previewSize.height > 0
+    ? { left: 0, top: 0, width: previewSize.width, height: previewSize.height }
+    : null);
 
   return (
     <View onLayout={onLayout} style={[
@@ -280,6 +289,9 @@ export function EditorPreview({
           <Text style={{ fontSize: 36 }}>{stk.emoji}</Text>
         </View>
       ))}
+      {!isFullscreenPreview && maskOverlay?.visible && overlayBounds && (
+        <MaskFrameOverlay masks={maskOverlay.masks} frame={overlayBounds} />
+      )}
       {/* Status badges (speed / volume / muted) */}
       <View style={styles.previewBadges} pointerEvents="none">
         {effectivePlayerState.speed !== 1.0 && (
@@ -332,6 +344,87 @@ export function EditorPreview({
           </View>
         )}
       </Pressable>
+    </View>
+  );
+}
+
+const MASK_OUTLINE = { normal: "#00E5FF", inverted: "#FF6B6B" } as const;
+/** Dark underlay so the dashed outline stays visible on bright footage. */
+const MASK_HALO = "rgba(0,0,0,0.6)";
+const MASK_BADGE = { width: 56, height: 18 } as const;
+
+function MaskOutline({ rect, inset, stroke, strokeWidth, dash }: {
+  rect: MaskOverlayRect;
+  inset: { x: number; y: number };
+  stroke: string;
+  strokeWidth: number;
+  dash?: string;
+}) {
+  const width = rect.width - inset.x * 2;
+  const height = rect.height - inset.y * 2;
+  if (width <= 0 || height <= 0) return null;
+  const x = rect.left + inset.x;
+  const y = rect.top + inset.y;
+  const line = { fill: "none", stroke, strokeWidth, strokeDasharray: dash };
+  // A real ellipse, as the export draws it: a rounded View would be a capsule when width !== height.
+  return rect.shape === "ellipse"
+    ? <Ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2} {...line} />
+    : <Rect x={x} y={y} width={width} height={height} {...line} />;
+}
+
+function MaskFrameOverlay({ masks, frame }: {
+  masks: readonly ClipMask[];
+  frame: { left: number; top: number; width: number; height: number };
+}) {
+  const rects = computeMaskOverlayRects(masks, frame.width, frame.height);
+  // Inset by half the stroke so a full-frame mask keeps its whole outline.
+  const edge = { x: 1, y: 1 };
+  return (
+    <View
+      testID="mask-overlay"
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", left: frame.left, top: frame.top, width: frame.width, height: frame.height, overflow: "hidden" }}
+    >
+      <Svg width={frame.width} height={frame.height}>
+        {rects.map((rect) => {
+          const color = rect.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
+          return (
+            <Fragment key={rect.id}>
+              <MaskOutline rect={rect} inset={edge} stroke={MASK_HALO} strokeWidth={4} />
+              <MaskOutline rect={rect} inset={edge} stroke={color} strokeWidth={2} dash="6 4" />
+              {(rect.featherInsetX > 0 || rect.featherInsetY > 0) && (
+                <MaskOutline rect={rect} inset={{ x: rect.featherInsetX, y: rect.featherInsetY }} stroke={color} strokeWidth={1} dash="2 4" />
+              )}
+            </Fragment>
+          );
+        })}
+      </Svg>
+      {rects.map((rect, order) => {
+        const color = rect.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
+        // Masks sharing a corner (every new mask starts centred) stack their badges instead of hiding them.
+        const stacked = rects.slice(0, order).filter((other) => other.left === rect.left && other.top === rect.top).length;
+        return (
+          <View
+            key={rect.id}
+            style={{
+              position: "absolute",
+              left: Math.max(0, Math.min(rect.left + 4, frame.width - MASK_BADGE.width)),
+              top: Math.max(0, Math.min(rect.top + 4 + stacked * (MASK_BADGE.height + 2), frame.height - MASK_BADGE.height)),
+              height: MASK_BADGE.height,
+              paddingHorizontal: 6,
+              borderRadius: MASK_BADGE.height / 2,
+              backgroundColor: color,
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: readableTextOn(color), fontSize: 10, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+              #{rect.index + 1}{rect.inverted ? " 反転" : ""}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
