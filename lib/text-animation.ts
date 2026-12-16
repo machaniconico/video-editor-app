@@ -9,7 +9,7 @@
  * Everything here is a pure function of its arguments: the same input always gives the same output.
  * The RenderPlan wire format is untouched; this module only feeds the live preview and editor panels.
  */
-import type { TextAnimation, TextAnimationType, TextOverlay } from "./editor-context";
+import type { TextAnimation, TextAnimationEasing, TextAnimationType, TextOverlay } from "./editor-context";
 
 // ---------------------------------------------------------------------------
 // Word highlight style + presets
@@ -199,6 +199,44 @@ const SCALE_SWING = 0.6;
 const clamp01 = (value: number): number => (value <= 0 ? 0 : value >= 1 ? 1 : value);
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 const easeInCubic = (t: number): number => t ** 3;
+const SPRING_C1 = 1.70158;
+const SPRING_C3 = SPRING_C1 + 1;
+const easeOutBack = (t: number): number => 1 + SPRING_C3 * (t - 1) ** 3 + SPRING_C1 * (t - 1) ** 2;
+
+/** Selectable text motion curves shown in the editor. */
+export const TEXT_ANIMATION_EASINGS: readonly { id: TextAnimationEasing; label: string }[] = [
+  { id: "ease-out", label: "イーズアウト" },
+  { id: "ease-in-out", label: "滑らか" },
+  { id: "linear", label: "リニア" },
+  { id: "spring", label: "スプリング" },
+];
+
+/** Easing an animation uses when `easing` is omitted; matches what `evaluateTextAnimation` renders. */
+export function defaultEasingForAnimation(type: TextAnimationType): TextAnimationEasing {
+  return type === "fade-in" || type === "fade-out" || type === "typewriter" || type === "bounce" ? "linear" : "ease-out";
+}
+
+/**
+ * Maps linear phase presence (0 → 1) through a text motion curve.
+ * `out` flips the spring so exits mirror entrances; spring intentionally overshoots slightly.
+ * Omitted / unknown curves keep the legacy ease-out motion.
+ */
+export function applyTextEasing(easing: TextAnimationEasing | undefined, presence: number, out: boolean): number {
+  const p = Number.isNaN(presence) ? 0 : clamp01(presence);
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  switch (easing) {
+    case "linear":
+      return p;
+    case "ease-in-out":
+      return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    case "spring":
+      return out ? 1 - easeOutBack(1 - p) : easeOutBack(p);
+    case "ease-out":
+    default:
+      return out ? 1 - easeInCubic(1 - p) : easeOutCubic(p);
+  }
+}
 
 function easeOutBounce(t: number): number {
   const n1 = 7.5625;
@@ -251,10 +289,12 @@ export function resolveDurations(overlay: TextAnimationInput, clipDuration: numb
  * State of one animation phase. `raw` is the linear presence 0 → 1 (0 = hidden/start pose,
  * 1 = at rest); `out` flips the travel direction of directional types.
  */
-function phaseState(type: TextAnimationType, raw: number, out: boolean, timeSec: number, codePoints: number): EvaluatedTextAnimation {
+function phaseState(
+  type: TextAnimationType, raw: number, out: boolean, timeSec: number, codePoints: number, easing?: TextAnimationEasing,
+): EvaluatedTextAnimation {
   const presence = clamp01(raw);
   if (type === "none" || presence >= 1) return { ...REST };
-  const eased = out ? 1 - easeInCubic(1 - presence) : easeOutCubic(presence);
+  const eased = applyTextEasing(easing, presence, out);
   const away = 1 - eased; // 0 at rest, 1 at the start pose
   const softOpacity = clamp01(presence * 3);
   const state: EvaluatedTextAnimation = { ...REST };
@@ -263,16 +303,20 @@ function phaseState(type: TextAnimationType, raw: number, out: boolean, timeSec:
   switch (type) {
     case "fade-in":
     case "fade-out":
-      state.opacity = presence;
+      state.opacity = easing === undefined ? presence : clamp01(eased);
       break;
     case "typewriter":
       // ceil: once the phase has started the leading grapheme shows, and the last one is revealed before the phase ends.
-      state.visibleCodePoints = codePoints > 0 ? Math.ceil(codePoints * presence) : null;
+      const revealProgress = easing !== undefined ? clamp01(eased) : presence;
+      state.visibleCodePoints = codePoints > 0 ? Math.ceil(codePoints * revealProgress) : null;
       break;
-    case "bounce":
-      state.translateY = -BOUNCE_DROP_PX * (1 - easeOutBounce(presence));
+    case "bounce": {
+      // Omitted easing keeps the legacy linear-time bounce (easeOutBounce already shapes the motion).
+      const bounceProgress = easing !== undefined ? clamp01(eased) : presence;
+      state.translateY = -BOUNCE_DROP_PX * (1 - easeOutBounce(bounceProgress));
       state.opacity = softOpacity;
       break;
+    }
     case "slide-up":
       state.translateY = sign * SLIDE_DISTANCE_PX * away;
       state.opacity = softOpacity;
@@ -290,18 +334,18 @@ function phaseState(type: TextAnimationType, raw: number, out: boolean, timeSec:
       state.opacity = softOpacity;
       break;
     case "scale-up":
-      // Enters growing from small; exits growing away.
-      state.scale = out ? 1 + SCALE_SWING * away : 1 - SCALE_SWING * away;
+      // Enters growing from small; exits growing away. Spring overshoot must never reach zero / negative.
+      state.scale = Math.max(0.05, out ? 1 + SCALE_SWING * away : 1 - SCALE_SWING * away);
       state.opacity = softOpacity;
       break;
     case "scale-down":
       // Enters shrinking from large; exits shrinking away.
-      state.scale = out ? 1 - SCALE_SWING * away : 1 + SCALE_SWING * away;
+      state.scale = Math.max(0.05, out ? 1 - SCALE_SWING * away : 1 + SCALE_SWING * away);
       state.opacity = softOpacity;
       break;
     case "rotate-in":
       state.rotationDeg = -sign * ROTATE_IN_DEG * away;
-      state.scale = 1 - 0.3 * away;
+      state.scale = Math.max(0.05, 1 - 0.3 * away);
       state.opacity = softOpacity;
       break;
     case "glitch": {
@@ -344,10 +388,10 @@ export function evaluateTextAnimation(overlay: TextAnimationInput, timeSec: numb
   const codePoints = countGraphemes(overlay.text);
 
   if (inDur > 0 && elapsed < inDur) {
-    return phaseState(inType, elapsed / inDur, false, timeSec, codePoints);
+    return phaseState(inType, elapsed / inDur, false, timeSec, codePoints, overlay.animationIn?.easing);
   }
   if (outDur > 0 && elapsed > clipDuration - outDur) {
-    return phaseState(outType, (clipDuration - elapsed) / outDur, true, timeSec, codePoints);
+    return phaseState(outType, (clipDuration - elapsed) / outDur, true, timeSec, codePoints, overlay.animationOut?.easing);
   }
   return { ...REST };
 }

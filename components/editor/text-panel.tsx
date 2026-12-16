@@ -9,8 +9,9 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import { exportableCaptionOverlays, isCaptionOverlay, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
 import type { CaptionLanguage } from "@/lib/whisper-captions";
 import { TEXT_ANIMATION_PRESETS, FONT_FAMILIES, TEXT_TEMPLATES } from "@/lib/editor-context";
-import type { TextAlignment, TextOverlay as TextOverlayType } from "@/lib/editor-context";
+import type { TextAlignment, TextAnimationEasing, TextAnimationType, TextOverlay as TextOverlayType } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { defaultEasingForAnimation, TEXT_ANIMATION_EASINGS } from "@/lib/text-animation";
 
 // Text colors
 const TEXT_COLORS = [
@@ -58,6 +59,61 @@ type TextPanelStyles = {
   applyBtn: ViewStyle;
   applyBtnText: TextStyle;
 };
+
+type EasingChipRowProps = {
+  colors: ThemeColorPalette;
+  label: string;
+  animationType: TextAnimationType;
+  selected: TextAnimationEasing | undefined;
+  onSelect: (easing: TextAnimationEasing) => void;
+};
+
+/** Compact horizontal row of motion-curve chips for one animation phase. */
+function EasingChipRow({ colors, label, animationType, selected, onSelect }: EasingChipRowProps) {
+  const effectiveSelected = selected ?? defaultEasingForAnimation(animationType);
+  const activeId = effectiveSelected;
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 4 }}>{label}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {TEXT_ANIMATION_EASINGS.map((easing) => {
+            const isActive = activeId === easing.id;
+            return (
+              <Pressable
+                key={easing.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${label} ${easing.label}`}
+                accessibilityState={{ selected: isActive }}
+                onPress={() => {
+                  onSelect(easing.id);
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }}
+                style={({ pressed }) => [
+                  {
+                    minHeight: 44,
+                    justifyContent: "center",
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    borderWidth: 1.5,
+                    borderColor: isActive ? colors.primary : colors.border,
+                    backgroundColor: isActive ? colors.primary : "transparent",
+                  },
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <Text style={{ color: isActive ? readableTextOn(colors.primary) : colors.foreground, fontSize: 12, fontWeight: isActive ? "600" : "400" }}>
+                  {easing.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
 
 type TextPanelProps = {
   colors: ThemeColorPalette;
@@ -562,8 +618,13 @@ export function TextPanel({
                     <Pressable
                       key={`in-${anim.type}`}
                       onPress={() => {
+                        const previous = selectedOverlay.animationIn;
                         updateSelectedText({
-                          animationIn: anim.type === "none" ? undefined : { type: anim.type, duration: selectedOverlay.animationIn?.duration ?? 0.5 },
+                          animationIn: anim.type === "none" ? undefined : {
+                            type: anim.type,
+                            duration: previous?.duration ?? 0.5,
+                            ...(previous?.easing ? { easing: previous.easing } : {}),
+                          },
                         });
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                       }}
@@ -582,12 +643,23 @@ export function TextPanel({
               </View>
             </ScrollView>
             {selectedOverlay.animationIn && (
-              <AnimationDurationStepper
-                colors={colors}
-                label="入場の長さ"
-                value={selectedOverlay.animationIn.duration}
-                onChange={(duration) => updateSelectedText({ animationIn: { ...selectedOverlay.animationIn!, duration } })}
-              />
+              <>
+                <AnimationDurationStepper
+                  colors={colors}
+                  label="入場の長さ"
+                  value={selectedOverlay.animationIn.duration}
+                  onChange={(duration) => updateSelectedText({ animationIn: { ...selectedOverlay.animationIn!, duration } })}
+                />
+                {selectedOverlay.animationIn.type !== "none" && (
+                  <EasingChipRow
+                    colors={colors}
+                    label="入場のイージング"
+                    animationType={selectedOverlay.animationIn.type}
+                    selected={selectedOverlay.animationIn.easing}
+                    onSelect={(easing) => updateSelectedText({ animationIn: { ...selectedOverlay.animationIn!, easing } })}
+                  />
+                )}
+              </>
             )}
 
             {/* Animation Out */}
@@ -600,8 +672,13 @@ export function TextPanel({
                     <Pressable
                       key={`out-${anim.type}`}
                       onPress={() => {
+                        const previous = selectedOverlay.animationOut;
                         updateSelectedText({
-                          animationOut: anim.type === "none" ? undefined : { type: anim.type, duration: selectedOverlay.animationOut?.duration ?? 0.5 },
+                          animationOut: anim.type === "none" ? undefined : {
+                            type: anim.type,
+                            duration: previous?.duration ?? 0.5,
+                            ...(previous?.easing ? { easing: previous.easing } : {}),
+                          },
                         });
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                       }}
@@ -620,12 +697,23 @@ export function TextPanel({
               </View>
             </ScrollView>
             {selectedOverlay.animationOut && (
-              <AnimationDurationStepper
-                colors={colors}
-                label="退場の長さ"
-                value={selectedOverlay.animationOut.duration}
-                onChange={(duration) => updateSelectedText({ animationOut: { ...selectedOverlay.animationOut!, duration } })}
-              />
+              <>
+                <AnimationDurationStepper
+                  colors={colors}
+                  label="退場の長さ"
+                  value={selectedOverlay.animationOut.duration}
+                  onChange={(duration) => updateSelectedText({ animationOut: { ...selectedOverlay.animationOut!, duration } })}
+                />
+                {selectedOverlay.animationOut.type !== "none" && (
+                  <EasingChipRow
+                    colors={colors}
+                    label="退場のイージング"
+                    animationType={selectedOverlay.animationOut.type}
+                    selected={selectedOverlay.animationOut.easing}
+                    onSelect={(easing) => updateSelectedText({ animationOut: { ...selectedOverlay.animationOut!, easing } })}
+                  />
+                )}
+              </>
             )}
 
             {/* Word highlight (karaoke) */}

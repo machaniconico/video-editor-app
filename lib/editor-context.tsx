@@ -163,10 +163,14 @@ export type TextAnimationType =
   | "glitch"
   | "wave";
 
+export type TextAnimationEasing = "ease-out" | "ease-in-out" | "linear" | "spring";
+
 export interface TextAnimation {
   type: TextAnimationType;
   /** Duration of the animation in seconds */
   duration: number;
+  /** Optional motion curve. Omitted keeps the legacy ease-out motion. */
+  easing?: TextAnimationEasing;
 }
 
 export interface TextOutline {
