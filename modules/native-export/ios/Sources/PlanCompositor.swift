@@ -46,6 +46,8 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   // Layers 1... only: how this picture meets the result below it (fx.blend). nil is source-over.
   let blend: LayerBlend?
   let masks: [SegmentMask]?
+  let polyMasks: [PolyMask]?
+  var hasMasks: Bool { masks != nil || polyMasks != nil }
   let enablePostProcessing = false
   let containsTweening = true
   let passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -63,10 +65,12 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   init(range: CMTimeRange, source: Source?, geom: Geom? = nil, cube: Data? = nil, chroma: ChromaKey? = nil,
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
-       fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil, masks: [SegmentMask]? = nil) {
+       fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil, masks: [SegmentMask]? = nil,
+       polyMasks: [PolyMask]? = nil) {
     self.fade = fade
     self.blend = blend
     self.masks = masks
+    self.polyMasks = polyMasks
     self.overlays = overlays
     self.requiresFrame = requiresFrame
     self.timeRange = range
@@ -86,7 +90,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
              overlays: [PlanInstruction]? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
                     chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
-                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend, masks: masks)
+                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend, masks: masks, polyMasks: polyMasks)
   }
 }
 
@@ -145,7 +149,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       guard let rendered = Self.picture(for: held.picture, input: CIImage(cvPixelBuffer: buffer),
                                         transform: orientation, bounds: bounds, time: held.at) else {
-        request.finish(with: ExportFailure("E_ENCODER", held.picture.masks != nil
+        request.finish(with: ExportFailure("E_ENCODER", held.picture.hasMasks
           ? "Could not apply the mask" : held.picture.chroma != nil
           ? "Could not apply the chroma key" : "Could not apply the held frame's color table"))
         return
@@ -157,7 +161,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
                                  overlayInputs: overlayInputs) else {
       let keyed = instruction.chroma != nil || instruction.overlays.contains { $0.chroma != nil }
       let blended = instruction.overlays.contains { $0.blend != nil }
-      let masked = instruction.masks != nil || instruction.overlays.contains { $0.masks != nil }
+      let masked = instruction.hasMasks || instruction.overlays.contains { $0.hasMasks }
       request.finish(with: ExportFailure("E_ENCODER", masked ? "Could not apply the mask" : keyed
         ? "Could not apply the chroma key" : blended ? "Could not apply the blend mode" : "Could not apply the color table"))
       return
@@ -319,6 +323,10 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       if let masks = instruction.masks {
         guard let masked = MaskKernel.masked(fitted, masks: masks, rect: pictureRect, time: time) else { return nil }
+        fitted = masked
+      }
+      if let polygons = instruction.polyMasks {
+        guard let masked = MaskPolyKernel.masked(fitted, masks: polygons, rect: pictureRect) else { return nil }
         fitted = masked
       }
       var picture: CIImage? = fitted

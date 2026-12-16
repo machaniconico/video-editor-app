@@ -101,7 +101,7 @@ class PlanV2MaskTest {
 
   /** SPEC 10.4 E16. */
   private val sixteenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
     "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -144,11 +144,11 @@ class PlanV2MaskTest {
     assertEquals(sixteenCapabilities, vectorCapabilities)
     assertEquals(vectorCapabilities, PlanParser.capabilities)
     assertEquals(sixteenCapabilities, PlanParser.capabilities)
-    assertEquals(17, PlanParser.capabilities.size)
+    assertEquals(18, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
     assertEquals("fx.chroma", PlanParser.capabilities[4])
     assertEquals("fx.mask", PlanParser.capabilities[5])
-    assertEquals("geom.crop", PlanParser.capabilities[6])
+    assertEquals("geom.crop", PlanParser.capabilities[7])
   }
 
   @Test fun `MK-01 the vector file has the required size and ids`() {

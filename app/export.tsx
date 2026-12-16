@@ -43,6 +43,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "fx.blend": "ブレンドモード",
   "fx.chroma": "クロマキー（背景透過）",
   "fx.mask": "マスク",
+  "fx.mask.poly": "カスタムマスク（多角形）",
   "geom.crop": "クロップ",
   "geom.flip": "反転",
   "key.mask": "マスクのアニメーション・回転",

@@ -50,7 +50,8 @@ internal data class Segment(
   val duck: AudioDuck? = null,
   // Video segments of layers 1.. of a v2 plan only (fx.blend). Null is normal (source-over).
   val blend: LayerBlend? = null,
-  val masks: List<SegmentMask>? = null
+  val masks: List<SegmentMask>? = null,
+  val polyMasks: List<PolyMask>? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -85,7 +86,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, MaskPolyMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -154,7 +155,8 @@ internal object PlanParser {
         }
         if (overlays.any { layer -> layer.any { it.blend != null } }) add(BlendMath.FEATURE)
         if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
-        if (allVideo.any { it.masks != null }) add(MaskMath.FEATURE)
+        if (allVideo.any { it.masks != null || it.polyMasks != null }) add(MaskMath.FEATURE)
+        if (allVideo.any { it.polyMasks != null }) add(MaskPolyMath.FEATURE)
         if (allVideo.any { it.masks?.any(MaskMath::usesKey) == true }) add(MaskMath.KEY_FEATURE)
         if (allVideo.any { it.opacity != null }) add("key.opacity")
         if (allVideo.any { it.transform != null }) add("key.transform")
@@ -363,7 +365,7 @@ internal object PlanParser {
       if (!v2 && !audio) {
         val entries = segment.get("masks")
         if (entries != null && entries.isJsonArray && entries.asJsonArray.any {
-            it.isJsonObject && (it.asJsonObject.has("rotation") || it.asJsonObject.has("keyframes"))
+            it.isJsonObject && (it.asJsonObject.has("rotation") || it.asJsonObject.has("keyframes") || it.asJsonObject.has("points"))
           }) throw invalid()
       }
       val masks = if (v2 && segment.has("masks")) {
@@ -419,7 +421,7 @@ internal object PlanParser {
         parseDuck(segment.get("duck"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks?.first, masks?.second)
     }
   }
 
@@ -488,19 +490,41 @@ internal object PlanParser {
     }
   }
 
-  private fun parseMasks(value: JsonElement): List<SegmentMask> {
+  private fun parseMasks(value: JsonElement): Pair<List<SegmentMask>?, List<PolyMask>?> {
     if (!value.isJsonArray || value.asJsonArray.size() !in 1..MaskMath.MAX_MASKS) throw invalid()
-    return value.asJsonArray.map { entry ->
-      if (!entry.isJsonObject || entry.asJsonObject.keySet() - "rotation" - "keyframes" != maskKeys) throw invalid()
+    val boxes = mutableListOf<SegmentMask>()
+    val polygons = mutableListOf<PolyMask>()
+    var total = 0
+    for (entry in value.asJsonArray) {
+      if (!entry.isJsonObject) throw invalid()
       val data = entry.asJsonObject
-      val shape = MaskShape.fromWire(data.string("shape")) ?: throw invalid()
+      val name = data.string("shape")
       fun percent(key: String, limit: Double = 100.0): Double =
         (data.number(key) + 0.0).also { if (it !in 0.0..limit) throw invalid() }
-      SegmentMask(shape, percent("x"), percent("y"), percent("width"), percent("height"),
+      if (name == "custom") {
+        if (data.keySet() != setOf("shape", "feather", "inverted", "points")) throw invalid()
+        val pairs = data.get("points")
+        if (!pairs.isJsonArray || pairs.asJsonArray.size() !in MaskPolyMath.MIN_POINTS..MaskPolyMath.MAX_POINTS) throw invalid()
+        total += pairs.asJsonArray.size()
+        if (total > MaskPolyMath.MAX_SEGMENT_POINTS) throw invalid()
+        val points = pairs.asJsonArray.map { pair ->
+          if (!pair.isJsonArray || pair.asJsonArray.size() != 2) throw invalid()
+          val x = number(pair.asJsonArray[0]) + 0.0
+          val y = number(pair.asJsonArray[1]) + 0.0
+          if (x !in 0.0..100.0 || y !in 0.0..100.0) throw invalid()
+          MaskPoint(x, y)
+        }
+        polygons += PolyMask(points, percent("feather", 50.0), data.bool("inverted"))
+        continue
+      }
+      if (data.keySet() - "rotation" - "keyframes" != maskKeys) throw invalid()
+      val shape = MaskShape.fromWire(name) ?: throw invalid()
+      boxes += SegmentMask(shape, percent("x"), percent("y"), percent("width"), percent("height"),
         percent("feather", 50.0), data.bool("inverted"),
         if (data.has("rotation")) data.maskRotation() else null,
         if (data.has("keyframes")) parseMaskKeys(data.get("keyframes")) else null)
     }
+    return boxes.takeIf { it.isNotEmpty() } to polygons.takeIf { it.isNotEmpty() }
   }
 
   private val chromaKeys = setOf("color", "similarity", "smoothness", "spill")

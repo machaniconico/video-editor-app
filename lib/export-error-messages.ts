@@ -128,6 +128,14 @@ export function formatExportError(error: unknown): ExportErrorMessage {
       canRetry: false,
     };
   }
+  if (error instanceof PlanError && error.code === "MASK_POINT_LIMIT") {
+    return {
+      title: "マスクの頂点が多すぎます",
+      message: "カスタムマスクの頂点は 1 つにつき 16 個、1 つのクリップの合計で 32 個までです。",
+      recoveryHint: "頂点を減らすか、使わないカスタムマスクを削除してから、もう一度お試しください。",
+      canRetry: false,
+    };
+  }
   if (error instanceof PlanError && error.code === "MASK_LIMIT") {
     return {
       title: "マスクが多すぎます",

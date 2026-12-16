@@ -1196,8 +1196,8 @@ describe("共有ベクタの整合 (AD-J-28)", () => {
 
   it("AD-J-28 capabilities が 14 名、plans.valid の duck / requires / effects が整合、canonical_duck が §3.3 の文字列", () => {
     const vectors = loadVectors();
-    expect(vectors.capabilities).toStrictEqual([...FOURTEEN, "fx.blend", "fx.mask", "key.mask"].sort());
-    expect(vectors.capabilities).toHaveLength(17);
+    expect(vectors.capabilities).toStrictEqual([...FOURTEEN, "fx.blend", "fx.mask", "fx.mask.poly", "key.mask"].sort());
+    expect(vectors.capabilities).toHaveLength(18);
     expect([...vectors.capabilities].sort()).toStrictEqual(vectors.capabilities);
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
     expect(vectors.maxPoints).toBe(8192);

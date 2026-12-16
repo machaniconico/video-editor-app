@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-mask-spec.md sections 3 to 6 and 11, hand transcribed by scripts/gen-mask-vectors.mjs (node built-ins only, never lib/)",
-  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
+  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
   "shapes": ["rectangle","ellipse"],
   "limits": {
     "maxMasks": 8,

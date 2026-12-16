@@ -98,7 +98,7 @@ class PlanV2MaskKeyframeTest {
   }
 
   private val seventeenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -148,10 +148,10 @@ float maskCoverage(vec2 uv, vec4 box, vec3 opt) {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(seventeenCapabilities, vectorCapabilities)
     assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(17, PlanParser.capabilities.size)
+    assertEquals(18, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals(8, PlanParser.capabilities.indexOf("key.mask"))
-    assertEquals(9, PlanParser.capabilities.indexOf("key.opacity"))
+    assertEquals(9, PlanParser.capabilities.indexOf("key.mask"))
+    assertEquals(10, PlanParser.capabilities.indexOf("key.opacity"))
   }
 
   @Test fun `KM-02 feature name and keyframe limit`() {

@@ -2,14 +2,14 @@ import { type Dispatch, type SetStateAction } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from "react-native";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
-import Svg, { G, Ellipse, Rect } from "react-native-svg";
+import Svg, { G, Ellipse, Polygon, Rect } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import { readableTextOn } from "@/lib/editor-layout";
-import { computeMaskOverlayRects, type MaskOverlayRect } from "@/lib/mask-overlay";
+import { computeMaskOverlayPolygons, computeMaskOverlayRects, type MaskOverlayRect } from "@/lib/mask-overlay";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
@@ -378,6 +378,11 @@ function MaskFrameOverlay({ masks, frame, timeSec }: {
   frame: { left: number; top: number; width: number; height: number };
 }) {
   const rects = computeMaskOverlayRects(masks, frame.width, frame.height, timeSec);
+  const polygons = computeMaskOverlayPolygons(masks, frame.width, frame.height);
+  const badges = [...rects, ...polygons.map((poly) => ({
+    ...poly, left: Math.min(...poly.points.map((p) => p.x)), top: Math.min(...poly.points.map((p) => p.y)),
+  }))].sort((a, b) => a.index - b.index);
+  const svgPoints = (points: { x: number; y: number }[]) => points.map(({ x, y }) => `${x},${y}`).join(" ");
   // Inset by half the stroke so a full-frame mask keeps its whole outline.
   const edge = { x: 1, y: 1 };
   return (
@@ -403,11 +408,23 @@ function MaskFrameOverlay({ masks, frame, timeSec }: {
             </G>
           );
         })}
+        {polygons.map((poly) => {
+          const color = poly.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
+          const points = svgPoints(poly.points);
+          return (
+            <G key={poly.id}>
+              <Polygon points={points} fill="none" stroke={MASK_HALO} strokeWidth={4} />
+              <Polygon points={points} fill="none" stroke={color} strokeWidth={2} strokeDasharray="6 4" />
+              {poly.featherPoints && <Polygon points={svgPoints(poly.featherPoints)} fill="none"
+                stroke={color} strokeWidth={1} strokeDasharray="2 4" />}
+            </G>
+          );
+        })}
       </Svg>
-      {rects.map((rect, order) => {
+      {badges.map((rect, order) => {
         const color = rect.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
         // Masks sharing a corner (every new mask starts centred) stack their badges instead of hiding them.
-        const stacked = rects.slice(0, order).filter((other) => other.left === rect.left && other.top === rect.top).length;
+        const stacked = badges.slice(0, order).filter((other) => other.left === rect.left && other.top === rect.top).length;
         return (
           <View
             key={rect.id}

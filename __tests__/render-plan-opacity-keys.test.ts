@@ -530,7 +530,7 @@ describe("共有ベクトル (KO-VEC)", () => {
     const vectors = JSON.parse(readFileSync(path, "utf8")) as VectorFile;
     const { opacityAt } = loadOpacity();
 
-    expect(vectors.capabilities).toStrictEqual(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
+    expect(vectors.capabilities).toStrictEqual(["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"]);
     expect(vectors.samples.exact.length).toBeGreaterThan(0);
     expect(vectors.samples.approx.length).toBeGreaterThan(0);
     for (const sample of vectors.samples.exact) {

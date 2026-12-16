@@ -45,6 +45,7 @@ internal class GeometryEffect(
   // `backdrop`, so the trailing-lambda call sites are unchanged.
   private val blend: LayerBlend? = null,
   private val masks: List<SegmentMask>? = null,
+  private val polyMasks: List<PolyMask>? = null,
   private val maskTime: (Long) -> Double = { it / 1_000_000.0 },
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
@@ -54,7 +55,7 @@ internal class GeometryEffect(
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     GeometryShaderProgram(
-      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks, maskTime
+      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks, polyMasks, maskTime
     )
 
   companion object {
@@ -81,6 +82,7 @@ private class GeometryShaderProgram(
   private val backdrop: LayerBackdrop,
   private val blend: LayerBlend?,
   private val masks: List<SegmentMask>?,
+  private val polyMasks: List<PolyMask>?,
   private val maskTime: (Long) -> Double
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val rotated = masks?.any(MaskMath::usesKey) == true
@@ -103,7 +105,24 @@ private class GeometryShaderProgram(
       crop = floatArrayOf(
         layout.crop.x.toFloat(), layout.crop.y.toFloat(), layout.crop.width.toFloat(), layout.crop.height.toFloat()
       )
-      if (rotated) maskAspect = layout.dest.width / layout.dest.height
+      if (rotated || polyMasks != null) maskAspect = layout.dest.width / layout.dest.height
+      try {
+        polyMasks?.forEachIndexed { i, mask ->
+          val u = MaskPolyMath.uniforms(mask, maskAspect)
+          program.setFloatsUniform("uPolyOpt$i", floatArrayOf(
+            u.band.toFloat(), if (u.inverted) 1f else 0f, u.aspect.toFloat()
+          ))
+          u.points.chunked(2).forEachIndexed { j, pair ->
+            val a = pair.first()
+            val b = pair.last()
+            program.setFloatsUniform("uPoly${i}_$j", floatArrayOf(
+              a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat()
+            ))
+          }
+        }
+      } catch (failure: Exception) {
+        throw VideoFrameProcessingException(failure)
+      }
       dest = floatArrayOf(
         layout.dest.x.toFloat(), layout.dest.y.toFloat(), layout.dest.width.toFloat(), layout.dest.height.toFloat()
       )
@@ -205,7 +224,9 @@ private class GeometryShaderProgram(
         LayerBackdrop.Transparent -> TRANSPARENT_FRAGMENT_SHADER
         is LayerBackdrop.Picture -> if (blend != null) BLEND_PICTURE_FRAGMENT_SHADER else PICTURE_FRAGMENT_SHADER
       }
-      GlProgram(VERTEX_SHADER, if (masks == null) fragment else maskedFragment(fragment, masks.size, rotated))
+      val base = if (masks == null) fragment else maskedFragment(fragment, masks.size, rotated)
+      val source = if (polyMasks == null) base else MaskPolyGlsl.fragment(base, polyMasks.map { it.points.size }, masks != null)
+      GlProgram(VERTEX_SHADER, source)
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)
     }
