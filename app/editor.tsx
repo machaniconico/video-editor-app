@@ -207,37 +207,12 @@ export default function EditorScreen() {
   // Frame stepping / timeline seeking (rules: lib/editor-timing.ts)
   const [transport] = useState(() => createFrameTransport());
 
-  // True while the native realtime preview owns the screen (assigned below, once routing is known).
-  // Read by the delayed init so it never unmutes / rewinds the suspended expo player.
-  const expoSuspendedRef = useRef(false);
+  const initializePreviewRef = useRef<(() => void) | null>(null);
 
-  // Apply all effective player state on mount and whenever player changes
+  // Reapply the latest volume after the Web video element has had time to mount.
   useEffect(() => {
     if (!player) return;
-    const applyState = () => {
-      if (expoSuspendedRef.current) return;
-      try {
-        // playbackRate is not set here: on iOS assigning it starts playback. The speed effect
-        // below owns it, so this delayed callback cannot restore a stale value.
-        player.volume = effectivePlayerState.volume;
-        player.muted = effectivePlayerState.muted;
-      } catch (e) { /* ignore */ }
-      // Also apply to Web DOM video element
-      if (Platform.OS === "web") {
-        try {
-          const videos = document.querySelectorAll("video");
-          if (videos.length > 0) {
-            const videoEl = videos[0];
-            videoEl.volume = effectivePlayerState.volume;
-            videoEl.muted = effectivePlayerState.muted;
-          }
-        } catch (e) { /* ignore */ }
-      }
-      // This delayed rewind must not undo a frame step / seek the user already made.
-      if (!transport.hasSought(player)) seekToStart({ delayedInit: true });
-    };
-    // Delay slightly to ensure video element is mounted on Web
-    const timer = setTimeout(applyState, 300);
+    const timer = setTimeout(() => initializePreviewRef.current?.(), 300);
     return () => clearTimeout(timer);
   }, [player]);
 
@@ -305,12 +280,20 @@ export default function EditorScreen() {
   const realtime = useRealtimePreview(project);
   const routing = previewRouting(realtime.state, isPlaying);
   const nativePreview = routing.surface === "native" && realtime.controller !== null;
-  expoSuspendedRef.current = nativePreview;
   const {
-    effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
+    effectivePlayerState, applyPreviewVolume, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
     transportMap, timing, timeUnreadable, seekToStart,
     seekToTimelineTime: seekFallback, stepFrame: stepFallback, togglePlay: toggleFallback,
-  } = useEditorPlayback({ player, isPlaying, transport, project, tracks: playbackTracks, setCurrentPlaybackTime, suspended: nativePreview });
+  } = useEditorPlayback({
+    player, isPlaying, transport, project, tracks: playbackTracks,
+    currentPlaybackTime, setCurrentPlaybackTime, suspended: nativePreview,
+  });
+  initializePreviewRef.current = () => {
+    if (nativePreview) return;
+    applyPreviewVolume();
+    // Keep a frame step or seek already performed on this player.
+    if (!transport.hasSought(player)) seekToStart({ delayedInit: true });
+  };
   const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay } = useRoutedTransport({
     realtime, routing, player, transport, fallbackIsPlaying: isPlaying, currentPlaybackTime, setCurrentPlaybackTime,
     fallback: { togglePlay: toggleFallback, seekToTimelineTime: seekFallback, stepFrame: stepFallback },

@@ -559,7 +559,7 @@ function VolumeEnvelopeControls({ clip, currentPlaybackTime, onChange }: {
           style={clipStyles.half} disabled={!count} onPress={() => commit(undefined)} />
       </View>
       <Text style={{ color: secondary, fontSize: 13, lineHeight: 20 }}>
-        動画書き出しに反映されます(プレビュー音声・WAV 書き出しは未対応)
+        Web・Expo Video のプレビュー音声と動画書き出しに反映されます（WAV 書き出しは未対応）
       </Text>
     </View>
   );

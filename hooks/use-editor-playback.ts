@@ -8,6 +8,7 @@ import { applyPreviewRate, createFrameTransport, gateTimingByPreviewRate, readPl
 import { activeClipPlaybackRate, clipSpeed, mirrorReversedSourceTime, playingSourceAt, resolvePlaybackTimelinePosition, sanitizeSourceTime, timelineToSourceTime } from "@/lib/timeline-seek";
 import { resolveSlipSeek, type SlipSeek } from "@/lib/timeline-slip";
 import { seekVideoPlayer } from "@/lib/video-player-seek";
+import { evaluatePreviewAudioVolume } from "../lib/preview/preview-audio-volume";
 
 // Web: try a rate on a detached <video> first. expo-video stores any rate it is given while no
 // <video> is mounted and assigns it again on mount, where an unsupported one would throw.
@@ -35,6 +36,7 @@ type EditorPlaybackOptions = {
   transport: ReturnType<typeof createFrameTransport>;
   project: VideoProject | null;
   tracks: TimelineTrack[];
+  currentPlaybackTime?: number;
   setCurrentPlaybackTime: Dispatch<SetStateAction<number>>;
   /**
    * True while the realtime native preview is shown (SPEC 3A §10): position polling, trim seeks
@@ -44,20 +46,15 @@ type EditorPlaybackOptions = {
 };
 
 export function useEditorPlayback({
-  player, isPlaying, transport, project, tracks, setCurrentPlaybackTime, suspended = false,
+  player, isPlaying, transport, project, tracks, currentPlaybackTime = 0, setCurrentPlaybackTime, suspended = false,
 }: EditorPlaybackOptions) {
   // Read by the trim effect without re-running it when suspension ends.
   const suspendedRef = useRef(suspended);
   suspendedRef.current = suspended;
-  // Compute effective volume and speed from tracks
-  const effectivePlayerState = useMemo(() => {
+  const videoState = useMemo(() => {
     // Find the first visible video track (skip hidden ones)
     const videoTracks = tracks.filter((t) => t.type === "video");
     const visibleVideoTrack = videoTracks.find((t) => !t.isHidden) ?? null;
-    const audioTrack = tracks.find((t) => t.type === "audio");
-
-    // Determine if any track is in solo mode
-    const hasSolo = tracks.some((t) => t.isSolo);
 
     // Video track speed (from first visible video track's first clip)
     let videoSpeed = 1.0;
@@ -74,28 +71,8 @@ export function useEditorPlayback({
       activeVideoUri = clip.sourceUri;
     }
 
-    // Audio mute is controlled only by audio track's isMuted
-    let audioVolume = 1.0;
-    if (audioTrack) {
-      const isAudioActive = hasSolo ? audioTrack.isSolo : !audioTrack.isMuted;
-      if (!isAudioActive) {
-        audioVolume = 0;
-      } else {
-        const clipVol = audioTrack.clips.length > 0 ? audioTrack.clips[0].volume : 1.0;
-        audioVolume = audioTrack.volume * clipVol;
-      }
-    }
-
-    // Final volume is based on audio track only (video track visibility doesn't affect audio)
-    let finalVolume = audioVolume;
-
-    // All audio muted only if audio track is muted
-    const allMuted = audioVolume === 0;
-
     return {
       speed: videoSpeed,
-      volume: Math.max(0, Math.min(1, finalVolume)),
-      muted: allMuted,
       trimStart: sanitizeSourceTime(videoTrimStart),
       trimEnd: sanitizeSourceTime(videoTrimEnd),
       videoHidden,
@@ -103,6 +80,11 @@ export function useEditorPlayback({
       hasVideoClips: (visibleVideoTrack?.clips.length ?? 0) > 0,
     };
   }, [tracks, project?.duration, project?.videoUri]);
+  const audioState = useMemo(
+    () => evaluatePreviewAudioVolume(tracks, currentPlaybackTime),
+    [tracks, currentPlaybackTime],
+  );
+  const effectivePlayerState = { ...videoState, ...audioState };
 
   // Helper: find the underlying HTML5 <video> element on Web for direct DOM access
   const getWebVideoElement = useCallback((): HTMLVideoElement | null => {
@@ -155,8 +137,7 @@ export function useEditorPlayback({
     setRateRefusal(applied ? null : { player, rate: playbackRate });
   }, [player, isPlaying, playbackRate, getWebVideoElement, suspended]);
 
-  // Apply volume changes to player
-  useEffect(() => {
+  const applyPreviewVolume = useCallback(() => {
     if (!player) return;
     try {
       player.volume = effectivePlayerState.volume;
@@ -169,6 +150,7 @@ export function useEditorPlayback({
       videoEl.muted = effectivePlayerState.muted || suspended;
     }
   }, [player, effectivePlayerState.volume, effectivePlayerState.muted, getWebVideoElement, suspended]);
+  useEffect(() => applyPreviewVolume(), [applyPreviewVolume]);
 
   // Set by a slip commit for the effects below. `seek` is null when the slipped clip is not
   // the one the preview player shows, so the player must not move at all.
@@ -478,6 +460,7 @@ export function useEditorPlayback({
   }, [isPlaying, player, transport]);
 
   return {
+    applyPreviewVolume,
     effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
     transportMap, timing, timeUnreadable, seekToStart, seekToTimelineTime, stepFrame, togglePlay,
   };
