@@ -300,6 +300,73 @@ export function stepMaskVertexDrag(
   };
 }
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** A rect/ellipse move in percent of the frame, keeping the box inside it where it fits; null on non-finite input. */
+export function computeRectMaskMove(
+  start: { x: number; y: number; width: number; height: number }, deltaPct: { dx: number; dy: number },
+): { x: number; y: number } | null {
+  if (![start.x, start.y, start.width, start.height, deltaPct.dx, deltaPct.dy].every(Number.isFinite)) return null;
+  // Rounding up could cross `100 - size` (50.004 wide: 49.996 -> 50), so the bound itself is floored to 0.01.
+  const place = (value: number, size: number) => {
+    const max = Math.max(0, 100 - size);
+    const cap = Math.min(max, Math.floor(max * 100 + 1e-7) / 100);
+    return Math.min(cap, round2(sanitizeMaskValue(value, max)));
+  };
+  return { x: place(start.x + deltaPct.dx, start.width), y: place(start.y + deltaPct.dy, start.height) };
+}
+
+/**
+ * A bottom-right resize: the pixel travel is turned into the mask's own axes (undoing its rotation),
+ * converted to percent of the frame and clamped to 4..100. The mask rotates about its centre, so the
+ * position is shifted to keep the opposite (top-left) corner where it was on screen; an axis that needs
+ * no shift keeps its start value exactly. When keeping that corner would push x/y out of 0..100, the resize
+ * is shortened along its path instead of moving the corner. Null on non-finite input or an unusable frame.
+ */
+export function computeRectMaskResize(
+  start: { x: number; y: number; width: number; height: number; rotation?: number },
+  deltaPx: { dx: number; dy: number }, frameWidth: number, frameHeight: number,
+): { x: number; y: number; width: number; height: number } | null {
+  const rotation = start.rotation ?? 0;
+  const inputs = [start.x, start.y, start.width, start.height, rotation, deltaPx.dx, deltaPx.dy, frameWidth, frameHeight];
+  if (!inputs.every(Number.isFinite) || frameWidth <= 0 || frameHeight <= 0) return null;
+  const radians = (rotation * Math.PI) / 180;
+  // Snap float noise (sin(π) ≈ 1.2e-16) so 90° multiples resize exactly along the frame axes.
+  const snap = (value: number) => (Math.abs(value) < 1e-12 ? 0 : value);
+  const cos = snap(Math.cos(radians)), sin = snap(Math.sin(radians));
+  const localX = deltaPx.dx * cos + deltaPx.dy * sin;
+  const localY = deltaPx.dy * cos - deltaPx.dx * sin;
+  const size = (value: number) => round2(Math.max(4, Math.min(100, value)));
+  const targetWidth = size(start.width + (localX / frameWidth) * 100);
+  const targetHeight = size(start.height + (localY / frameHeight) * 100);
+  // The centre moves by half the size change, along the mask's rotated axes (in pixels); the resulting
+  // position shift is affine in (width, height), so it is linear along the start -> target segment.
+  const shiftAt = (width: number, height: number) => {
+    const halfX = ((width - start.width) / 200) * frameWidth, halfY = ((height - start.height) / 200) * frameHeight;
+    return {
+      x: ((halfX * cos - halfY * sin) / frameWidth) * 100 - (width - start.width) / 2,
+      y: ((halfX * sin + halfY * cos) / frameHeight) * 100 - (height - start.height) / 2,
+    };
+  };
+  // Shrink the resize (largest t in [0, 1]) so the fixed corner never forces x/y past 0..100; clamping
+  // x/y instead would drag the top-left corner along. An axis already outside 0..100 adds no limit.
+  const full = shiftAt(targetWidth, targetHeight);
+  let t = 1;
+  for (const [from, shift] of [[start.x, full.x], [start.y, full.y]] as const) {
+    if (from < 0 || from > 100 || Math.abs(shift) <= 1e-9) continue;
+    if (from + shift < 0) t = Math.min(t, from / -shift);
+    else if (from + shift > 100) t = Math.min(t, (100 - from) / shift);
+  }
+  t = Math.max(0, t);
+  const width = t === 1 ? targetWidth : round2(start.width + t * (targetWidth - start.width));
+  const height = t === 1 ? targetHeight : round2(start.height + t * (targetHeight - start.height));
+  const { x: shiftX, y: shiftY } = shiftAt(width, height);
+  // Rounding width/height can overshoot the edge by a hair (< 0.01%); that residue alone is clamped.
+  const shifted = (value: number, shift: number) =>
+    Math.abs(shift) < 1e-9 ? value : round2(sanitizeMaskValue(value + shift, 100));
+  return { x: shifted(start.x, shiftX), y: shifted(start.y, shiftY), width, height };
+}
+
 /** True once the dragged mask is gone or its points were replaced (undo, redo, panel edit). */
 export function isMaskDragStale(masks: readonly ClipMask[], maskId: string, startPoints: ClipMask["points"]): boolean {
   const points = masks.find((mask) => mask.id === maskId)?.points;

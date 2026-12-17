@@ -17,7 +17,7 @@ import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
 import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
-import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint } from "@/lib/mask-overlay";
+import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
@@ -1016,6 +1016,13 @@ export default function EditorScreen() {
           if (!maskClip?.masks || !canAddMaskPoint(maskClip.masks, maskId)) return;
           updateSelectedClip({ masks: maskClip.masks.map((mask) => (mask.id === maskId ? addMaskPoint(mask, afterIndex) : mask)) });
         },
+        onPatchRectMask: (maskId, patch) => {
+          if (!maskClip?.masks) return;
+          const keyId = `mkf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          updateSelectedClip({
+            masks: maskClip.masks.map((mask) => (mask.id === maskId ? patchMaskGeometry(mask, clipTimeSec, patch, keyId) : mask)),
+          });
+        },
       }}
     />
   );
@@ -1133,7 +1140,7 @@ export default function EditorScreen() {
       onRemove: (id) => commitAdjustment((layers) => removeAdjustmentLayer(layers, id)),
       onUpdate: editAdjustment,
     },
-    sticker: { stickers, setStickers, selectedStickerId, addSticker },
+    sticker: { stickers, setStickers, selectedStickerId, setSelectedStickerId, addSticker },
     audio: {
       revision: `${state.openRevision}:${state.historyRevision}`,
       beatMarkers, setBeatMarkers, voiceStatus, audioError, onToggleVoiceOver: toggleVoiceOver,

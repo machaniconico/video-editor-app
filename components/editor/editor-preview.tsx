@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from "react-native";
+import { Fragment, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Image, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as Haptics from "expo-haptics";
 import Svg, { G, Ellipse, Polygon, Rect } from "react-native-svg";
@@ -10,11 +10,13 @@ import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import { readableTextOn } from "@/lib/editor-layout";
 import {
-  applyDraggedMaskPoint, canAddMaskPoint, computeMaskOverlayPolygons, computeMaskOverlayRects, computePolygonMidpoints,
+  applyDraggedMaskPoint, canAddMaskKeyframe, canAddMaskPoint, computeMaskOverlayPolygons, computeMaskOverlayRects, computePolygonMidpoints,
   beginMaskVertexDrag, filterUnoccludedMidpoints, stepMaskVertexDrag, isMaskDragStale, sanitizeMaskValue,
+  computeRectMaskMove, computeRectMaskResize, maskGeometryAt, patchMaskGeometry,
   type MaskOverlayPolygon, type MaskOverlayRect, type MaskVertexDragState,
 } from "@/lib/mask-overlay";
 import type { FrameImage } from "@/lib/preview/paused-frame";
+import type { MaskState } from "@/lib/render-plan/mask";
 import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
 import { NativePreviewView } from "./native-preview-view";
@@ -66,6 +68,8 @@ type EditorPreviewProps = {
     onMovePolyPoint?: (maskId: string, pointIndex: number, pos: { x: number; y: number }) => void;
     /** With it, polygon edges get a midpoint button that inserts a vertex. */
     onAddPolyPoint?: (maskId: string, afterIndex: number) => void;
+    /** Commits one move or resize; with it, rectangle and ellipse masks get drag handles. */
+    onPatchRectMask?: (maskId: string, patch: Partial<MaskState>) => void;
   };
 };
 
@@ -108,6 +112,7 @@ export function EditorPreview({
   const overlayBounds = videoFrame ?? (previewSize && previewSize.width > 0 && previewSize.height > 0
     ? { left: 0, top: 0, width: previewSize.width, height: previewSize.height }
     : null);
+  const dragFrame = overlayBounds ?? { width: 0, height: 0 };
 
   return (
     <View onLayout={onLayout} style={[
@@ -169,34 +174,63 @@ export function EditorPreview({
           pointerEvents="none"
         />
       )}
-      {/* Text overlays - free positioned, draggable. Percentages are relative to the video frame
-          (not the letterboxed container) to match native export. */}
+      {/* Status badges (speed / volume / muted) */}
+      <View style={styles.previewBadges} pointerEvents="none">
+        {effectivePlayerState.speed !== 1.0 && (
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeSpeed }]}>
+            <Text style={styles.previewBadgeText}>{effectivePlayerState.speed}x</Text>
+          </View>
+        )}
+        {effectivePlayerState.videoHidden && (
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeHidden }]}>
+            <Text style={styles.previewBadgeText}>映像OFF</Text>
+          </View>
+        )}
+        {effectivePlayerState.muted && (
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeMuted }]}>
+            <Text style={styles.previewBadgeText}>ミュート</Text>
+          </View>
+        )}
+        {!effectivePlayerState.muted && effectivePlayerState.volume < 1.0 && effectivePlayerState.volume > 0 && (
+          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeVolume }]}>
+            <Text style={styles.previewBadgeText}>音量 {Math.round(effectivePlayerState.volume * 100)}%</Text>
+          </View>
+        )}
+      </View>
+      {/* Play/Pause overlay */}
+      <Pressable
+        onPress={togglePlay}
+        accessibilityRole="button"
+        accessibilityLabel={isPlaying ? "一時停止" : "再生"}
+        style={({ pressed }) => [styles.playOverlay, pressed && { opacity: 0.8 }]}
+      >
+        {!isPlaying && (
+          <View style={styles.playButton}>
+            <IconSymbol name="play.fill" size={36} color={PREVIEW_ON_VIDEO.foreground} />
+          </View>
+        )}
+      </Pressable>
+      {/* Text overlays: above the play overlay so they receive the touch. Percentages are relative
+          to the video frame (not the letterboxed container) to match native export. */}
       <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
         {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => {
           const motion = evaluateTextAnimation(overlay, currentPlaybackTime);
           return (
-          <View
+          <DraggableOverlay
             key={overlay.id}
-            onStartShouldSetResponder={() => true}
-            onMoveShouldSetResponder={() => true}
-            onResponderGrant={() => selectTextOverlay(overlay)}
-            onResponderMove={(evt) => {
-              const { locationX, locationY } = evt.nativeEvent;
-              // Move relative to touch delta
-              const dx = (locationX - 20) * 0.3;
-              const dy = (locationY - 20) * 0.3;
-              const newX = Math.max(0, Math.min(100, overlay.x + dx));
-              const newY = Math.max(0, Math.min(100, overlay.y + dy));
-              updateSelectedText({ x: Math.round(newX * 10) / 10, y: Math.round(newY * 10) / 10 });
-            }}
-            onResponderRelease={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            }}
-            style={[
+            source={overlay}
+            x={overlay.x}
+            y={overlay.y}
+            frame={dragFrame}
+            onSelect={() => selectTextOverlay(overlay)}
+            onMove={(pos) => updateSelectedText(pos)}
+            accessibilityLabel={`テキスト「${overlay.text}」をドラッグして移動`}
+            accessibilityHint="テキストパネルの数値ボタンでも調整できます"
+            style={(pos) => [
               styles.freeTextOverlay,
               {
-                left: `${overlay.x}%`,
-                top: `${overlay.y}%`,
+                left: `${pos.x}%`,
+                top: `${pos.y}%`,
                 opacity: motion.opacity,
                 transform: [
                   { translateX: motion.translateX },
@@ -205,7 +239,7 @@ export function EditorPreview({
                   { rotate: `${overlay.rotation + motion.rotationDeg}deg` },
                 ],
               },
-              isCaptionOverlay(overlay) && { maxWidth: `${100 - overlay.x}%` },
+              isCaptionOverlay(overlay) && { maxWidth: `${100 - pos.x}%` },
               overlay.background && {
                 backgroundColor: overlay.background.color + Math.round(overlay.background.opacity * 255).toString(16).padStart(2, "0"),
                 paddingHorizontal: overlay.background.paddingH,
@@ -245,7 +279,7 @@ export function EditorPreview({
             >
               <OverlayBody overlay={overlay} timeSec={currentPlaybackTime} visibleCodePoints={motion.visibleCodePoints} />
             </Text>
-          </View>
+          </DraggableOverlay>
           );
         })}
         {/* Legacy single text overlay for backward compat */}
@@ -273,70 +307,32 @@ export function EditorPreview({
           </View>
         )}
       </View>
-      {/* Sticker overlays */}
-      {stickers.map((stk) => (
-        <View
-          key={stk.id}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderGrant={() => setSelectedStickerId(stk.id)}
-          onResponderMove={(evt) => {
-            const { locationX, locationY } = evt.nativeEvent;
-            const dx = (locationX - 20) * 0.3;
-            const dy = (locationY - 20) * 0.3;
-            setStickers((prev) => prev.map((s) =>
-              s.id === stk.id ? { ...s, x: Math.max(0, Math.min(100, s.x + dx)), y: Math.max(0, Math.min(100, s.y + dy)) } : s
-            ));
-          }}
-          style={[
-            styles.freeTextOverlay,
-            {
-              left: `${stk.x}%`,
-              top: `${stk.y}%`,
-              transform: [{ scale: stk.scale }, { rotate: `${stk.rotation}deg` }],
-            },
-            selectedStickerId === stk.id && { borderWidth: 1, borderColor: colors.primary, borderStyle: "dashed" as any },
-          ]}
-        >
-          <Text style={{ fontSize: 36 }}>{stk.emoji}</Text>
-        </View>
-      ))}
-      {/* Status badges (speed / volume / muted) */}
-      <View style={styles.previewBadges} pointerEvents="none">
-        {effectivePlayerState.speed !== 1.0 && (
-          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeSpeed }]}>
-            <Text style={styles.previewBadgeText}>{effectivePlayerState.speed}x</Text>
-          </View>
-        )}
-        {effectivePlayerState.videoHidden && (
-          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeHidden }]}>
-            <Text style={styles.previewBadgeText}>映像OFF</Text>
-          </View>
-        )}
-        {effectivePlayerState.muted && (
-          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeMuted }]}>
-            <Text style={styles.previewBadgeText}>ミュート</Text>
-          </View>
-        )}
-        {!effectivePlayerState.muted && effectivePlayerState.volume < 1.0 && effectivePlayerState.volume > 0 && (
-          <View style={[styles.previewBadge, { backgroundColor: PREVIEW_ON_VIDEO.badgeVolume }]}>
-            <Text style={styles.previewBadgeText}>音量 {Math.round(effectivePlayerState.volume * 100)}%</Text>
-          </View>
-        )}
+      {/* Sticker overlays: aligned to the video frame, like the export. */}
+      <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
+        {stickers.map((stk) => (
+          <DraggableOverlay
+            key={stk.id}
+            source={stk}
+            x={stk.x}
+            y={stk.y}
+            frame={dragFrame}
+            onSelect={() => setSelectedStickerId(stk.id)}
+            onMove={(pos) => setStickers((prev) => prev.map((s) => (s.id === stk.id ? { ...s, ...pos } : s)))}
+            accessibilityLabel={`ステッカー ${stk.emoji} をドラッグして移動`}
+            style={(pos) => [
+              styles.freeTextOverlay,
+              {
+                left: `${pos.x}%`,
+                top: `${pos.y}%`,
+                transform: [{ scale: stk.scale }, { rotate: `${stk.rotation}deg` }],
+              },
+              selectedStickerId === stk.id && { borderWidth: 1, borderColor: colors.primary, borderStyle: "dashed" as any },
+            ]}
+          >
+            <Text style={{ fontSize: 36 }}>{stk.emoji}</Text>
+          </DraggableOverlay>
+        ))}
       </View>
-      {/* Play/Pause overlay */}
-      <Pressable
-        onPress={togglePlay}
-        accessibilityRole="button"
-        accessibilityLabel={isPlaying ? "一時停止" : "再生"}
-        style={({ pressed }) => [styles.playOverlay, pressed && { opacity: 0.8 }]}
-      >
-        {!isPlaying && (
-          <View style={styles.playButton}>
-            <IconSymbol name="play.fill" size={36} color={PREVIEW_ON_VIDEO.foreground} />
-          </View>
-        )}
-      </Pressable>
       {/* Mask guide: above the play overlay so its handles get the touch; open space falls through. */}
       {!isFullscreenPreview && maskOverlay?.visible && overlayBounds && (
         <MaskFrameOverlay
@@ -345,13 +341,14 @@ export function EditorPreview({
           frame={overlayBounds}
           onMovePolyPoint={maskOverlay.onMovePolyPoint}
           onAddPolyPoint={maskOverlay.onAddPolyPoint}
+          onPatchRectMask={maskOverlay.onPatchRectMask}
         />
       )}
       {/* Fullscreen toggle button */}
       <Pressable
         onPress={() => {
           setIsFullscreenPreview((prev) => !prev);
-          if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          lightHaptic();
         }}
         accessibilityRole="button"
         accessibilityLabel={isFullscreenPreview ? "全画面表示を終了" : "全画面表示"}
@@ -371,12 +368,19 @@ const MASK_OUTLINE = { normal: "#00E5FF", inverted: "#FF6B6B" } as const;
 /** Dark underlay so the dashed outline stays visible on bright footage. */
 const MASK_HALO = "rgba(0,0,0,0.6)";
 const MASK_BADGE = { width: 56, height: 18 } as const;
-const VERTEX_HIT = 44;
+/** Touch box of the vertex, midpoint and rect handles: 48dp on Android, 44pt elsewhere. */
+const VERTEX_HIT = Platform.OS === "android" ? 48 : 44;
 const VERTEX_DOT = { idle: 14, active: 18 } as const;
 const VERTEX_HALO = "rgba(0,0,0,0.75)";
 /** Finger jitter below this is a tap, not a drag, and commits nothing. */
 const DRAG_SLOP = 3;
-const DRAG_HUD = { width: 152, height: 28 } as const;
+const DRAG_HUD = { width: 176, height: 28 } as const;
+/** The resize knob appears only outside the move handle's touch box (Chebyshev px between centres). */
+const RECT_HANDLE_CLEARANCE = 30;
+const MOVE_RING = { idle: 16, active: 20 } as const;
+const RESIZE_KNOB = { idle: 14, active: 18 } as const;
+/** Widens small text and stickers toward a 44pt target without shifting their layout. */
+const OVERLAY_HIT_SLOP = { top: 10, bottom: 10, left: 10, right: 10 } as const;
 
 type VertexDrag = { maskId: string; pointIndex: number; xPct: number; yPct: number; startPoints: ClipMask["points"] };
 
@@ -384,6 +388,155 @@ const lightHaptic = () => {
   if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 };
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
+
+type Point = { x: number; y: number };
+type FrameSize = { width: number; height: number };
+type RectDragKind = "move" | "resize";
+type RectDrag = { source: ClipMask; kind: RectDragKind; patch: Partial<MaskState>; timeSec: number };
+
+/**
+ * One-finger drag reported as unclamped travel in percent of the frame since the grant (1:1, frame-resize safe).
+ * A tap never commits; a terminated touch, a replaced `source` (undo, panel edit) or a moved playhead
+ * (`timeSec`, for edits that are written at a time) discards the gesture.
+ */
+function useFrameDrag(frame: FrameSize, source: unknown, handlers: {
+  onGrant: () => void;
+  onDrag: (travel: Point) => void;
+  onCommit: (travel: Point) => void;
+  onCancel: () => void;
+}, timeSec?: number) {
+  const gesture = useRef<{
+    pageX: number; pageY: number; drag: MaskVertexDragState; source: unknown; startTimeSec: number | undefined;
+    travel: Point | null;
+  } | null>(null);
+  // Forget a gesture whose source was replaced or whose playhead moved, so neither redo nor a seek back revives it.
+  useEffect(() => {
+    const start = gesture.current;
+    if (start && (start.source !== source || start.startTimeSec !== timeSec)) gesture.current = null;
+  }, [source, timeSec]);
+  const abort = () => {
+    gesture.current = null;
+    handlers.onCancel();
+  };
+  return {
+    onStartShouldSetResponder: () => true,
+    onMoveShouldSetResponder: () => true,
+    onResponderTerminationRequest: () => false,
+    onResponderGrant: ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+      gesture.current = {
+        pageX, pageY, drag: beginMaskVertexDrag({ x: 0, y: 0 }, pageX, pageY, frame.width, frame.height),
+        source, startTimeSec: timeSec, travel: null,
+      };
+      handlers.onGrant();
+    },
+    onResponderMove: ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+      const start = gesture.current;
+      if (!start) return;
+      if (start.source !== source || start.startTimeSec !== timeSec) return abort();
+      if (!start.travel && Math.hypot(pageX - start.pageX, pageY - start.pageY) < DRAG_SLOP) return;
+      const step = stepMaskVertexDrag(start.drag, pageX, pageY, frame.width, frame.height);
+      if (!step) return;
+      start.drag = step.state;
+      start.travel = step.state.rawPct;
+      handlers.onDrag(start.travel);
+    },
+    onResponderRelease: () => {
+      const start = gesture.current;
+      if (start?.travel && start.source === source && start.startTimeSec === timeSec) {
+        handlers.onCommit(start.travel);
+        lightHaptic();
+      }
+      abort();
+    },
+    // The system took the touch away: discard, never commit.
+    onResponderTerminate: abort,
+  };
+}
+
+/** A text or sticker overlay: tap selects, drag previews locally and writes the position once on release. */
+function DraggableOverlay({ source, x, y, frame, onSelect, onMove, accessibilityLabel, accessibilityHint, style, children }: {
+  /** The project's own object; a new reference mid-drag cancels the drag. */
+  source: object;
+  x: number;
+  y: number;
+  frame: FrameSize;
+  onSelect: () => void;
+  onMove: (pos: Point) => void;
+  accessibilityLabel: string;
+  accessibilityHint?: string;
+  style: (pos: Point) => StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const [preview, setPreview] = useState<{ source: object; pos: Point } | null>(null);
+  if (preview && preview.source !== source) setPreview(null);
+  const moved = (travel: Point) => computeRectMaskMove(
+    { x: sanitizeMaskValue(x, 100), y: sanitizeMaskValue(y, 100), width: 0, height: 0 }, { dx: travel.x, dy: travel.y },
+  );
+  const responder = useFrameDrag(frame, source, {
+    onGrant: onSelect,
+    onDrag: (travel) => {
+      const pos = moved(travel);
+      if (pos) setPreview({ source, pos });
+    },
+    onCommit: (travel) => {
+      const pos = moved(travel);
+      if (pos && (pos.x !== x || pos.y !== y)) onMove(pos);
+    },
+    onCancel: () => setPreview(null),
+  });
+  return (
+    <View
+      {...responder}
+      accessible
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      onAccessibilityTap={onSelect}
+      hitSlop={OVERLAY_HIT_SLOP}
+      style={style(preview?.source === source ? preview.pos : { x, y })}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** High-contrast readout over the video, above the finger (below it near the top edge). */
+function DragHud({ at, text, frame, pad }: { at: Point; text: string; frame: FrameSize; pad: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: pad + clamp(at.x - DRAG_HUD.width / 2, frame.width - DRAG_HUD.width),
+        // Above the finger; below it near the top edge, where "above" would cover the handle.
+        top: pad + clamp(at.y >= DRAG_HUD.height + 36 ? at.y - DRAG_HUD.height - 36 : at.y + 36,
+          frame.height - DRAG_HUD.height),
+        width: DRAG_HUD.width, height: DRAG_HUD.height, borderRadius: DRAG_HUD.height / 2,
+        backgroundColor: "rgba(0,0,0,0.85)", borderWidth: 1, borderColor: "rgba(255,255,255,0.5)",
+        alignItems: "center", justifyContent: "center", zIndex: 2,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+        style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}
+      >
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** Where the two handles of a rect/ellipse mask sit: its centre and its rotated bottom-right corner. */
+function rectHandlePoints(rect: MaskOverlayRect): { center: Point; corner: Point } {
+  const radians = ((rect.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const halfWidth = rect.width / 2, halfHeight = rect.height / 2;
+  const center = { x: rect.left + halfWidth, y: rect.top + halfHeight };
+  return {
+    center,
+    corner: { x: center.x + halfWidth * cos - halfHeight * sin, y: center.y + halfWidth * sin + halfHeight * cos },
+  };
+}
 
 function MaskOutline({ rect, inset, stroke, strokeWidth, dash }: {
   rect: MaskOverlayRect;
@@ -404,21 +557,28 @@ function MaskOutline({ rect, inset, stroke, strokeWidth, dash }: {
     : <Rect x={x} y={y} width={width} height={height} {...line} />;
 }
 
-function MaskFrameOverlay({ masks, frame, timeSec, onMovePolyPoint, onAddPolyPoint }: {
+function MaskFrameOverlay({ masks, frame, timeSec, onMovePolyPoint, onAddPolyPoint, onPatchRectMask }: {
   timeSec: number;
   masks: readonly ClipMask[];
   frame: { left: number; top: number; width: number; height: number };
-} & Pick<NonNullable<EditorPreviewProps["maskOverlay"]>, "onMovePolyPoint" | "onAddPolyPoint">) {
+} & Pick<NonNullable<EditorPreviewProps["maskOverlay"]>, "onMovePolyPoint" | "onAddPolyPoint" | "onPatchRectMask">) {
   // Local preview of the dragged vertex; the project changes once, when the finger lifts.
   const [drag, setDrag] = useState<VertexDrag | null>(null);
   // Undo, redo or a panel edit replaced the points mid-drag: drop the preview before it is drawn.
   if (drag && isMaskDragStale(masks, drag.maskId, drag.startPoints)) setDrag(null);
-  const shownMasks = drag
-    ? applyDraggedMaskPoint(masks, drag.maskId, drag.pointIndex, { x: drag.xPct, y: drag.yPct })
-    : masks;
+  const [rectDrag, setRectDrag] = useState<RectDrag | null>(null);
+  if (rectDrag && !masks.includes(rectDrag.source)) setRectDrag(null);
+  // The playhead moved mid-drag: the patch was measured at another time, so it must not be previewed here.
+  if (rectDrag && rectDrag.timeSec !== timeSec) setRectDrag(null);
+  // The rect preview goes through the commit's own patch, so keyframed masks show what release will save.
+  const shownMasks = rectDrag
+    ? masks.map((mask) => (mask === rectDrag.source ? patchMaskGeometry(mask, timeSec, rectDrag.patch, "drag-preview") : mask))
+    : drag
+      ? applyDraggedMaskPoint(masks, drag.maskId, drag.pointIndex, { x: drag.xPct, y: drag.yPct })
+      : masks;
   const rects = computeMaskOverlayRects(shownMasks, frame.width, frame.height, timeSec);
   const polygons = computeMaskOverlayPolygons(shownMasks, frame.width, frame.height);
-  const interactive = !!(onMovePolyPoint || onAddPolyPoint);
+  const interactive = !!(onMovePolyPoint || onAddPolyPoint || onPatchRectMask);
   const badges = [...rects, ...polygons.map((poly) => ({
     ...poly, left: Math.min(...poly.points.map((p) => p.x)), top: Math.min(...poly.points.map((p) => p.y)),
   }))].sort((a, b) => a.index - b.index);
@@ -433,6 +593,7 @@ function MaskFrameOverlay({ masks, frame, timeSec, onMovePolyPoint, onAddPolyPoi
     alignItems: "center" as const, justifyContent: "center" as const,
   });
   const dragged = drag ? polygons.find((poly) => poly.id === drag.maskId)?.points[drag.pointIndex] : undefined;
+  const draggedRect = rectDrag ? rects.find((rect) => rect.id === rectDrag.source.id) : undefined;
   return (
     <View
       testID="mask-overlay"
@@ -501,6 +662,37 @@ function MaskFrameOverlay({ masks, frame, timeSec, onMovePolyPoint, onAddPolyPoi
           );
         })}
       </View>
+      {/* Below the polygon handles, so those keep winning an overlapping touch. */}
+      {onPatchRectMask && rects.map((rect) => {
+        const source = masks.find((mask) => mask.id === rect.id);
+        if (!source) return null;
+        // No handles when release could not save (keyframe list full, playhead off every keyframe).
+        if (source.keyframes?.length && !canAddMaskKeyframe(source, timeSec)) return null;
+        const { center, corner } = rectHandlePoints(rect);
+        const activeKind = rectDrag?.source === source ? rectDrag.kind : null;
+        // Kept mounted while resizing, even if the box shrinks under the clearance.
+        const showResize = activeKind === "resize"
+          || Math.max(Math.abs(corner.x - center.x), Math.abs(corner.y - center.y)) > RECT_HANDLE_CLEARANCE;
+        const handle = (kind: RectDragKind, at: Point) => (
+          <RectMaskHandle
+            kind={kind}
+            rect={rect}
+            source={source}
+            timeSec={timeSec}
+            frame={frame}
+            active={activeKind === kind}
+            hitStyle={around(at.x, at.y, VERTEX_HIT)}
+            onDrag={setRectDrag}
+            onCommit={onPatchRectMask}
+          />
+        );
+        return (
+          <Fragment key={rect.id}>
+            {handle("move", center)}
+            {showResize && handle("resize", corner)}
+          </Fragment>
+        );
+      })}
       {/* Before the vertices, so a vertex handle always wins an overlapping touch. */}
       {onAddPolyPoint && !drag && polygons.map((poly) => canAddMaskPoint(masks, poly.id)
         && filterUnoccludedMidpoints(computePolygonMidpoints(poly.points), poly.points).map((mid) => {
@@ -541,28 +733,95 @@ function MaskFrameOverlay({ masks, frame, timeSec, onMovePolyPoint, onAddPolyPoi
         />
       )))}
       {drag && dragged && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            left: pad + clamp(dragged.x - DRAG_HUD.width / 2, frame.width - DRAG_HUD.width),
-            // Above the finger; below it near the top edge, where "above" would cover the vertex.
-            top: pad + clamp(dragged.y >= DRAG_HUD.height + 36 ? dragged.y - DRAG_HUD.height - 36 : dragged.y + 36,
-              frame.height - DRAG_HUD.height),
-            width: DRAG_HUD.width, height: DRAG_HUD.height, borderRadius: DRAG_HUD.height / 2,
-            backgroundColor: "rgba(0,0,0,0.85)", borderWidth: 1, borderColor: "rgba(255,255,255,0.5)",
-            alignItems: "center", justifyContent: "center", zIndex: 2,
-          }}
-        >
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}
-          >
-            V{drag.pointIndex + 1} · {drag.xPct.toFixed(1)}%, {drag.yPct.toFixed(1)}%
-          </Text>
-        </View>
+        <DragHud
+          at={dragged}
+          frame={frame}
+          pad={pad}
+          text={`V${drag.pointIndex + 1} · ${drag.xPct.toFixed(1)}%, ${drag.yPct.toFixed(1)}%`}
+        />
       )}
+      {rectDrag && draggedRect && (
+        <DragHud
+          at={rectHandlePoints(draggedRect)[rectDrag.kind === "move" ? "center" : "corner"]}
+          frame={frame}
+          pad={pad}
+          text={rectDrag.kind === "move"
+            ? `#${draggedRect.index + 1} · X ${rectDrag.patch.x?.toFixed(1)}%, Y ${rectDrag.patch.y?.toFixed(1)}%`
+            : `#${draggedRect.index + 1} · ${rectDrag.patch.width?.toFixed(1)}% × ${rectDrag.patch.height?.toFixed(1)}%`}
+        />
+      )}
+    </View>
+  );
+}
+
+function RectMaskHandle({ kind, rect, source, timeSec, frame, active, hitStyle, onDrag, onCommit }: {
+  kind: RectDragKind;
+  rect: MaskOverlayRect;
+  /** The project's own mask; a new reference mid-drag cancels the drag. */
+  source: ClipMask;
+  timeSec: number;
+  frame: FrameSize;
+  active: boolean;
+  hitStyle: ViewStyle;
+  onDrag: (drag: RectDrag | null) => void;
+  onCommit: (maskId: string, patch: Partial<MaskState>) => void;
+}) {
+  // Geometry at the grant: travel is always applied to this, never to the previewed values.
+  const origin = useRef<MaskState | null>(null);
+  const patchFor = (travel: Point): Partial<MaskState> | null => {
+    const start = origin.current;
+    if (!start) return null;
+    return kind === "move"
+      ? computeRectMaskMove(start, { dx: travel.x, dy: travel.y })
+      : computeRectMaskResize(start, { dx: (travel.x * frame.width) / 100, dy: (travel.y * frame.height) / 100 },
+        frame.width, frame.height);
+  };
+  const responder = useFrameDrag(frame, source, {
+    onGrant: () => {
+      origin.current = maskGeometryAt(source, timeSec);
+      lightHaptic();
+    },
+    onDrag: (travel) => {
+      const patch = patchFor(travel);
+      if (patch) onDrag({ source, kind, patch, timeSec });
+    },
+    onCommit: (travel) => {
+      const patch = patchFor(travel);
+      const start = origin.current;
+      if (!patch || !start) return;
+      // An unchanged box must not add an undo step or a keyframe; neither must a full keyframe list.
+      if (Object.entries(patch).every(([key, value]) => start[key as keyof MaskState] === value)) return;
+      if (patchMaskGeometry(source, timeSec, patch, "drag-preview") === source) return;
+      onCommit(source.id, patch);
+    },
+    onCancel: () => onDrag(null),
+  }, timeSec);
+  const color = rect.inverted ? MASK_OUTLINE.inverted : MASK_OUTLINE.normal;
+  const size = (kind === "move" ? MOVE_RING : RESIZE_KNOB)[active ? "active" : "idle"];
+  const round = kind === "move";
+  return (
+    <View
+      {...responder}
+      accessible
+      accessibilityLabel={kind === "move"
+        ? `マスク#${rect.index + 1} をドラッグして移動`
+        : `マスク#${rect.index + 1} の右下をドラッグしてサイズ変更`}
+      accessibilityHint="マスクパネルの数値ボタンでも調整できます"
+      style={[hitStyle, active && { zIndex: 1 }]}
+    >
+      <View
+        pointerEvents="none"
+        style={{
+          width: size + 4, height: size + 4, borderRadius: round ? (size + 4) / 2 : 3,
+          backgroundColor: VERTEX_HALO, alignItems: "center", justifyContent: "center",
+          transform: [{ rotate: `${rect.rotation ?? 0}deg` }],
+        }}
+      >
+        <View style={{
+          width: size, height: size, borderRadius: round ? size / 2 : 2, borderWidth: 3,
+          borderColor: color, backgroundColor: round ? "transparent" : "#FFFFFF",
+        }} />
+      </View>
     </View>
   );
 }
