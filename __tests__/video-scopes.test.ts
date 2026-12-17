@@ -3,12 +3,18 @@ import { join } from "node:path";
 import * as React from "react";
 // @ts-expect-error -- @types/react-dom is not a dependency of this repository.
 import { renderToStaticMarkup } from "react-dom/server";
+import { Circle, Rect as SvgRect } from "react-native-svg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSampleScheduler, VideoScopesPanel } from "../components/editor/video-scopes-panel";
+import { createSampleScheduler, Vectorscope, VideoScopesPanel } from "../components/editor/video-scopes-panel";
 import { DEFAULT_COLOR_ADJUSTMENTS } from "../lib/editor-context";
 import type { VideoProject } from "../lib/editor-context";
-import { computeVideoScopes } from "../lib/video-scopes";
+import {
+  computeVideoScopes,
+  rgbToBt709CbCr,
+  SKIN_TONE_ANGLE_DEG,
+  VECTORSCOPE_TARGETS,
+} from "../lib/video-scopes";
 import { sampleVideoScopesAtTime } from "../lib/video-scopes-service";
 
 const native = vi.hoisted(() => ({
@@ -48,11 +54,12 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
 }));
 vi.mock("react-native-svg", () => ({
-  default: host("svg"), G: host("g"), Line: host("line"), Path: host("path"), Rect: host("rect"), Text: host("text"),
+  default: host("svg"), Circle: host("circle"), G: host("g"), Line: host("line"), Path: host("path"), Rect: host("rect"), Text: host("text"),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("@/components/ui/icon-symbol", () => ({ IconSymbol: () => null }));
 vi.mock("@/lib/editor-layout", () => vi.importActual("../lib/editor-layout"));
+vi.mock("@/lib/video-scopes", () => vi.importActual("../lib/video-scopes"));
 vi.mock("@/lib/video-scopes-service", () => vi.importActual("../lib/video-scopes-service"));
 vi.mock("../modules/native-export", () => ({ default: native }));
 vi.mock("expo-file-system", () => ({
@@ -492,5 +499,185 @@ describe("VideoScopesPanel", () => {
     expect(source("components/editor/editor-tool-panels.tsx")).toContain("project={project} currentTime={currentPlaybackTime}");
     expect(source("components/editor/look-panels.tsx"))
       .toContain("<VideoScopesPanel colors={colors} project={project} currentTime={currentTime} colorAdjustments={colorAdj} />");
+  });
+});
+
+const saturationOf = ({ cb, cr }: { cb: number; cr: number }) => Math.hypot(cb, cr) * 200;
+
+describe("rgbToBt709CbCr", () => {
+  it.each([0, 1, 17, 128, 200, 255])("centres gray %s exactly at the origin", (value) => {
+    expect(rgbToBt709CbCr(value, value, value)).toEqual({ cb: 0, cr: 0 });
+  });
+
+  it.each([
+    ["red", [255, 0, 0], -0.114572, 0.5],
+    ["green", [0, 255, 0], -0.385428, -0.454153],
+    ["blue", [0, 0, 255], 0.5, -0.045847],
+    ["cyan", [0, 255, 255], 0.114572, -0.5],
+    ["magenta", [255, 0, 255], 0.385428, 0.454153],
+    ["yellow", [255, 255, 0], -0.5, 0.045847],
+  ] as const)("places pure %s with BT.709 coefficients", (_, [r, g, b], cb, cr) => {
+    const result = rgbToBt709CbCr(r, g, b);
+    expect(result.cb).toBeCloseTo(cb, 5);
+    expect(result.cr).toBeCloseTo(cr, 5);
+  });
+
+  it("clamps out-of-range channels and treats non-finite ones as 0", () => {
+    expect(rgbToBt709CbCr(999, -5, 0)).toEqual(rgbToBt709CbCr(255, 0, 0));
+    expect(rgbToBt709CbCr(Number.NaN, Number.POSITIVE_INFINITY, 0)).toEqual({ cb: 0, cr: 0 });
+  });
+});
+
+describe("VECTORSCOPE_TARGETS", () => {
+  it("lists the six 75% colour bars at their computed coordinates", () => {
+    const bars: Rgb[] = [[191, 0, 0], [191, 0, 191], [0, 0, 191], [0, 191, 191], [0, 191, 0], [191, 191, 0]];
+    expect(VECTORSCOPE_TARGETS.map((target) => target.label)).toEqual(["R", "Mg", "B", "Cy", "G", "Yl"]);
+    VECTORSCOPE_TARGETS.forEach((target, i) => {
+      expect({ cb: target.cb, cr: target.cr }).toEqual(rgbToBt709CbCr(...bars[i]));
+      expect(target.color).toMatch(/^#[0-9A-F]{6}$/i);
+    });
+  });
+
+  it("puts the skin-tone line in the upper-left quadrant", () => {
+    const angle = (SKIN_TONE_ANGLE_DEG * Math.PI) / 180;
+    expect(SKIN_TONE_ANGLE_DEG).toBe(123);
+    expect(Math.cos(angle)).toBeLessThan(0);
+    expect(Math.sin(angle)).toBeGreaterThan(0);
+  });
+});
+
+describe("computeVideoScopes vectorscope", () => {
+  it("keeps a grayscale ramp at the centre with no saturation", () => {
+    const { vectorscope } = computeVideoScopes(image(256, 4, (x) => [x, x, x]), 256, 4);
+    expect(vectorscope).toMatchObject({ gridSize: 36, maxSaturationPct: 0, avgSaturationPct: 0 });
+    expect(vectorscope.cells).toHaveLength(1);
+    expect(vectorscope.cells[0]).toMatchObject({ cb: 0, cr: 0, density: 1 });
+  });
+
+  it.each([
+    ["red", [255, 0, 0], -1, 1],
+    ["magenta", [255, 0, 255], 1, 1],
+    ["blue", [0, 0, 255], 1, -1],
+    ["cyan", [0, 255, 255], 1, -1],
+    ["green", [0, 255, 0], -1, -1],
+    ["yellow", [255, 255, 0], -1, 1],
+  ] as const)("plots pure %s in its quadrant with its saturation", (_, rgb, cbSign, crSign) => {
+    const { vectorscope } = solid(rgb);
+    const expected = rgbToBt709CbCr(...(rgb as Rgb));
+    expect(vectorscope.cells).toHaveLength(1);
+    const [cell] = vectorscope.cells;
+    expect(Math.sign(cell.cb)).toBe(cbSign);
+    expect(Math.sign(cell.cr)).toBe(crSign);
+    expect(cell.cb).toBeCloseTo(expected.cb, 9);
+    expect(cell.cr).toBeCloseTo(expected.cr, 9);
+    expect([cell.r, cell.g, cell.b]).toEqual([...(rgb as Rgb)]);
+    expect(vectorscope.maxSaturationPct).toBeCloseTo(saturationOf(expected), 9);
+    expect(vectorscope.avgSaturationPct).toBeCloseTo(saturationOf(expected), 9);
+  });
+
+  it("normalizes density by the fullest cell and averages saturation per pixel", () => {
+    const { vectorscope } = computeVideoScopes(image(4, 1, (x) => (x < 3 ? [128, 128, 128] : [255, 0, 0])), 4, 1);
+    const red = saturationOf(rgbToBt709CbCr(255, 0, 0));
+    expect(vectorscope.cells.map((cell) => cell.density).sort()).toEqual([1 / 3, 1]);
+    expect(vectorscope.maxSaturationPct).toBeCloseTo(red, 9);
+    expect(vectorscope.avgSaturationPct).toBeCloseTo(red / 4, 9);
+  });
+
+  it("averages the colour of the pixels that share a cell", () => {
+    const { vectorscope } = computeVideoScopes(image(2, 1, (x) => (x ? [100, 100, 100] : [200, 200, 200])), 2, 1);
+    expect(vectorscope.cells).toEqual([{ cb: 0, cr: 0, density: 1, r: 150, g: 150, b: 150 }]);
+  });
+
+  it.each([
+    [undefined, 36], [Number.NaN, 36], [0, 36], [-8, 36], [Number.POSITIVE_INFINITY, 36],
+    [1, 8], [8, 8], [20.9, 20], [128, 128], [4096, 128],
+  ])("bounds vectorscopeGridSize %s to %s", (vectorscopeGridSize, gridSize) => {
+    const primaries: Rgb[] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 0, 255], [255, 255, 0]];
+    const { vectorscope } = computeVideoScopes(image(6, 1, (x) => primaries[x]), 6, 1, { vectorscopeGridSize });
+    expect(vectorscope.gridSize).toBe(gridSize);
+    expect(vectorscope.cells).toHaveLength(6);
+  });
+
+  it.each([
+    ["empty buffer", new Uint8Array(0), 4, 4],
+    ["truncated row", new Uint8Array(15), 4, 4],
+    ["zero width", new Uint8Array(64), 0, 4],
+    ["non-finite height", new Uint8Array(64), 4, Number.NaN],
+  ])("returns an empty vectorscope for an %s", (_, rgba, width, height) => {
+    expect(computeVideoScopes(rgba, width, height).vectorscope)
+      .toEqual({ gridSize: 36, cells: [], maxSaturationPct: 0, avgSaturationPct: 0 });
+  });
+});
+
+/** Depth-first list of the elements in an unrendered tree. */
+function elements(node: unknown): React.ReactElement<any>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!React.isValidElement<any>(node)) return [];
+  return [node, ...elements((node.props as { children?: unknown }).children)];
+}
+
+describe("Vectorscope UI", () => {
+  const colors = { primary: "#6C5CE7" } as never;
+
+  /** Server rendering keeps render-phase updates, so this presses a tab of the real panel. */
+  function markupAfterPressing(testID: string) {
+    function Pressed() {
+      const tree = VideoScopesPanel({ colors, project });
+      const pressed = React.useRef(false);
+      if (!pressed.current) {
+        pressed.current = true;
+        elements(tree).find((item) => item.props.testID === testID)!.props.onPress();
+      }
+      return tree;
+    }
+    return renderToStaticMarkup(React.createElement(Pressed)) as string;
+  }
+
+  it("switches to the vectorscope tab and shows saturation telemetry", () => {
+    const markup = markupAfterPressing("scope-mode-vectorscope");
+    const tag = (testID: string) => markup.match(new RegExp(`<[^>]*data-testid="${testID}"[^>]*>`))?.[0] ?? "";
+    expect(tag("scope-mode-vectorscope")).toContain('aria-selected="true"');
+    expect(tag("scope-mode-vectorscope")).toContain('aria-label="ベクトル"');
+    expect(Number(tag("scope-mode-vectorscope").match(/data-min-height="(\d+)"/)?.[1])).toBeGreaterThanOrEqual(44);
+    expect(tag("scope-mode-histogram")).toContain('aria-selected="false"');
+    expect(tag("scope-saturation-bar")).not.toBe("");
+    expect(tag("scope-stats-bar")).not.toBe("");
+    for (const label of ["彩度 平均", "彩度 最大", "SKIN", ">Mg<", ">Yl<"]) expect(markup).toContain(label);
+  });
+
+  it("hides saturation telemetry in the other modes", () => {
+    const markup = markupAfterPressing("scope-mode-parade");
+    expect(markup).not.toContain("scope-saturation-bar");
+    expect(markup).not.toContain("SKIN");
+  });
+
+  it("draws the graticule and targets without data, plus one dot per cell with data", () => {
+    const circles = (tree: unknown) => elements(tree).filter((item) => item.type === Circle);
+    const empty = Vectorscope({ width: 300 });
+    expect(circles(empty).map((item) => item.props.r)).toEqual([17, 34, 51, 68]);
+    expect(elements(empty).filter((item) => item.type === SvgRect)).toHaveLength(6);
+
+    const { vectorscope } = computeVideoScopes(image(4, 1, (x) => (x < 3 ? [0, 0, 0] : [255, 0, 0])), 4, 1);
+    const dots = circles(Vectorscope({ data: vectorscope, width: 300 })).slice(4);
+    expect(dots).toHaveLength(2);
+    const gray = dots.find((item) => item.props.cx === 150)!;
+    // A black frame stays visible: the trace is lifted to a neutral gray.
+    expect(gray.props).toMatchObject({ cy: 84, fill: "rgb(150,150,150)" });
+    expect(gray.props.fillOpacity).toBeCloseTo(0.95, 6);
+    const red = dots.find((item) => item !== gray)!;
+    expect(red.props.cx).toBeLessThan(150);
+    expect(red.props.cy).toBe(16);
+    expect(red.props.fillOpacity).toBeCloseTo(0.22 + 0.73 * Math.sqrt(1 / 3), 6);
+  });
+
+  it("keeps every trace inside the plot, including the most saturated colours", () => {
+    const { vectorscope } = computeVideoScopes(image(2, 1, (x) => (x ? [255, 0, 255] : [0, 255, 0])), 2, 1);
+    for (const width of [240, 360]) {
+      for (const dot of elements(Vectorscope({ data: vectorscope, width })).filter((item) => item.type === Circle)) {
+        if (dot.props.fill === "none") continue;
+        expect(dot.props.cy - dot.props.r).toBeGreaterThanOrEqual(0);
+        expect(dot.props.cy + dot.props.r).toBeLessThanOrEqual(168);
+      }
+    }
   });
 });

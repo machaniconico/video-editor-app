@@ -1,9 +1,9 @@
 /**
- * ビデオスコープ(RGB ヒストグラム・輝度波形・RGB パレード)の集計。純 TypeScript。
- * 輝度は BT.709、8bit の 0..255 を 0..100 IRE に線形で対応させる(アルファは見ない)。
+ * ビデオスコープ(RGB ヒストグラム・輝度波形・RGB パレード・ベクトルスコープ)の集計。純 TypeScript。
+ * 輝度と色差は BT.709、8bit の 0..255 を 0..100 IRE に線形で対応させる(アルファは見ない)。
  */
 
-export type ScopeMode = "histogram" | "waveform" | "parade";
+export type ScopeMode = "histogram" | "waveform" | "parade" | "vectorscope";
 
 export interface ScopeStats {
   avgLumaIre: number;
@@ -47,10 +47,32 @@ export interface RgbParadeData {
   b: WaveformColumn[];
 }
 
+export interface VectorscopeCell {
+  /** セル内の画素の平均色差(-0.5..0.5)。格子の中心ではないので、無彩色は原点に乗る。 */
+  cb: number;
+  cr: number;
+  /** 画素数が最大のセルを 1 とする 0..1。 */
+  density: number;
+  /** セル内の画素の平均色(0..255)。 */
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface VectorscopeData {
+  gridSize: number;
+  /** 画素のあるセルだけを持つ。 */
+  cells: VectorscopeCell[];
+  /** 彩度は色差ベクトルの長さ。0.5(外周リング)を 100% とするので、純色の G/Mg は約 119% になる。 */
+  maxSaturationPct: number;
+  avgSaturationPct: number;
+}
+
 export interface VideoScopesResult {
   histogram: RgbHistogramData;
   waveform: LumaWaveformData;
   parade: RgbParadeData;
+  vectorscope: VectorscopeData;
   stats: ScopeStats;
 }
 
@@ -61,9 +83,37 @@ export interface VideoScopesOptions {
   paradeColumns?: number;
   paradeRows?: number;
   maxSamplePixels?: number;
+  vectorscopeGridSize?: number;
 }
 
 const DEFAULT_MAX_SAMPLE_PIXELS = 65_536;
+
+/** 8bit RGB を BT.709 の色差(-0.5..0.5)にする。範囲外は丸め、非有限値は 0 とみなす。 */
+export function rgbToBt709CbCr(r: number, g: number, b: number): { cb: number; cr: number } {
+  const unit = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.min(255, value)) / 255 : 0);
+  const rn = unit(r);
+  const gn = unit(g);
+  const bn = unit(b);
+  const y = 0.2126 * rn + 0.7152 * gn + 0.0722 * bn;
+  // Rounding removes float error (grays must be exactly 0); adding 0 turns -0 into 0.
+  const chroma = (value: number) => Math.round(Math.max(-0.5, Math.min(0.5, value)) * 1e9) / 1e9 + 0;
+  return { cb: chroma((bn - y) / 1.8556), cr: chroma((rn - y) / 1.5748) };
+}
+
+/** スキントーンライン(I 軸)の角度。+Cb 軸から反時計回り(+Cr が上)。 */
+export const SKIN_TONE_ANGLE_DEG = 123;
+
+/** 75% カラーバーの目標点。`color` は暗い背景で読める表示色。 */
+export const VECTORSCOPE_TARGETS = (
+  [
+    ["R", "#FF5C6C", 191, 0, 0],
+    ["Mg", "#E879F9", 191, 0, 191],
+    ["B", "#5B9DFF", 0, 0, 191],
+    ["Cy", "#38D9E8", 0, 191, 191],
+    ["G", "#3DDC84", 0, 191, 0],
+    ["Yl", "#F5D547", 191, 191, 0],
+  ] as const
+).map(([label, color, r, g, b]) => ({ label, color, ...rgbToBt709CbCr(r, g, b) }));
 
 function boundedInt(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined || !Number.isFinite(value) || value < 1) return fallback;
@@ -72,6 +122,54 @@ function boundedInt(value: number | undefined, fallback: number, min: number, ma
 
 function dimension(value: number): number {
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : 0;
+}
+
+function vectorscopeAccumulator(gridSize: number) {
+  const size = gridSize * gridSize;
+  const counts = new Uint32Array(size);
+  const [cbs, crs, rs, gs, bs] = Array.from({ length: 5 }, () => new Float64Array(size));
+  const axis = (value: number) => Math.min(gridSize - 1, Math.floor((value + 0.5) * gridSize));
+  let total = 0;
+  let saturationSum = 0;
+  let saturationMax = 0;
+  return {
+    add(r: number, g: number, b: number) {
+      const { cb, cr } = rgbToBt709CbCr(r, g, b);
+      const index = axis(cr) * gridSize + axis(cb);
+      counts[index]++;
+      cbs[index] += cb;
+      crs[index] += cr;
+      rs[index] += r;
+      gs[index] += g;
+      bs[index] += b;
+      const saturation = Math.sqrt(cb * cb + cr * cr) * 200;
+      total++;
+      saturationSum += saturation;
+      if (saturation > saturationMax) saturationMax = saturation;
+    },
+    finish(): VectorscopeData {
+      let peak = 0;
+      for (const count of counts) if (count > peak) peak = count;
+      const cells: VectorscopeCell[] = [];
+      counts.forEach((count, i) => {
+        if (!count) return;
+        cells.push({
+          cb: cbs[i] / count,
+          cr: crs[i] / count,
+          density: count / peak,
+          r: rs[i] / count,
+          g: gs[i] / count,
+          b: bs[i] / count,
+        });
+      });
+      return {
+        gridSize,
+        cells,
+        maxSaturationPct: saturationMax,
+        avgSaturationPct: total ? saturationSum / total : 0,
+      };
+    },
+  };
 }
 
 function columnAccumulator(columns: number, rows: number) {
@@ -140,6 +238,7 @@ export function computeVideoScopes(
   const histogram = [new Uint32Array(bins), new Uint32Array(bins), new Uint32Array(bins), new Uint32Array(bins)];
   const waveform = columnAccumulator(waveformColumns, waveformRows);
   const parade = [0, 1, 2].map(() => columnAccumulator(paradeColumns, paradeRows));
+  const vectorscope = vectorscopeAccumulator(boundedInt(options.vectorscopeGridSize, 36, 8, 128));
   let lumaSum = 0;
   let lumaMin = 255;
   let lumaMax = 0;
@@ -167,6 +266,7 @@ export function computeVideoScopes(
       parade[0].add(column, r);
       parade[1].add(column, g);
       parade[2].add(column, b);
+      vectorscope.add(r, g, b);
 
       lumaSum += luma;
       if (luma < lumaMin) lumaMin = luma;
@@ -191,6 +291,7 @@ export function computeVideoScopes(
       g: parade[1].finish(),
       b: parade[2].finish(),
     },
+    vectorscope: vectorscope.finish(),
     stats: {
       avgLumaIre: sampleCount ? (lumaSum / sampleCount / 255) * 100 : 0,
       peakLumaIre: (lumaMax / 255) * 100,

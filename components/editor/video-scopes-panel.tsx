@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
-import Svg, { G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { ColorAdjustments, VideoProject } from "@/lib/editor-context";
 import { blendOver, readableAccentOn } from "@/lib/editor-layout";
-import type { RgbHistogramData, ScopeMode, VideoScopesResult, WaveformColumn } from "@/lib/video-scopes";
+import {
+  SKIN_TONE_ANGLE_DEG,
+  VECTORSCOPE_TARGETS,
+  type RgbHistogramData,
+  type ScopeMode,
+  type VectorscopeCell,
+  type VectorscopeData,
+  type VideoScopesResult,
+  type WaveformColumn,
+} from "@/lib/video-scopes";
 import {
   sampleVideoScopesAtTime,
   type SampleVideoScopesOptions,
@@ -96,18 +105,26 @@ const WARNING = "#FFB020";
 const RED = "#FF5C6C";
 const GREEN = "#3DDC84";
 const BLUE = "#5B9DFF";
+const SKIN = "#F2B28C";
 
+const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
 const PLOT_HEIGHT = 168;
 const LEFT = 26;
 const RIGHT = 8;
 const TOP = 8;
 const BOTTOM = PLOT_HEIGHT - 16;
 const IRE_MARKS = [0, 25, 50, 75, 100];
+/** Leaves room inside the plot for pure green / magenta, which reach ~119% of the outer ring. */
+const VECTOR_RADIUS = 68;
+const VECTOR_RINGS = [0.25, 0.5, 0.75, 1];
+/** Minimum brightness of a chroma trace, so dark pixels stay visible on the black well. */
+const TRACE_MIN_LUMA = 150;
 
 const MODES: { id: ScopeMode; label: string }[] = [
   { id: "histogram", label: "ヒストグラム" },
   { id: "waveform", label: "波形" },
   { id: "parade", label: "パレード" },
+  { id: "vectorscope", label: "ベクトル" },
 ];
 
 const FAILURE_MESSAGES: Record<string, string> = {
@@ -166,10 +183,76 @@ function Trace({ columns, color, x, width }: { columns: WaveformColumn[]; color:
   );
 }
 
+// Adding the same amount to R, G and B brightens a colour without changing its Cb/Cr.
+function traceColor({ r, g, b }: VectorscopeCell): string {
+  const lift = Math.max(0, TRACE_MIN_LUMA - (0.2126 * r + 0.7152 * g + 0.0722 * b));
+  const channel = (value: number) => Math.round(Math.min(255, value + lift));
+  return `rgb(${channel(r)},${channel(g)},${channel(b)})`;
+}
+
+export function Vectorscope({ data, width }: { data?: VectorscopeData; width: number }) {
+  const cx = width / 2;
+  const cy = PLOT_HEIGHT / 2;
+  const radius = Math.max(1, Math.min(VECTOR_RADIUS, width / 2 - 14));
+  // Screen Y grows downwards while +Cr points up.
+  const point = (cb: number, cr: number) => ({ x: n(cx + (cb / 0.5) * radius), y: n(cy - (cr / 0.5) * radius) });
+  const polar = (deg: number, distance: number) => {
+    const angle = (deg * Math.PI) / 180;
+    return { x: n(cx + Math.cos(angle) * distance), y: n(cy - Math.sin(angle) * distance) };
+  };
+  const ticks = Array.from({ length: 36 }, (_, i) => {
+    const from = polar(i * 10, radius - (i % 3 ? 2.5 : 5));
+    const to = polar(i * 10, radius);
+    return `M${from.x} ${from.y}L${to.x} ${to.y}`;
+  }).join("");
+  const skin = polar(SKIN_TONE_ANGLE_DEG, radius);
+  const dot = data ? Math.max(1.2, (radius / data.gridSize) * 1.2) : 0;
+
+  return (
+    <G>
+      {VECTOR_RINGS.map((ring) => (
+        <Circle key={ring} cx={cx} cy={cy} r={n(radius * ring)} fill="none" stroke={GRATICULE} strokeWidth={1} />
+      ))}
+      <Line x1={cx - radius} x2={cx + radius} y1={cy} y2={cy} stroke={GRATICULE} strokeWidth={1} />
+      <Line x1={cx} x2={cx} y1={cy - radius} y2={cy + radius} stroke={GRATICULE} strokeWidth={1} />
+      <Path d={ticks} stroke={INK_MUTED} strokeOpacity={0.6} strokeWidth={1} />
+      <Line x1={cx} y1={cy} x2={skin.x} y2={skin.y} stroke={SKIN} strokeWidth={1.2} strokeDasharray="4 3" />
+      <SvgText x={skin.x - 3} y={skin.y + 2} fill={SKIN} fontSize={8} fontFamily={MONO} textAnchor="end">SKIN</SvgText>
+      {data?.cells.map((cell, i) => {
+        const { x, y } = point(cell.cb, cell.cr);
+        return <Circle key={i} cx={x} cy={y} r={n(dot)} fill={traceColor(cell)} fillOpacity={0.22 + 0.73 * Math.sqrt(cell.density)} />;
+      })}
+      {VECTORSCOPE_TARGETS.map((target) => {
+        const { x, y } = point(target.cb, target.cr);
+        // Labels sit just outside their box, on the same ray from the centre.
+        const length = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2) || 1;
+        return (
+          <G key={target.label}>
+            <Rect x={x - 4} y={y - 4} width={8} height={8} fill="none" stroke={target.color} strokeWidth={1.2} />
+            <SvgText
+              x={n(x + ((x - cx) / length) * 12)} y={n(y + ((y - cy) / length) * 12 + 3)}
+              fill={target.color} fontSize={9} fontWeight="700" fontFamily={MONO} textAnchor="middle"
+            >
+              {target.label}
+            </SvgText>
+          </G>
+        );
+      })}
+    </G>
+  );
+}
+
 function ScopePlot({ mode, scopes, width }: { mode: ScopeMode; scopes?: VideoScopesResult; width: number }) {
   const plotWidth = Math.max(1, width - LEFT - RIGHT);
   const horizontal = mode === "histogram";
   const paneWidth = (plotWidth - 12) / 3;
+  if (mode === "vectorscope") {
+    return (
+      <Svg width={width} height={PLOT_HEIGHT}>
+        <Vectorscope data={scopes?.vectorscope} width={width} />
+      </Svg>
+    );
+  }
   return (
     <Svg width={width} height={PLOT_HEIGHT}>
       <Rect x={LEFT} y={TOP} width={plotWidth} height={BOTTOM - TOP} fill="none" stroke={GRATICULE} />
@@ -268,6 +351,10 @@ export function VideoScopesPanel({ colors, project, currentTime = 0, colorAdjust
     : sample && !sample.ok ? FAILURE_MESSAGES[sample.reason] ?? "フレームを解析できませんでした"
       : scopes ? undefined : "解析中…";
   const modeLabel = MODES.find((item) => item.id === mode)?.label;
+  const vector = mode === "vectorscope";
+  const avgSaturation = percent(scopes?.vectorscope.avgSaturationPct);
+  const maxSaturation = percent(scopes?.vectorscope.maxSaturationPct);
+  const reading = vector ? `彩度 平均 ${avgSaturation}、最大 ${maxSaturation}` : `平均 ${average}`;
 
   return (
     <View style={styles.card}>
@@ -318,7 +405,7 @@ export function VideoScopesPanel({ colors, project, currentTime = 0, colorAdjust
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={[styles.tabLabel, { color: selected ? accent : INK_MUTED }]}>{item.label}</Text>
+                  <Text numberOfLines={1} style={[styles.tabLabel, { color: selected ? accent : INK_MUTED }]}>{item.label}</Text>
                 </Pressable>
               );
             })}
@@ -328,17 +415,24 @@ export function VideoScopesPanel({ colors, project, currentTime = 0, colorAdjust
             testID="scope-plot"
             accessible
             accessibilityRole="image"
-            accessibilityLabel={scopes ? `${modeLabel}。平均 ${average}` : `${modeLabel}。${message}`}
+            accessibilityLabel={scopes ? `${modeLabel}。${reading}` : `${modeLabel}。${message}`}
             onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
             style={styles.well}
           >
             <ScopePlot mode={mode} scopes={scopes} width={width} />
             {message && (
-              <View style={styles.overlay} pointerEvents="none">
+              <View style={[styles.overlay, vector && styles.overlayVector]} pointerEvents="none">
                 <Text style={styles.message}>{message}</Text>
               </View>
             )}
           </View>
+
+          {vector && (
+            <View testID="scope-saturation-bar" style={styles.statsBar}>
+              <Stat label="彩度 平均" value={avgSaturation} />
+              <Stat label="彩度 最大" value={maxSaturation} />
+            </View>
+          )}
 
           <View testID="scope-stats-bar" style={styles.statsBar}>
             <Stat label="平均" value={average} />
@@ -360,11 +454,13 @@ const styles = StyleSheet.create({
   refresh: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.7 },
   body: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
-  tabs: { flexDirection: "row", gap: 6 },
-  tab: { flex: 1, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: GRATICULE, borderRadius: 8 },
+  tabs: { flexDirection: "row", gap: 4 },
+  // Sized from the label, so the longest one does not wrap on a 360px screen.
+  tab: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", paddingHorizontal: 4, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: GRATICULE, borderRadius: 8 },
   tabLabel: { fontSize: 12, fontWeight: "700" },
   well: { height: PLOT_HEIGHT, backgroundColor: WELL, borderRadius: 8, overflow: "hidden" },
   overlay: { position: "absolute", top: TOP, bottom: PLOT_HEIGHT - BOTTOM, left: LEFT, right: RIGHT, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
+  overlayVector: { top: 0, bottom: 0, left: 0, right: 0 },
   message: { color: INK_MUTED, fontSize: 12, textAlign: "center", lineHeight: 18 },
   statsBar: { flexDirection: "row", gap: 6 },
   stat: { flex: 1, borderWidth: 1, borderColor: "transparent", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 6 },
