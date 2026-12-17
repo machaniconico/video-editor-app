@@ -376,8 +376,8 @@ class PreviewSessionMathTest {
     // (a) a subset of PlanParser.capabilities plus the two preview features
     val allowed = PlanParser.capabilities.toSet() + setOf("preview.base", "preview.speed")
     assertTrue("PREVIEW_CAPABILITIES has names outside PlanParser.capabilities + preview.*: ${capabilities - allowed}", allowed.containsAll(capabilities))
-    // (b) the four features SPEC 9.1 excludes
-    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker")) {
+    // (b) the SPEC 9.1 exclusions and the features that failed multi-sequence DV
+    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")) {
       assertFalse("$name must not be in PREVIEW_CAPABILITIES", capabilities.contains(name))
     }
     // (c) non-empty means preview.base is present
@@ -390,13 +390,10 @@ class PreviewSessionMathTest {
   @Test fun previewCapabilitiesAreTheAdvertisedSet() {
     assertEquals(
       listOf(
-        "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+        "audio.duck", "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
         "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
       ),
       PreviewSessionMath.PREVIEW_CAPABILITIES,
     )
-    for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")) {
-      assertFalse("$name must not be in PREVIEW_CAPABILITIES", PreviewSessionMath.PREVIEW_CAPABILITIES.contains(name))
-    }
   }
 }

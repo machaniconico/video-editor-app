@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -145,8 +146,14 @@ class PlanV2BlurTest {
     assertEquals(3, PlanParser.capabilities.indexOf("fx.blend"))
     assertEquals(4, PlanParser.capabilities.indexOf("fx.blur"))
     assertEquals(5, PlanParser.capabilities.indexOf("fx.chroma"))
-    assertEquals(13, PreviewSessionMath.PREVIEW_CAPABILITIES.size)
-    assertTrue("fx.blur" in PreviewSessionMath.PREVIEW_CAPABILITIES)
+    val previewCapabilities = PreviewSessionMath.PREVIEW_CAPABILITIES
+    val excluded = setOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")
+    assertEquals(14, previewCapabilities.size)
+    assertEquals(((vectorCapabilities - excluded) + "preview.base").sorted(), previewCapabilities)
+    for (name in excluded) {
+      assertFalse("$name must not be in PREVIEW_CAPABILITIES", name in previewCapabilities)
+    }
+    assertTrue("fx.blur" in previewCapabilities)
   }
 
   @Test fun `BL-02 feature name and constants`() {

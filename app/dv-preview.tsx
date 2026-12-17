@@ -20,7 +20,7 @@ import {
 } from "@/lib/preview/realtime-preview";
 import { createEditorRealtimePreview } from "@/lib/preview/realtime-preview-service";
 import { bytesEqual, normalizeMp4Times } from "@/lib/preview/mp4-normalize";
-import { buildRenderPlan } from "@/lib/render-plan";
+import { buildRenderPlan, type Feature } from "@/lib/render-plan";
 import NativeExport, { addPreviewEventListener } from "@/modules/native-export";
 
 type Obj = Record<string, unknown>;
@@ -109,6 +109,14 @@ const CASES: Record<string, () => VideoProject> = {
     track("v2", [clip("b", "b.mp4", { timelineOffset: 1, trimEnd: 2 })]),
   ], { filter: { id: "warm", name: "warm", intensity: 40 } }),
   "time.freeze": () => project([track("v1", [clip("a", "a.mp4", { freezeFrameAt: 1 })])]),
+  "audio.duck": () => project([track("v1", [clip("a", "a.mp4", {
+    // Volume automation emits audio.duck without speech detection data.
+    volumeKeyframes: [
+      { time: 0, volume: 1, easing: "linear" },
+      { time: 2, volume: 0.3, easing: "linear" },
+      { time: 4, volume: 1, easing: "linear" },
+    ],
+  })])]),
   "audio.eq": () => project([track("v1", [clip("a", "a.mp4", { audioEq: { lowDb: -6, midDb: 6, highDb: 3 } })])]),
   "audio.eq + audio.fade (DV-I-10)": () => project([track("v1", [clip("a", "a.mp4", {
     audioEq: { lowDb: -6, midDb: 6, highDb: 3 }, audioFadeIn: 1.5, audioFadeOut: 1.5,
@@ -117,11 +125,28 @@ const CASES: Record<string, () => VideoProject> = {
   "reverse (DV-E-2, expect fallback)": () => project([track("v1", [clip("a", "a.mp4", { isReversed: true })])]),
 };
 
+const AUTO_RUNS = {
+  blur: {
+    label: "Blur preview DV",
+    cases: [
+      { name: "fx.blur (gaussian)", feature: "fx.blur", seekSec: 1 },
+      { name: "fx.blur (mosaic)", feature: "fx.blur", seekSec: 1 },
+      { name: "fx.blur (mask rect)", feature: "fx.blur", seekSec: 1 },
+    ],
+  },
+  duck: {
+    label: "Audio duck preview DV",
+    cases: [
+      { name: "audio.duck", feature: "audio.duck", seekSec: 1 },
+    ],
+  },
+} satisfies Record<string, { label: string; cases: { name: string; feature: Feature; seekSec: number }[] }>;
+
 type LogEntry = { at: string; kind: string; detail: unknown };
 
 /** Android probe (SPEC 13.2): every candidate feature, so plans load before PREVIEW_CAPABILITIES lists them. */
 const PROBE_CAPABILITIES = [
-  "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
   "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "preview.base", "preview.speed",
   "time.freeze", "trans.fade", "trans.motion",
 ];
@@ -447,29 +472,37 @@ function DVPreviewScreen() {
   }, [controller, flush, record, startPlayback, stats]);
 
   useEffect(() => {
-    if (run !== "blur" || autoRunStarted.current || !controller || busy) return;
+    if ((run !== "blur" && run !== "duck") || autoRunStarted.current || !controller || busy) return;
     if (probe) {
       setProbe(false);
       return;
     }
     if (session.current?.created !== controller) return;
+    const { label, cases } = AUTO_RUNS[run];
     autoRunStarted.current = true;
     setBusy(true);
-    setStatus("Running blur preview DV…");
+    setStatus(`Running ${label}…`);
 
-    const runBlur = async () => {
+    const runCases = async () => {
       const errors: { name: string; error: string }[] = [];
-      for (const name of ["fx.blur (gaussian)", "fx.blur (mosaic)", "fx.blur (mask rect)"]) {
+      for (const { name, feature, seekSec } of cases) {
         if (!mounted.current) return;
         try {
+          const candidate = CASES[name]!();
+          const plan = buildRenderPlan(candidate, REALTIME_PREVIEW_SETTINGS);
+          if (!plan.requires?.includes(feature)) throw new Error(`Plan does not require ${feature}`);
+          const capabilities = NativeExport?.previewCapabilities;
+          if (!Array.isArray(capabilities) || !capabilities.includes(feature)) {
+            throw new Error(`Native preview does not advertise ${feature}`);
+          }
           const previous = controller.getState();
-          controller.update(CASES[name]!());
+          controller.update(candidate);
           await waitForReady(controller, previous);
           if (!mounted.current) return;
           controller.play();
           await sleep(400);
           if (!mounted.current) return;
-          controller.seek(1.0);
+          controller.seek(seekSec);
           await sleep(300);
           if (!mounted.current) return;
           controller.pause();
@@ -494,10 +527,10 @@ function DVPreviewScreen() {
       const ok = errors.length === 0;
       record("auto-run-complete", { ok, errors });
       setBusy(false);
-      setStatus(ok ? "Blur preview DV passed" : "Blur preview DV failed");
+      setStatus(`${label} ${ok ? "passed" : "failed"}`);
       flush();
     };
-    void runBlur();
+    void runCases();
   }, [busy, controller, exportContention, flush, probe, record, run, stats]);
 
   const command = (name: string, run: () => void) => {

@@ -9,8 +9,11 @@ internal object PreviewSessionMath {
   // (DV-A-9 compares the two exports byte for byte with only the mvhd/tkhd/mdhd times zeroed).
   // fx.mask.poly (including 32 vertices), key.mask, and audio.eq also passed on emulator-5554 with probe off.
   // The three fx.blur cases and DV-A-9 can be checked with /dv-preview?run=blur.
+  // audio.duck passed on emulator-5554 with probe off (/dv-preview?run=duck).
+  // Media3 CompositionPlayer 1.8.0 multi-video-sequence playback timed out for trans.fade
+  // and returned E_ENCODER for fx.blend and layer.multi, so all three remain excluded.
   val PREVIEW_CAPABILITIES: List<String> = listOf(
-    "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+    "audio.duck", "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
     "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
   )
 
