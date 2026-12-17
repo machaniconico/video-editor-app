@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { CustomPresetBar } from "@/components/editor/custom-preset-bar";
 import { WordHighlightControls } from "@/components/editor/word-highlight-controls";
@@ -13,7 +13,9 @@ import {
   type CaptionCue, type CaptionImportResult, type CaptionStyle,
 } from "@/lib/auto-captions";
 import type { TextOverlay } from "@/lib/editor-context";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import { CAPTION_ENTRANCE_PRESETS, captionEntranceIdOf, type CaptionEntrancePreset, type WordHighlightStyle } from "@/lib/text-animation";
+import { filterCaptionsByQuery, hiddenSelectedCount, isCuttableCaption, summarizeTextBasedCut } from "@/lib/text-based-edit";
 
 /** Motion fields the panel edits in bulk across every caption. An explicit `undefined` clears a field. */
 export type CaptionMotionPatch = Partial<Pick<TextOverlay, "animationIn" | "wordHighlight">>;
@@ -27,13 +29,170 @@ type CaptionPanelProps = {
   onApplyStyle: (style: CaptionStyle) => void;
   /** Applies entrance animation / word highlight to every existing caption. */
   onApplyMotion: (patch: CaptionMotionPatch) => void;
+  /** Ripple-cuts the captions' time out of the timeline; returns the number of ranges removed. */
+  onCutCaptions?: (captionIds: readonly string[]) => number | null;
+  onSeekToTime?: (timeSec: number) => void;
 };
 
 const languages: readonly { value?: CaptionLanguage; label: string }[] = [
   { label: "自動" }, { value: "ja", label: "日本語" }, { value: "en", label: "英語" },
 ];
 
-export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selectedCaption, onApplyStyle, onApplyMotion }: CaptionPanelProps) {
+const timecode = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+type TextBasedEditSectionProps = Pick<CaptionPanelProps, "colors" | "overlays" | "onSeekToTime">
+  & Required<Pick<CaptionPanelProps, "onCutCaptions">>;
+
+/** Transcript list where the lines marked for deletion are cut out of the video in one step. */
+function TextBasedEditSection({ colors, overlays, onCutCaptions, onSeekToTime }: TextBasedEditSectionProps) {
+  const [query, setQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [status, setStatus] = useState("");
+
+  // Drop selections whose caption is gone, so a later caption reusing the ID is not preselected.
+  useEffect(() => {
+    const present = new Set(overlays.filter(isCaptionOverlay).map(({ id }) => id));
+    setSelectedIds((previous) => {
+      const next = previous.filter((id) => present.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [overlays]);
+
+  const hasCaptions = overlays.some(isCaptionOverlay);
+  const visible = filterCaptionsByQuery(overlays, query);
+  const selected = new Set(selectedIds);
+  const summary = summarizeTextBasedCut(overlays, selectedIds);
+  const hiddenCount = hiddenSelectedCount(overlays, visible, selectedIds);
+  const markedBackground = blendOver(colors.surface, colors.error, 0.14);
+  const markedText = readableAccentOn(markedBackground, colors.muted);
+
+  const toggle = (id: string) => {
+    setStatus("");
+    setSelectedIds((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]);
+  };
+  const cut = () => {
+    const removed = onCutCaptions(selectedIds);
+    const message = removed
+      ? `${removed}区間（-${summary.totalRemovedSec.toFixed(1)}s）をカットしました`
+      : "カットできる区間がありませんでした。字幕の時刻を確認してください。";
+    if (removed) setSelectedIds([]);
+    setStatus(message);
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  };
+
+  return (
+    <>
+      {hasCaptions && (
+        <View testID="text-based-edit-section" style={[styles.motionBox, { borderColor: colors.border }]}>
+          <Text accessibilityRole="header" style={[styles.label, { color: colors.foreground }]}>テキストベース編集</Text>
+          <Text style={[styles.hint, { color: colors.foreground }]}>
+            選んだ字幕の時間を全トラックからカットします。速度ランプ・速度カーブ・逆再生・静止フレームのクリップは分割せず、位置だけを詰めます。
+          </Text>
+          <TextInput
+            testID="text-edit-search"
+            accessibilityLabel="字幕の文章を検索"
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="字幕の文章を検索"
+            placeholderTextColor={colors.muted}
+            style={[styles.search, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.muted }]}
+          />
+          {visible.length === 0 ? (
+            <Text style={[styles.hint, { color: colors.foreground }]}>一致する字幕がありません。</Text>
+          ) : (
+            <ScrollView style={styles.transcript} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              <View style={styles.transcriptRows}>
+                {visible.map((caption) => {
+                  const cuttable = isCuttableCaption(caption);
+                  const checked = cuttable && selected.has(caption.id);
+                  const textColor = checked ? markedText : colors.foreground;
+                  return (
+                    <View key={caption.id} style={styles.transcriptRow}>
+                      <Pressable
+                        testID={`text-edit-item-${caption.id}`}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked, disabled: !cuttable }}
+                        aria-checked={checked}
+                        accessibilityLabel={`${timecode(caption.startTime)} ${caption.text}`}
+                        accessibilityHint={cuttable ? "選ぶと動画からカットする対象になります" : "時刻が不正なためカットできません"}
+                        disabled={!cuttable}
+                        onPress={() => toggle(caption.id)}
+                        style={({ pressed }) => [styles.line, {
+                          borderColor: checked ? colors.error : pressed ? colors.primary : colors.border,
+                          backgroundColor: checked ? markedBackground : colors.surface,
+                        }, !cuttable && styles.disabledLine]}
+                      >
+                        <View style={[styles.checkbox, { borderColor: checked ? colors.error : colors.muted, backgroundColor: checked ? colors.error : "transparent" }]}>
+                          {checked && <IconSymbol name="checkmark" size={14} color={readableTextOn(colors.error)} />}
+                        </View>
+                        <Text style={[styles.timecode, { color: textColor }]}>{timecode(caption.startTime)}</Text>
+                        <Text style={[styles.lineText, { color: textColor }, checked && styles.struck]}>{caption.text}</Text>
+                      </Pressable>
+                      {onSeekToTime && (
+                        <Pressable
+                          testID={`text-edit-seek-${caption.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${timecode(caption.startTime)} の字幕へ移動`}
+                          onPress={() => onSeekToTime(caption.startTime)}
+                          style={({ pressed }) => [styles.jump, { borderColor: pressed ? colors.primary : colors.border, backgroundColor: colors.surface }]}
+                        >
+                          <IconSymbol name="play.fill" size={16} color={colors.foreground} />
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          )}
+          {summary.selectedCount > 0 && (
+            <>
+              {hiddenCount > 0 && (
+                <Text style={[styles.hint, { color: colors.foreground }]}>検索で非表示の {hiddenCount} 件もカット対象です。</Text>
+              )}
+              <Pressable
+                testID="text-edit-cut"
+                accessibilityRole="button"
+                accessibilityHint="元に戻す操作で復元できます"
+                accessibilityState={{ disabled: summary.rangeCount === 0 }}
+                disabled={summary.rangeCount === 0}
+                onPress={cut}
+                style={({ pressed }) => [styles.action, { backgroundColor: colors.error, borderColor: colors.error, opacity: pressed || summary.rangeCount === 0 ? 0.7 : 1 }]}
+              >
+                <Text style={[styles.label, styles.centered, { color: readableTextOn(colors.error) }]}>
+                  選択した {summary.selectedCount} 件を動画からカット (-{summary.totalRemovedSec.toFixed(1)}s)
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="text-edit-clear"
+                accessibilityRole="button"
+                onPress={() => setSelectedIds([])}
+                style={({ pressed }) => [styles.action, { borderColor: colors.muted, backgroundColor: pressed ? colors.surface : colors.background }]}
+              >
+                <Text style={[styles.label, { color: colors.foreground }]}>選択を解除</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
+      {/* Outside the section: cutting every caption removes the section but must still be announced. */}
+      <Text
+        accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+        aria-live={Platform.OS === "web" ? "polite" : undefined}
+        style={status ? [styles.hint, { color: colors.foreground }] : styles.emptyStatus}
+      >
+        {status}
+      </Text>
+    </>
+  );
+}
+
+export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selectedCaption, onApplyStyle, onApplyMotion, onCutCaptions, onSeekToTime }: CaptionPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<{ id: string; style: CaptionStyle }>({ id: CAPTION_STYLE_PRESETS[0].id, style: CAPTION_STYLE_PRESETS[0] });
   const captionCount = overlays.filter(isCaptionOverlay).length;
@@ -198,6 +357,9 @@ export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selecte
               {transcription.remaining}
             </Text>
           )}
+          {onCutCaptions && (
+            <TextBasedEditSection colors={colors} overlays={overlays} onCutCaptions={onCutCaptions} onSeekToTime={onSeekToTime} />
+          )}
           <Text style={[styles.label, { color: colors.foreground }]}>字幕スタイル</Text>
           <View style={styles.presets}>
             {CAPTION_STYLE_PRESETS.map((preset) => {
@@ -331,6 +493,7 @@ export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selecte
 }
 
 const styles = StyleSheet.create({
+  disabledLine: { opacity: 0.5 },
   section: { borderWidth: 1, borderRadius: 10, marginBottom: 10 },
   heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 44, padding: 10, borderRadius: 9 },
   form: { gap: 8, paddingHorizontal: 10, paddingBottom: 10 },
@@ -343,4 +506,16 @@ const styles = StyleSheet.create({
   transcribe: { flexDirection: "row", gap: 8, minWidth: 44 },
   emptyStatus: { height: 0 },
   output: { padding: 10, borderWidth: 1, borderRadius: 8, fontSize: 14, lineHeight: 21 },
+  hint: { fontSize: 13, lineHeight: 19 },
+  search: { minHeight: 44, paddingHorizontal: 10, borderWidth: 1, borderRadius: 8, fontSize: 14 },
+  transcript: { maxHeight: 264 },
+  transcriptRows: { gap: 8 },
+  transcriptRow: { flexDirection: "row", alignItems: "stretch", gap: 8 },
+  line: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderRadius: 8 },
+  checkbox: { width: 18, height: 18, alignItems: "center", justifyContent: "center", borderWidth: 2, borderRadius: 4 },
+  timecode: { fontSize: 12, fontVariant: ["tabular-nums"] },
+  lineText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  struck: { textDecorationLine: "line-through" },
+  jump: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 8 },
+  centered: { textAlign: "center" },
 });

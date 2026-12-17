@@ -35,6 +35,7 @@ import {
 import { flattenCompoundClips, isCompoundClip, nestClips, sanitizeCompoundClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
+import { applyTextBasedCut, savedTextPatchForCut } from "@/lib/text-based-edit";
 import { splitClipAtBeatMarkers } from "@/lib/beat-sync";
 import { buildCaptionOverlays, CAPTION_ID_PREFIX, partitionCuesByDuration, type CaptionCue, type CaptionImportResult, type CaptionStyle } from "@/lib/auto-captions";
 import { isCustomLutFilterId } from "@/lib/custom-luts";
@@ -374,7 +375,7 @@ export default function EditorScreen() {
   const latestAnalysisSources = useRef({ silenceSource, beatSource });
   latestAnalysisSources.current = { silenceSource, beatSource };
 
-  const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<SyncFields>) => {
+  const commitLiveEdit = useCallback((current: EditorLocalState, edit: Partial<SyncFields>, projectPatch?: { textOverlay?: null }) => {
     const local = { ...current, ...edit };
     const fields = pickSyncFields(local);
     // Tracks are compared with the ones on screen (the project), never a stale baseline.
@@ -384,7 +385,7 @@ export default function EditorScreen() {
     syncBaseline.current = fields;
     // A discrete edit gets its own history entry, separate from nearby drag edits. Tracks change
     // in the project itself, so the view follows without a local mirror.
-    dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload: { ...payload, ...projectPatch } });
     if (edit.adjustmentLayers) setAdjustmentLayers(edit.adjustmentLayers);
     if (edit.textOverlays) setTextOverlays(edit.textOverlays);
     if (edit.stickers) setStickers(edit.stickers);
@@ -462,6 +463,24 @@ export default function EditorScreen() {
     if (result.removedCount > 0) commitLiveEdit(current, pickSyncFields(result));
     return result.removedCount;
   }, [commitLiveEdit]);
+
+  const cutCaptions = useCallback((captionIds: readonly string[]) => {
+    const current = latestLocal.current;
+    if (!current) return null;
+    const result = applyTextBasedCut(current, captionIds);
+    if (result.removedCount === 0) return 0;
+    const textPatch = savedTextPatchForCut(project?.textOverlay?.text, current.textOverlays, result.textOverlays);
+    commitLiveEdit(current, pickSyncFields(result), textPatch);
+    // The text box mirrors the selected overlay (or the cleared legacy textOverlay); left behind,
+    // Apply would bring it back as a legacy caption.
+    const kept = new Set(result.textOverlays.map(({ id }) => id));
+    if (textPatch.textOverlay === null || (!(selectedTextId && kept.has(selectedTextId)) &&
+        current.textOverlays.some((o) => !kept.has(o.id) && (o.id === selectedTextId || o.text === current.textInput)))) {
+      setSelectedTextId(null);
+      setTextInput("");
+    }
+    return result.removedCount;
+  }, [commitLiveEdit, selectedTextId, project?.textOverlay?.text]);
 
   const addDetectedBeats = useCallback((source: TimelineClip, detected: BeatMarker[]) => {
     const current = latestLocal.current;
@@ -1109,6 +1128,7 @@ export default function EditorScreen() {
       textInput, setTextInput, textColor, setTextColor, textSize, setTextSize, setTextPosition,
       projectDuration: timelineTotalDuration, addTextOverlay, updateSelectedText, deleteSelectedText,
       onImportCaptions: importCaptions, onTranscribeCaptions: transcribeCaptions,
+      onCutCaptions: cutCaptions, onSeekToTime: seekToTimelineTime,
     },
     bgm: { selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm },
     frame: { frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot },

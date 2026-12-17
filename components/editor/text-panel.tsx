@@ -137,6 +137,8 @@ type TextPanelProps = {
   deleteSelectedText: () => void;
   onImportCaptions: (cues: readonly CaptionCue[], style: CaptionStyle) => CaptionImportResult;
   onTranscribeCaptions: (language: CaptionLanguage | undefined, signal: AbortSignal) => Promise<readonly CaptionCue[]>;
+  onCutCaptions?: (captionIds: readonly string[]) => number | null;
+  onSeekToTime?: (timeSec: number) => void;
 };
 
 export function TextPanel({
@@ -161,6 +163,8 @@ export function TextPanel({
   deleteSelectedText,
   onImportCaptions,
   onTranscribeCaptions,
+  onCutCaptions,
+  onSeekToTime,
 }: TextPanelProps) {
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   // Legacy projects keep their one visible caption in `textInput` with no overlays; export it like the importer does.
@@ -243,6 +247,8 @@ export function TextPanel({
           selectedCaption={selectedOverlay && isCaptionOverlay(selectedOverlay) ? selectedOverlay : undefined}
           onImport={onImportCaptions}
           onTranscribe={onTranscribeCaptions}
+          onCutCaptions={onCutCaptions}
+          onSeekToTime={onSeekToTime}
           onApplyMotion={(patch) => setTextOverlays((prev) => prev.map((overlay) => (isCaptionOverlay(overlay) ? { ...overlay, ...patch } : overlay)))}
           onApplyStyle={(style) => updateSelectedText({
             // Clear optional attributes that are absent from the preset.

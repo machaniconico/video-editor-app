@@ -385,7 +385,8 @@ function cutTargetTrack(
   };
 }
 
-function remapTimelineTime(time: number, gaps: readonly TimeRange[]): number {
+/** Where `time` lands once `gaps` (disjoint, ascending) are removed; a time inside a gap collapses to its start. */
+export function remapTimelineTime(time: number, gaps: readonly TimeRange[]): number {
   let removed = 0;
   for (const { start, end } of gaps) {
     if (time < start) break;
@@ -395,7 +396,11 @@ function remapTimelineTime(time: number, gaps: readonly TimeRange[]): number {
   return Math.max(0, time - removed);
 }
 
-function rippleTrack(
+/**
+ * Removes `gaps` (disjoint, ascending timeline ranges) from one track and closes them up.
+ * Clips whose timing cannot be split safely are only moved. Returns `track` itself when nothing changes.
+ */
+export function rippleTrackByGaps(
   track: TimelineTrack,
   gaps: readonly TimeRange[],
   options: SilenceCutOptions,
@@ -458,6 +463,32 @@ function remapItems<T>(items: T[], remap: (item: T) => T | undefined): T[] {
   return next.length === items.length && next.every((item, index) => item === items[index]) ? items : next;
 }
 
+type RippledItems = Pick<SilenceCutState, "textOverlays" | "stickers" | "markers" | "beatMarkers">;
+
+/**
+ * Moves overlays and markers along with tracks rippled by `gaps`. Overlays left without any time and
+ * markers strictly inside a gap are dropped; unchanged items and arrays keep their identity.
+ */
+export function remapTimelineItemsByGaps(items: RippledItems, gaps: readonly TimeRange[]): RippledItems {
+  const remapOverlay = <T extends TextOverlay | StickerOverlay>(overlay: T): T | undefined => {
+    const startTime = remapTimelineTime(overlay.startTime, gaps);
+    const endTime = remapTimelineTime(overlay.endTime, gaps);
+    if (endTime <= startTime) return undefined;
+    return startTime === overlay.startTime && endTime === overlay.endTime ? overlay : { ...overlay, startTime, endTime };
+  };
+  const remapMarker = <T extends BeatMarker | TimelineMarker>(marker: T): T | undefined => {
+    if (gaps.some(({ start, end }) => marker.time > start && marker.time < end)) return undefined;
+    const time = remapTimelineTime(marker.time, gaps);
+    return time === marker.time ? marker : { ...marker, time };
+  };
+  return {
+    textOverlays: remapItems(items.textOverlays, remapOverlay),
+    stickers: remapItems(items.stickers, remapOverlay),
+    markers: remapItems(items.markers, remapMarker),
+    beatMarkers: remapItems(items.beatMarkers, remapMarker),
+  };
+}
+
 export function applySyncedSilenceCut(
   state: SilenceCutState,
   clipId: string,
@@ -477,27 +508,12 @@ export function applySyncedSilenceCut(
   const usedIds = new Set([...state.tracks, ...cut.tracks].flatMap((track) => track.clips.map((clip) => clip.id)));
   const initialIdCount = usedIds.size;
   const tracks = cut.tracks.map((track, index) =>
-    track === state.tracks[index] ? rippleTrack(track, gaps, options, usedIds) : track);
-  const remapOverlay = <T extends TextOverlay | StickerOverlay>(overlay: T): T | undefined => {
-    const startTime = remapTimelineTime(overlay.startTime, gaps);
-    const endTime = remapTimelineTime(overlay.endTime, gaps);
-    if (endTime <= startTime) return undefined;
-    return startTime === overlay.startTime && endTime === overlay.endTime ? overlay : { ...overlay, startTime, endTime };
-  };
-  const remapMarker = <T extends BeatMarker | TimelineMarker>(marker: T): T | undefined => {
-    if (gaps.some(({ start, end }) => marker.time > start && marker.time < end)) return undefined;
-    const time = remapTimelineTime(marker.time, gaps);
-    return time === marker.time ? marker : { ...marker, time };
-  };
-
+    track === state.tracks[index] ? rippleTrackByGaps(track, gaps, options, usedIds) : track);
   return {
     ...result,
     tracks,
     createdClipCount: cut.createdClipCount + usedIds.size - initialIdCount,
-    textOverlays: remapItems(state.textOverlays, remapOverlay),
-    stickers: remapItems(state.stickers, remapOverlay),
-    markers: remapItems(state.markers, remapMarker),
-    beatMarkers: remapItems(state.beatMarkers, remapMarker),
+    ...remapTimelineItemsByGaps(state, gaps),
   };
 }
 
