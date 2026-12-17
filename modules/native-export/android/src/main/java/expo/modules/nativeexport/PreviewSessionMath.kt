@@ -8,9 +8,9 @@ internal object PreviewSessionMath {
   // SPEC 13.2: listed after DV-A-1, DV-A-2/3/4 and DV-A-7–9 passed on emulator-5554 with probe off
   // (DV-A-9 compares the two exports byte for byte with only the mvhd/tkhd/mdhd times zeroed).
   // fx.mask.poly (including 32 vertices), key.mask, and audio.eq also passed on emulator-5554 with probe off.
-  // Features without a passing device check stay out.
+  // The three fx.blur cases and DV-A-9 can be checked with /dv-preview?run=blur.
   val PREVIEW_CAPABILITIES: List<String> = listOf(
-    "audio.eq", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+    "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
     "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
   )
 

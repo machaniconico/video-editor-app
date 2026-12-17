@@ -21,12 +21,14 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { VideoProject } from "../lib/editor-context";
 import type { ExportSettings } from "../lib/export-service";
 import type { RenderPlan } from "../lib/render-plan";
-import { PlanError, buildRenderPlan } from "../lib/render-plan";
+import { BLUR_FEATURE, PlanError, buildRenderPlan } from "../lib/render-plan";
 import { PREVIEW_OMIT, PREVIEW_SETTINGS } from "../lib/preview/paused-frame";
+import { PLAN_DEBOUNCE_MS, PREVIEW_BASE_FEATURE } from "../lib/preview/realtime-preview";
+import { createEditorRealtimePreview } from "../lib/preview/realtime-preview-service";
 import { SPEED_RAMP_PRESETS } from "../lib/speed-ramp";
 
 // ---------------------------------------------------------------------------
@@ -2066,5 +2068,68 @@ describe("振り分けと数理", () => {
     const script = join(__dirname, "..", "scripts", "gen-preview-session-vectors.mjs");
     const r = spawnSync(process.execPath, [script, "--check"], { encoding: "utf8" });
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+  });
+});
+
+const editorPreview = vi.hoisted(() => ({
+  platform: { OS: "ios" },
+  readCapabilities: vi.fn<() => unknown>(),
+  load: vi.fn(async (_sessionId: string, generation: number, _planJson: string) => ({
+    generation, durationSec: 4, width: 1280, height: 720,
+  })),
+}));
+vi.mock("react-native", () => ({ Platform: editorPreview.platform }));
+vi.mock("../modules/native-export", () => ({
+  default: {
+    previewVersion: 1,
+    get previewCapabilities() { return editorPreview.readCapabilities(); },
+    previewLoad: editorPreview.load,
+    previewPlay: async () => {},
+    previewPause: async () => {},
+    previewSeek: async () => ({ timeSec: 0, applied: true }),
+    previewSetVolume: async () => {},
+    previewRelease: async () => {},
+  },
+  addPreviewEventListener: () => () => {},
+}));
+
+describe("editor realtime preview blur", () => {
+  const base = [PREVIEW_BASE_FEATURE];
+  const withBlur = [...base, BLUR_FEATURE];
+  const unreadable = () => { throw new Error("Unreadable previewCapabilities"); };
+
+  it.each([
+    { name: "iOS omits advertised blur", os: "ios", read: () => withBlur, expected: false },
+    { name: "Web omits advertised blur", os: "web", read: () => withBlur, expected: false },
+    { name: "Android keeps advertised blur", os: "android", read: () => withBlur, expected: true },
+    { name: "Android omits unadvertised blur", os: "android", read: () => base, expected: false },
+    { name: "Android omits blur with a non-array capability value", os: "android", read: () => BLUR_FEATURE, expected: "fallback" },
+    { name: "Android omits blur with an unreadable capability list", os: "android", read: unreadable, expected: "fallback" },
+    { name: "An iOS probe keeps advertised blur", os: "ios", read: () => base, probeCapabilities: withBlur, expected: true },
+  ])("$name", async ({ os, read, probeCapabilities, expected }) => {
+    editorPreview.platform.OS = os;
+    editorPreview.readCapabilities.mockImplementation(read);
+    editorPreview.load.mockClear();
+    vi.useFakeTimers();
+    const preview = createEditorRealtimePreview(true, { probeCapabilities });
+    try {
+      preview.update(projectOf([trackOf("v1", [
+        clipOf("c1", "file:///a.mp4", { blur: { mode: "gaussian", intensity: 50 } }),
+      ])]));
+      await vi.advanceTimersByTimeAsync(PLAN_DEBOUNCE_MS);
+
+      if (expected === "fallback") {
+        expect(preview.getState()).toEqual({ status: "fallback", reason: "missing-features", missing: base });
+        expect(editorPreview.load).not.toHaveBeenCalled();
+      } else {
+        expect(editorPreview.load).toHaveBeenCalledTimes(1);
+        const plan: RenderPlan = JSON.parse(editorPreview.load.mock.calls[0][2]);
+        expect(plan.requires ?? []).toEqual(expected ? [BLUR_FEATURE] : []);
+        expect(plan.videoLayers[0].segments[0].blur).toEqual(expected ? { mode: "gaussian", intensity: 50 } : undefined);
+      }
+    } finally {
+      await preview.dispose();
+      vi.useRealTimers();
+    }
   });
 });

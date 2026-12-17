@@ -387,11 +387,10 @@ class PreviewSessionMathTest {
     assertEquals("no duplicates", capabilities.size, capabilities.toSet().size)
   }
 
-  @Test fun previewCapabilitiesAreTheDeviceVerifiedSet() {
-    // Features verified on emulator-5554 with probe off.
+  @Test fun previewCapabilitiesAreTheAdvertisedSet() {
     assertEquals(
       listOf(
-        "audio.eq", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+        "audio.eq", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
         "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
       ),
       PreviewSessionMath.PREVIEW_CAPABILITIES,

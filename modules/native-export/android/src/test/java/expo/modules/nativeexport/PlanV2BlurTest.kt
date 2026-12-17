@@ -136,7 +136,7 @@ class PlanV2BlurTest {
     "i_target_number", "i_target_mask_no_masks", "i_extra_member"
   )
 
-  @Test fun `BL-01 capabilities are nineteen ascending names with fx blur at index 4 and preview stays twelve`() {
+  @Test fun `BL-01 export and preview capabilities both include fx blur`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(nineteenCapabilities, vectorCapabilities)
     assertEquals(vectorCapabilities, PlanParser.capabilities)
@@ -145,8 +145,8 @@ class PlanV2BlurTest {
     assertEquals(3, PlanParser.capabilities.indexOf("fx.blend"))
     assertEquals(4, PlanParser.capabilities.indexOf("fx.blur"))
     assertEquals(5, PlanParser.capabilities.indexOf("fx.chroma"))
-    assertEquals(12, PreviewSessionMath.PREVIEW_CAPABILITIES.size)
-    assertTrue("fx.blur" !in PreviewSessionMath.PREVIEW_CAPABILITIES)
+    assertEquals(13, PreviewSessionMath.PREVIEW_CAPABILITIES.size)
+    assertTrue("fx.blur" in PreviewSessionMath.PREVIEW_CAPABILITIES)
   }
 
   @Test fun `BL-02 feature name and constants`() {

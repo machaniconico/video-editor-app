@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import native, { addPreviewEventListener } from "../../modules/native-export";
 import { BLUR_FEATURE, buildRenderPlan } from "../render-plan";
 import { createRealtimePreview, type RealtimePreviewController, type RealtimePreviewNative } from "./realtime-preview";
@@ -31,6 +32,16 @@ function probeNative(capabilities: readonly string[]): RealtimePreviewNative | n
   };
 }
 
+function supportsBlur(module: RealtimePreviewNative | null): boolean {
+  try {
+    const capabilities = module?.previewCapabilities;
+    return Array.isArray(capabilities) && capabilities.includes(BLUR_FEATURE);
+  } catch {
+    // An unreadable capability list does not advertise blur.
+    return false;
+  }
+}
+
 /**
  * The editor's realtime preview controller wired to the real native module, plan builder and timers.
  * `surfaceAvailable` is false when the native view cannot be shown (Web, older builds): the
@@ -40,11 +51,20 @@ export function createEditorRealtimePreview(
   surfaceAvailable: boolean,
   options: { probeCapabilities?: readonly string[] } = {},
 ): RealtimePreviewController {
+  const resolvedNative = options.probeCapabilities
+    ? probeNative(options.probeCapabilities)
+    : ((native as RealtimePreviewNative | null) ?? null);
+
   return createRealtimePreview({
-    native: options.probeCapabilities ? probeNative(options.probeCapabilities) : ((native as RealtimePreviewNative | null) ?? null),
+    native: resolvedNative,
     enabled: REALTIME_PREVIEW_ENABLED && surfaceAvailable,
     // No omitReverse and no derived resolver: a reversed clip must fall back (SPEC §4.3 rule 1).
-    buildPlan: (project, settings, opts) => buildRenderPlan(project, settings, { omit: [...opts.omit, BLUR_FEATURE] }),
+    buildPlan: (project, settings, opts) => {
+      const keepBlur = (Platform.OS === "android" || Boolean(options.probeCapabilities)) && supportsBlur(resolvedNative);
+      return buildRenderPlan(project, settings, {
+        omit: keepBlur ? opts.omit : [...opts.omit, BLUR_FEATURE],
+      });
+    },
     newSessionId: () => `rtp-${Date.now().toString(36)}-${++sessionSeq}-${Math.random().toString(36).slice(2, 8)}`,
     schedule(run, ms) {
       const timer = setTimeout(run, ms);

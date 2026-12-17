@@ -4,6 +4,7 @@
  * Every run appends its result (state, events, debug stats) to <Documents>/dv-preview/log.json.
  */
 import { Directory, File, Paths } from "expo-file-system";
+import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -125,7 +126,22 @@ const PROBE_CAPABILITIES = [
   "time.freeze", "trans.fade", "trans.motion",
 ];
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function waitForReady(active: RealtimePreviewController, previous?: RealtimePreviewState) {
+  for (let i = 0; i < 50; i++) {
+    await sleep(100);
+    const state = active.getState();
+    // update() debounces the build, so the previous preview can still be paused.
+    if (state === previous) continue;
+    if (state.status === "error" || state.status === "fallback") throw new Error(JSON.stringify(state));
+    if (state.status === "ready" || state.status === "paused") return;
+  }
+  throw new Error("Preview did not become ready");
+}
+
 function DVPreviewScreen() {
+  const { run } = useLocalSearchParams<{ run?: string }>();
   const colors = useColors();
   const [controller, setController] = useState<RealtimePreviewController | null>(null);
   const [state, setState] = useState<RealtimePreviewState>({ status: "idle" });
@@ -133,6 +149,7 @@ function DVPreviewScreen() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState(false);
+  const autoRunStarted = useRef(false);
   const log = useRef<LogEntry[]>([]);
   const scroll = useRef<ScrollView>(null);
   const mounted = useRef(true);
@@ -212,19 +229,7 @@ function DVPreviewScreen() {
     setStatus(`loaded ${name}`);
   };
 
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-  const waitForReady = async (active: RealtimePreviewController) => {
-    for (let i = 0; i < 50; i++) {
-      await sleep(100);
-      const state = active.getState();
-      if (state.status === "error" || state.status === "fallback") throw new Error(JSON.stringify(state));
-      if (state.status === "ready" || state.status === "paused") return;
-    }
-    throw new Error("Preview did not become ready");
-  };
-
-  const startPlayback = async (active: RealtimePreviewController, base: VideoProject) => {
+  const startPlayback = useCallback(async (active: RealtimePreviewController, base: VideoProject) => {
     active.pause();
     active.update(base);
     await sleep(500);
@@ -243,7 +248,7 @@ function DVPreviewScreen() {
       }
     }
     throw new Error("Preview playback did not advance");
-  };
+  }, []);
 
   /** DV-I-4 / DV-A-7: ten trim changes while playing. */
   const editStorm = async () => {
@@ -335,8 +340,8 @@ function DVPreviewScreen() {
   };
 
   /** DV-I-9 / DV-A-9: let the native exporter take over from a playing preview. */
-  const exportContention = async () => {
-    if (!controller || !NativeExport || !mounted.current) return;
+  const exportContention = useCallback(async (): Promise<boolean> => {
+    if (!controller || !NativeExport || !mounted.current) return false;
     const active = controller;
     const native = NativeExport;
     const jobId = `${active.sessionId}-export-${Date.now()}`;
@@ -346,6 +351,7 @@ function DVPreviewScreen() {
     let previewErrorsBeforeExport = 0;
     let previewErrorsDuringExport = 0;
     let interruptedForExport = false;
+    let ok = false;
     const removeListener = addPreviewEventListener((event) => {
       if (event.sessionId !== active.sessionId) return;
       if (event.type === "interrupted" && event.reason === "export") interruptedForExport = true;
@@ -362,24 +368,24 @@ function DVPreviewScreen() {
       const base = CASES[BASE_CASE]!();
       const plan = JSON.stringify(buildRenderPlan(base, REALTIME_PREVIEW_SETTINGS));
       const playback = await startPlayback(active, base);
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       if (previewErrorsBeforeExport) throw new Error("Preview emitted an error before export");
       setStatus("Exporting with preview active…");
       record("export-start", { jobId, ...playback, previewErrorsBeforeExport });
       exporting = true;
       const result = await native.export(plan, output.uri, jobId);
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       const bytes = output.size;
       const md5 = output.md5;
       record("export-complete", { ...result, bytes, md5 });
       const after = await stats("after export contention (expect all 0)");
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       if (!interruptedForExport || !after || Object.values(after).some((count) => count !== 0)) {
         throw new Error("Preview release was not confirmed");
       }
       setStatus("Exporting control with preview released…");
       const controlResult = await native.export(plan, control.uri, `${jobId}-control`);
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       const controlBytes = control.size;
       const controlMd5 = control.md5;
       const contendedBytes = await output.bytes();
@@ -414,6 +420,7 @@ function DVPreviewScreen() {
       });
       if (!matches || previewErrorsDuringExport) throw new Error("Export parity or preview error check failed");
       setStatus("Export contention passed");
+      ok = true;
     } catch (error) {
       record("export-contention-error", String(error));
       if (mounted.current) {
@@ -428,6 +435,7 @@ function DVPreviewScreen() {
           if (file.exists) file.delete();
           record("export-cleanup", { uri: file.uri, exists: file.exists });
         } catch (error) {
+          ok = false;
           record("export-cleanup-error", { uri: file.uri, error: String(error) });
           if (mounted.current) setStatus("Export contention output cleanup failed");
         }
@@ -435,7 +443,62 @@ function DVPreviewScreen() {
       if (mounted.current) setBusy(false);
       flush();
     }
-  };
+    return ok;
+  }, [controller, flush, record, startPlayback, stats]);
+
+  useEffect(() => {
+    if (run !== "blur" || autoRunStarted.current || !controller || busy) return;
+    if (probe) {
+      setProbe(false);
+      return;
+    }
+    if (session.current?.created !== controller) return;
+    autoRunStarted.current = true;
+    setBusy(true);
+    setStatus("Running blur preview DV…");
+
+    const runBlur = async () => {
+      const errors: { name: string; error: string }[] = [];
+      for (const name of ["fx.blur (gaussian)", "fx.blur (mosaic)", "fx.blur (mask rect)"]) {
+        if (!mounted.current) return;
+        try {
+          const previous = controller.getState();
+          controller.update(CASES[name]!());
+          await waitForReady(controller, previous);
+          if (!mounted.current) return;
+          controller.play();
+          await sleep(400);
+          if (!mounted.current) return;
+          controller.seek(1.0);
+          await sleep(300);
+          if (!mounted.current) return;
+          controller.pause();
+          const paused = controller.getState();
+          if (paused.status !== "paused") throw new Error(JSON.stringify(paused));
+          record("auto-case-pass", { name });
+        } catch (error) {
+          const failure = { name, error: String(error) };
+          errors.push(failure);
+          record("auto-case-error", failure);
+        }
+        if (!mounted.current) return;
+        await stats(name);
+      }
+      if (!mounted.current) return;
+      try {
+        if (!(await exportContention())) throw new Error("Export contention failed");
+      } catch (error) {
+        errors.push({ name: "DV-A-9 export contention", error: String(error) });
+      }
+      if (!mounted.current) return;
+      const ok = errors.length === 0;
+      record("auto-run-complete", { ok, errors });
+      setBusy(false);
+      setStatus(ok ? "Blur preview DV passed" : "Blur preview DV failed");
+      flush();
+    };
+    void runBlur();
+  }, [busy, controller, exportContention, flush, probe, record, run, stats]);
 
   const command = (name: string, run: () => void) => {
     record("command", { name, timeSec: controller?.getTime() });
