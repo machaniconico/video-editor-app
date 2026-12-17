@@ -2,7 +2,7 @@
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-blend-spec.md sections 4, 7.3 and 12.2, hand transcribed by scripts/gen-blend-vectors.mjs (node built-ins only, never lib/)",
   "description": "Device vectors for the blend-mode export (fx.blend, spec 12.2). Plans are stored (templates over file://{DIR}/<fixture>.mp4); BL-DV-24 and BL-DV-25 are the only `build` cases. The gates BL-DV-F0 / SELF / LOG / REG / PV are not cases: they are the `gates` member below. BL-DV-00c and BL-DV-15 inline the table WARM40 of look-v2.json because the generic plan path of app/dv-export.tsx does not expand {{blob}} placeholders. Expected colours are computed by the check script from the measured control colours (never from the nominal ones); the per-cell `s` and `tol` here are only the generator's choice of judged cells (sensitivity <= 8 on the nominal colours) and the tolerance 8 + ceil(s) (+ extra for stack cases, max with the floor for hold cases). Layers are bottom first; layer 0 never carries blend.",
-  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
+  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.blur","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
   "renderFrameVersion": 1,
   "frame": {
     "width": 1280,

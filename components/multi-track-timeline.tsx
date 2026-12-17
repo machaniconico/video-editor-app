@@ -906,6 +906,7 @@ export function MultiTrackTimeline({
 
     const newClip: TimelineClip = {
       ...clipboard.clip,
+      ...(clipboard.clip.blur ? { blur: { ...clipboard.clip.blur } } : {}),
       id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       timelineOffset: currentTime, // Paste at playhead position
     };

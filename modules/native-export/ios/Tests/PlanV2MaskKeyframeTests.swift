@@ -124,7 +124,7 @@ fileprivate func keyframeVectorURL(_ name: String, file: String = #filePath) -> 
 }
 
 fileprivate let seventeenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity",
   "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -219,10 +219,10 @@ final class PlanV2MaskKeyframeTests: XCTestCase {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, seventeenCapabilities)
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 18)
+    XCTAssertEqual(PlanParser.capabilities.count, 19)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.mask"), 9)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.opacity"), 10)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.mask"), 10)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.opacity"), 11)
   }
 
   func testKM02_featureNameAndLimit() throws {

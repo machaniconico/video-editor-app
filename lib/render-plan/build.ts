@@ -15,6 +15,8 @@ import {
   type DuckInput,
   type DuckSource,
 } from "./audio-duck";
+import { BLUR_FEATURE, normalizeBlur } from "./blur";
+import { cutMasksOf } from "../blur-fx";
 import { BLEND_FEATURE, normalizeBlend } from "./blend";
 import { isPolyMask, MASK_POLY_FEATURE, MAX_MASK_POINTS, MAX_SEGMENT_MASK_POINTS, MASK_FEATURE, MASK_KEY_FEATURE, MAX_MASK_KEYFRAMES, MAX_SEGMENT_MASKS, normalizeMasks } from "./mask";
 import { CHROMA_FEATURE, normalizeChroma } from "./chroma";
@@ -141,7 +143,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -418,7 +420,9 @@ function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, ski
   const geom = clipGeom(clip, skip);
   if (geom) segment.geom = geom;
   if (!skip.has(MASK_FEATURE)) {
-    const normalized = skip.has(MASK_KEY_FEATURE) ? normalizeMasks(clip.masks) : normalizeMasks(clip.masks, { offset });
+    // A skipped regional effect must never turn its coverage into an alpha cut.
+    const source = skip.has(BLUR_FEATURE) ? cutMasksOf(clip) : clip.masks;
+    const normalized = skip.has(MASK_KEY_FEATURE) ? normalizeMasks(source) : normalizeMasks(source, { offset });
     const masks = skip.has(MASK_POLY_FEATURE) ? normalized?.filter((m) => !isPolyMask(m)) : normalized;
     if (masks && masks.length > MAX_SEGMENT_MASKS) throw new PlanError("MASK_LIMIT");
     if (masks?.some((mask) => !isPolyMask(mask) && (mask.keyframes?.length ?? 0) > MAX_MASK_KEYFRAMES)) {
@@ -433,6 +437,10 @@ function decorate(segment: VideoSegment, clip: TimelineClip, offset: number, ski
       }
     }
     if (masks?.length) segment.masks = masks;
+  }
+  if (!skip.has(BLUR_FEATURE)) {
+    const blur = normalizeBlur(clip.blur, !!segment.masks);
+    if (blur) segment.blur = blur;
   }
   const opacity = skip.has("key.opacity") ? [] : normalizeOpacityKeys(clip.keyframes, offset);
   const transform = skip.has("key.transform") ? [] : normalizeTransformKeys(clip.keyframes, offset);
@@ -815,18 +823,20 @@ function compilePlan(
     segments.forEach((segment, index) => {
       const { chroma } = segment;
       if (chroma) segment.chroma = { ...chroma, color: [...chroma.color] as typeof chroma.color };
-      if (!segment.masks) return;
-      const { masks, keyframes, look, freeze, ...base } = segment;
+      if (!segment.masks && !segment.blur) return;
+      const { masks, blur, keyframes, look, freeze, ...base } = segment;
+      const copiedMasks = masks?.map((mask) => {
+        if (isPolyMask(mask)) {
+          return { ...mask, points: mask.points.map(([x, y]): [number, number] => [x, y]) };
+        }
+        return mask.keyframes
+          ? { ...mask, keyframes: mask.keyframes.map((key) => ({ ...key })) }
+          : { ...mask };
+      });
       segments[index] = {
         ...base,
-        masks: masks.map((mask) => {
-          if (isPolyMask(mask)) {
-            return { ...mask, points: mask.points.map(([x, y]): [number, number] => [x, y]) };
-          }
-          return mask.keyframes
-            ? { ...mask, keyframes: mask.keyframes.map((key) => ({ ...key })) }
-            : { ...mask };
-        }),
+        ...(copiedMasks ? { masks: copiedMasks } : {}),
+        ...(blur ? { blur: { ...blur } } : {}),
         ...(keyframes ? { keyframes } : {}),
         ...(look ? { look } : {}),
         ...(freeze ? { freeze } : {}),
@@ -850,6 +860,7 @@ function compilePlan(
   if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
   if (videoSegments.some((segment) => segment.blend)) requires.push(BLEND_FEATURE);
+  if (videoSegments.some((segment) => segment.blur)) requires.push(BLUR_FEATURE);
   if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);
   if (videoSegments.some((segment) => segment.masks)) requires.push(MASK_FEATURE);
   if (videoSegments.some((segment) => segment.masks?.some(isPolyMask))) requires.push(MASK_POLY_FEATURE);

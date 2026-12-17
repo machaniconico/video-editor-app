@@ -25,7 +25,7 @@ const capabilities = [
   "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33",
   "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
-const vectorCapabilities = [...capabilities.slice(0, 6), "fx.mask.poly", ...capabilities.slice(6, 8), "key.mask", ...capabilities.slice(8)];
+const vectorCapabilities = [...capabilities.slice(0, 4), "fx.blur", ...capabilities.slice(4, 6), "fx.mask.poly", ...capabilities.slice(6, 8), "key.mask", ...capabilities.slice(8)];
 
 // ---------------------------------------------------------------------------------------------
 // §4 の数式(独立実装・倍精度・正規化値 0〜1)
@@ -731,8 +731,8 @@ const built = builtCases.map((c) => {
 
 assert.deepEqual(nearTies, [], `Uint8Clamped の .5 近傍(1e-6 以内)の期待値がある: ${nearTies.join(" / ")}`);
 assert.deepEqual([...vectorCapabilities].sort(), vectorCapabilities, "capabilities は昇順");
-assert.equal(vectorCapabilities.length, 18);
-assert.equal(vectorCapabilities[4], "fx.chroma");
+assert.equal(vectorCapabilities.length, 19);
+assert.equal(vectorCapabilities[5], "fx.chroma");
 
 {
   const ids = [...valid, ...v1Ignored, ...invalid].map(({ id }) => id);

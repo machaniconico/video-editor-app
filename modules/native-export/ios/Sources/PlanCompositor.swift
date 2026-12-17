@@ -47,6 +47,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let blend: LayerBlend?
   let masks: [SegmentMask]?
   let polyMasks: [PolyMask]?
+  let blur: SegmentBlur?
   var hasMasks: Bool { masks != nil || polyMasks != nil }
   let enablePostProcessing = false
   let containsTweening = true
@@ -66,11 +67,12 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
        opacity: [OpacityKey]? = nil, transform: [TransformKey]? = nil,
        background: CIImage, texts: [TextBitmap], stickers: [StickerBitmap], requiresFrame: Bool = false,
        fade: Fade? = nil, overlays: [PlanInstruction] = [], blend: LayerBlend? = nil, masks: [SegmentMask]? = nil,
-       polyMasks: [PolyMask]? = nil) {
+       polyMasks: [PolyMask]? = nil, blur: SegmentBlur? = nil) {
     self.fade = fade
     self.blend = blend
     self.masks = masks
     self.polyMasks = polyMasks
+    self.blur = blur
     self.overlays = overlays
     self.requiresFrame = requiresFrame
     self.timeRange = range
@@ -90,7 +92,7 @@ final class PlanInstruction: NSObject, AVVideoCompositionInstructionProtocol {
              overlays: [PlanInstruction]? = nil) -> PlanInstruction {
     PlanInstruction(range: CMTimeRange(start: start, end: end), source: source, geom: geom, cube: cube,
                     chroma: chroma, opacity: opacity, transform: transform, background: background, texts: texts, stickers: stickers,
-                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend, masks: masks, polyMasks: polyMasks)
+                    requiresFrame: requiresFrame, fade: fade, overlays: overlays ?? self.overlays, blend: blend, masks: masks, polyMasks: polyMasks, blur: blur)
   }
 }
 
@@ -149,7 +151,8 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       }
       guard let rendered = Self.picture(for: held.picture, input: CIImage(cvPixelBuffer: buffer),
                                         transform: orientation, bounds: bounds, time: held.at) else {
-        request.finish(with: ExportFailure("E_ENCODER", held.picture.hasMasks
+        request.finish(with: ExportFailure("E_ENCODER", held.picture.blur != nil
+          ? "Could not apply the blur" : held.picture.hasMasks
           ? "Could not apply the mask" : held.picture.chroma != nil
           ? "Could not apply the chroma key" : "Could not apply the held frame's color table"))
         return
@@ -161,8 +164,9 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
                                  overlayInputs: overlayInputs) else {
       let keyed = instruction.chroma != nil || instruction.overlays.contains { $0.chroma != nil }
       let blended = instruction.overlays.contains { $0.blend != nil }
+      let blurred = instruction.blur != nil || instruction.overlays.contains { $0.blur != nil }
       let masked = instruction.hasMasks || instruction.overlays.contains { $0.hasMasks }
-      request.finish(with: ExportFailure("E_ENCODER", masked ? "Could not apply the mask" : keyed
+      request.finish(with: ExportFailure("E_ENCODER", blurred ? "Could not apply the blur" : masked ? "Could not apply the mask" : keyed
         ? "Could not apply the chroma key" : blended ? "Could not apply the blend mode" : "Could not apply the color table"))
       return
     }
@@ -321,11 +325,22 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
           .transformed(by: CGAffineTransform(scaleX: fit.width / extent.width, y: fit.height / extent.height))
           .transformed(by: CGAffineTransform(translationX: fit.minX, y: fit.minY))
       }
-      if let masks = instruction.masks {
+      if let blur = instruction.blur {
+        if blur.target == .mask {
+          guard let coverage = BlurKernel.coverage(masks: instruction.masks, polyMasks: instruction.polyMasks,
+                                                   rect: pictureRect, time: time),
+                let result = BlurKernel.region(fitted, blur: blur, coverage: coverage, rect: pictureRect) else { return nil }
+          fitted = result
+        } else {
+          guard let result = BlurKernel.applied(fitted, blur: blur, rect: pictureRect) else { return nil }
+          fitted = result
+        }
+      }
+      if instruction.blur?.target != .mask, let masks = instruction.masks {
         guard let masked = MaskKernel.masked(fitted, masks: masks, rect: pictureRect, time: time) else { return nil }
         fitted = masked
       }
-      if let polygons = instruction.polyMasks {
+      if instruction.blur?.target != .mask, let polygons = instruction.polyMasks {
         guard let masked = MaskPolyKernel.masked(fitted, masks: polygons, rect: pictureRect) else { return nil }
         fitted = masked
       }

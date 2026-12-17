@@ -11,6 +11,7 @@
     "audio.eq",
     "audio.fade",
     "fx.blend",
+    "fx.blur",
     "fx.chroma",
     "fx.mask",
     "fx.mask.poly",

@@ -110,7 +110,7 @@ type LogEntry = { at: string; kind: string; detail: unknown };
 
 /** Android probe (SPEC 13.2): every candidate feature, so plans load before PREVIEW_CAPABILITIES lists them. */
 const PROBE_CAPABILITIES = [
-  "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+  "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
   "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "preview.base", "preview.speed",
   "time.freeze", "trans.fade", "trans.motion",
 ];

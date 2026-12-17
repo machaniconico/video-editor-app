@@ -118,7 +118,7 @@ fileprivate func polyVectorURL(_ name: String, file: String = #filePath) -> URL 
 }
 
 fileprivate let eighteenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
   "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -242,11 +242,11 @@ final class PlanV2MaskPolyTests: XCTestCase {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, eighteenCapabilities)
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 18)
+    XCTAssertEqual(PlanParser.capabilities.count, 19)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask"), 5)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask.poly"), 6)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "geom.crop"), 7)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask"), 6)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask.poly"), 7)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "geom.crop"), 8)
   }
 
   func testMP02_featureNameAndLimits() throws {

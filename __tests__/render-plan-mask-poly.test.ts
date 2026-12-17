@@ -107,7 +107,7 @@ type RawProject = Parameters<typeof buildRenderPlan>[0];
 const S: ExportSettings = { quality: "high", fps: 30, codec: "h264" };
 const T0 = "2026-01-01T00:00:00.000Z";
 const EIGHTEEN = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
   "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion",
 ];
 /** fx.mask.poly を持たない旧ネイティブ */
@@ -238,12 +238,12 @@ describe("capabilities と定数 (MP-J-01・02)", () => {
   it("MP-J-01 ベクタの capabilities が 18 名・昇順で fx.mask.poly は index 6。custom マスクのプランの requires は fx.mask, fx.mask.poly の順で version 2", () => {
     const { capabilities } = loadVectors();
     expect(capabilities).toStrictEqual(EIGHTEEN);
-    expect(capabilities).toHaveLength(18);
+    expect(capabilities).toHaveLength(19);
     expect([...capabilities].sort()).toStrictEqual(capabilities);
-    expect(capabilities.indexOf("fx.mask")).toBe(5);
-    expect(capabilities.indexOf("fx.mask.poly")).toBe(6);
-    expect(capabilities.indexOf("geom.crop")).toBe(7);
-    expect(capabilities.indexOf("key.mask")).toBe(9);
+    expect(capabilities.indexOf("fx.mask")).toBe(6);
+    expect(capabilities.indexOf("fx.mask.poly")).toBe(7);
+    expect(capabilities.indexOf("geom.crop")).toBe(8);
+    expect(capabilities.indexOf("key.mask")).toBe(10);
 
     const plan = build(solo({ masks: [custom()] }));
     expect(plan.requires).toStrictEqual(["fx.mask", "fx.mask.poly"]);
