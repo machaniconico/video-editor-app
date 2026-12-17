@@ -17,6 +17,7 @@ import {
   NativeTouchEvent,
 } from "react-native";
 import * as Haptics from "expo-haptics";
+import Svg, { Line as SvgLine, Polygon as SvgPolygon } from "react-native-svg";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
@@ -36,6 +37,12 @@ import { extractBeatSnapAnchors } from "@/lib/beat-sync";
 import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
+import {
+  KEYFRAME_MARKER_COLORS,
+  classifyClipKeyframes,
+  computeClipFadeFractions,
+  type KeyframeMarkerInput,
+} from "@/lib/timeline-clip-indicators";
 import { ownedTouchStep, trimGestureAction, type GestureTouchEvent, type TrimGesturePhase } from "@/lib/timeline-trim-gesture";
 import {
   applyRippleTrim,
@@ -1826,6 +1833,14 @@ export function MultiTrackTimeline({
     const clipLeft = span.left;
     // A cut end is not at its real time, so it gets no trim handle (unless being trimmed right now).
     const showRightHandle = !span.endClipped || isRightHandleActive;
+    const { fadeInPct, fadeOutPct } = computeClipFadeFractions(clip, visualDuration);
+    const keyframeMarkers = classifyClipKeyframes(
+      [
+        ...(clip.keyframes ?? []).map((kf): KeyframeMarkerInput => ({ id: kf.id, time: kf.time, source: "visual" })),
+        ...(clip.volumeKeyframes ?? []).map((kf, i): KeyframeMarkerInput => ({ id: `vol-${i}`, time: kf.time, source: "volume" })),
+      ],
+      visualDuration,
+    );
 
     return (
       <View
@@ -2026,27 +2041,50 @@ export function MultiTrackTimeline({
               <IconSymbol name="chevron.left.forwardslash.chevron.right" size={14} color={track.color} />
             </View>
           )}
-          {/* Keyframe diamond indicators */}
-          {clip.keyframes && clip.keyframes.length > 0 && (
+          {/* Audio fade ramps */}
+          {(fadeInPct > 0 || fadeOutPct > 0) && (
+            <View pointerEvents="none" style={st.fadeLayer} testID={`clip-fade-${clip.id}`}>
+              {fadeInPct > 0 && (
+                <View style={[st.fadeRamp, { left: 0, width: `${fadeInPct}%` }]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <SvgPolygon points="0,0 100,0 0,100" fill="rgba(0,0,0,0.42)" />
+                    <SvgLine x1="0" y1="100" x2="100" y2="0" stroke={FADE_RAMP_STROKE} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                  </Svg>
+                  {(fadeInPct / 100) * clipWidth >= FADE_BADGE_MIN_WIDTH && (
+                    <Text style={[st.fadeBadge, { left: 2 }]} numberOfLines={1}>
+                      {`↗${formatFadeSeconds((fadeInPct / 100) * visualDuration)}`}
+                    </Text>
+                  )}
+                </View>
+              )}
+              {fadeOutPct > 0 && (
+                <View style={[st.fadeRamp, { right: 0, width: `${fadeOutPct}%` }]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <SvgPolygon points="0,0 100,0 100,100" fill="rgba(0,0,0,0.42)" />
+                    <SvgLine x1="0" y1="0" x2="100" y2="100" stroke={FADE_RAMP_STROKE} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                  </Svg>
+                  {(fadeOutPct / 100) * clipWidth >= FADE_BADGE_MIN_WIDTH && (
+                    <Text style={[st.fadeBadge, { right: 2 }]} numberOfLines={1}>
+                      {`↘${formatFadeSeconds((fadeOutPct / 100) * visualDuration)}`}
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+          {/* Keyframe diamond indicators: gold = visual, teal = volume, amber = both */}
+          {keyframeMarkers.length > 0 && (
             <View style={st.keyframeDots}>
-              {clip.keyframes
-                .filter((kf, i, arr) => {
-                  // Deduplicate by time (show one diamond per time position)
-                  return arr.findIndex((k) => Math.abs(k.time - kf.time) < 0.05) === i;
-                })
-                .map((kf) => {
-                  const pct = visualDuration > 0 ? (kf.time / visualDuration) * 100 : 0;
-                  const leftPct = Number.isFinite(pct) ? pct : 0;
-                  return (
-                    <View
-                      key={kf.id}
-                      style={[
-                        st.keyframeDiamond,
-                        { left: `${Math.min(Math.max(leftPct, 2), 98)}%`, backgroundColor: "#FFD60A" },
-                      ]}
-                    />
-                  );
-                })}
+              {keyframeMarkers.map((marker) => (
+                <View
+                  key={marker.key}
+                  testID={`clip-keyframe-${marker.kind}-${marker.key}`}
+                  style={[
+                    st.keyframeDiamond,
+                    { left: `${marker.leftPct}%`, backgroundColor: KEYFRAME_MARKER_COLORS[marker.kind] },
+                  ]}
+                />
+              ))}
             </View>
           )}
         </ClipBody>
@@ -2868,6 +2906,14 @@ export function MultiTrackTimeline({
   );
 }
 
+const FADE_RAMP_STROKE = "rgba(255,255,255,0.85)";
+/** Narrowest ramp (px) that still has room for its seconds badge. */
+const FADE_BADGE_MIN_WIDTH = 34;
+
+function formatFadeSeconds(seconds: number): string {
+  return `${(Math.round(seconds * 10) / 10).toFixed(1)}s`;
+}
+
 const st = StyleSheet.create({
   container: {
     borderTopWidth: 0.5,
@@ -3277,11 +3323,34 @@ const st = StyleSheet.create({
   },
   keyframeDiamond: {
     position: "absolute",
-    width: 6,
-    height: 6,
+    width: 8,
+    height: 8,
     transform: [{ rotate: "45deg" }],
     bottom: 1,
-    marginLeft: -3,
+    marginLeft: -4,
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.55)",
+  },
+  fadeLayer: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: "hidden",
+  },
+  fadeRamp: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+  },
+  fadeBadge: {
+    position: "absolute",
+    top: 1,
+    paddingHorizontal: 2,
+    borderRadius: 3,
+    overflow: "hidden",
+    fontSize: 8,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    backgroundColor: "rgba(0,0,0,0.6)",
+    fontVariant: ["tabular-nums"],
   },
   transitionBadge: {
     position: "absolute",

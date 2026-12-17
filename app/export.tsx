@@ -10,6 +10,7 @@ import {
   ScrollView,
   TextInput,
   AccessibilityInfo,
+  Alert,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -20,6 +21,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { ExportQueueSection } from "@/components/editor/export-queue-section";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
@@ -27,6 +29,15 @@ import { AudioServiceError } from "@/lib/audio-service";
 import { useEditor } from "@/lib/editor-context";
 import { exportAudioOnly } from "@/lib/export-audio";
 import { formatExportError } from "@/lib/export-error-messages";
+import {
+  createExportQueue,
+  resetFailedJobs,
+  resolveShareableUri,
+  runExportQueue,
+  togglePresetInQueue,
+  type ExportQueueJob,
+  cancelQueuedJobs,
+} from "@/lib/export-queue";
 import { exportInterchangeFile, InterchangeExportError, type InterchangeFormat } from "@/lib/export-interchange";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
@@ -159,6 +170,14 @@ export default function ExportScreen() {
   const interchangePending = useRef(false);
   const [interchangeBusy, setInterchangeBusy] = useState<ProExportFormat | null>(null);
   const [interchangeStatus, setInterchangeStatus] = useState<{ text: string; error?: boolean }>();
+  // SNS batch queue. `queueRunning` is the synchronous guard; `queueActive` drives the UI.
+  const [queueJobs, setQueueJobs] = useState<ExportQueueJob[]>(() =>
+    createExportQueue(["youtube-16x9", "vertical-9x16", "square-1x1"]),
+  );
+  const [queueActive, setQueueActive] = useState(false);
+  const [queueCancelling, setQueueCancelling] = useState(false);
+  const queueRunning = useRef(false);
+  const activeQueue = useRef<ReturnType<typeof startAwakeExport<ExportQueueJob[]>> | null>(null);
 
   const requestCancel = useCallback(() => {
     if (activeExport.current?.cancel()) {
@@ -167,11 +186,16 @@ export default function ExportScreen() {
     }
   }, []);
 
+  const requestQueueCancel = useCallback(() => {
+    if (activeQueue.current?.cancel()) setQueueCancelling(true);
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       activeExport.current?.dispose();
+      activeQueue.current?.dispose();
     };
   }, []);
 
@@ -204,6 +228,16 @@ export default function ExportScreen() {
     });
     return () => subscription.remove();
   }, [exportState, requestCancel]);
+
+  // While the queue runs, Back cancels it instead of leaving mid-export.
+  useEffect(() => {
+    if (!queueActive) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      requestQueueCancel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [queueActive, requestQueueCancel]);
 
   const progressStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
@@ -239,7 +273,7 @@ export default function ExportScreen() {
   };
 
   const startExport = useCallback(async (opts?: { omit: readonly string[] }) => {
-    if (!project || activeExport.current || Platform.OS === "web") return;
+    if (!project || activeExport.current || queueRunning.current || Platform.OS === "web") return;
     const custom = useCustomSize ? resolveCustomSizeInput(project.aspectRatio, customWidthText) : null;
     // An invalid custom width must never turn into a preset-sized export.
     if (custom && custom.issue !== null) return;
@@ -301,6 +335,98 @@ export default function ExportScreen() {
     }
   }, [project, quality, fps, codec, useCustomSize, customWidthText, progress, previewWidthParam, keepAwakeTag]);
 
+  const startQueue = useCallback(async (initialJobs: ExportQueueJob[], targetJobIds?: ReadonlySet<string>) => {
+    if (!project || activeExport.current || queueRunning.current || Platform.OS === "web") return;
+    if (!initialJobs.some((job) => job.status === "pending" && (!targetJobIds || targetJobIds.has(job.id)))) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    queueRunning.current = true;
+    setQueueActive(true);
+    setQueueCancelling(false);
+
+    const parsedPreviewWidth = Number(previewWidthParam);
+    const abort = new AbortController();
+    try {
+      activeQueue.current = startAwakeExport(
+        `${keepAwakeTag}-queue`,
+        () => runExportQueue(project, initialJobs, {
+          signal: abort.signal,
+          targetJobIds,
+          cancelActive: cancelExport,
+          onUpdate: (jobs) => {
+            if (mounted.current) setQueueJobs(jobs);
+          },
+          executeJob: (jobProject, jobSettings, onProgress) => runExport(
+            jobProject,
+            parsedPreviewWidth > 0 ? { ...jobSettings, previewWidth: parsedPreviewWidth } : jobSettings,
+            onProgress,
+          ),
+        }),
+        () => {
+          abort.abort();
+          return true;
+        },
+      );
+      const finalJobs = await activeQueue.current.result;
+      if (!mounted.current) return;
+      setQueueJobs(finalJobs);
+      const failed = finalJobs.some((job) => job.status === "failed");
+      const cancelled = finalJobs.some((job) => job.status === "cancelled");
+      void Haptics.notificationAsync(
+        failed || cancelled ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success,
+      );
+    } catch (error) {
+      if (error instanceof ExportError && error.code === "E_CANCELLED") {
+        // Cancelled before runExportQueue produced a result (e.g. while keep-awake was activating):
+        // mark the targeted jobs cancelled so they do not stay "pending" with no retry button.
+        if (mounted.current) setQueueJobs((jobs) => cancelQueuedJobs(jobs, targetJobIds));
+      } else {
+        console.warn("Export queue failed:", error);
+      }
+    } finally {
+      activeQueue.current = null;
+      queueRunning.current = false;
+      if (mounted.current) {
+        setQueueActive(false);
+        setQueueCancelling(false);
+      }
+    }
+  }, [project, previewWidthParam, keepAwakeTag]);
+
+  const handleTogglePreset = useCallback((presetId: string) => {
+    if (queueRunning.current) return;
+    if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setQueueJobs((jobs) => togglePresetInQueue(jobs, presetId));
+  }, []);
+
+  const handleRetryQueue = useCallback(() => {
+    if (queueRunning.current) return;
+    // Only the jobs being retried run; pending jobs added since stay untouched until "start".
+    const retryIds = new Set(
+      queueJobs.filter((job) => job.status === "failed" || job.status === "cancelled").map((job) => job.id),
+    );
+    if (retryIds.size === 0) return;
+    const next = resetFailedJobs(queueJobs, true);
+    setQueueJobs(next);
+    void startQueue(next, retryIds);
+  }, [queueJobs, startQueue]);
+
+  const handleShareJob = useCallback(async (job: ExportQueueJob) => {
+    if (!job.outputUri) return;
+    if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const shareUri = await resolveShareableUri(job.outputUri);
+      if (!shareUri) {
+        // iOS Photo Library assets (ph://) have no readable local file to hand to the share sheet.
+        Alert.alert("写真ライブラリに保存済みです", "写真アプリから共有できます。");
+        return;
+      }
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(shareUri);
+    } catch (e) {
+      console.warn("Sharing failed:", e);
+    }
+  }, []);
+
   const handleShare = useCallback(async () => {
     const uri = exportedUri ?? project?.videoUri;
     if (!uri) return;
@@ -347,11 +473,12 @@ export default function ExportScreen() {
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={exportState === "exporting" ? "エクスポートをキャンセル" : "閉じる"}
-            disabled={exportState === "exporting" && (saving || cancelling)}
+            accessibilityLabel={exportState === "exporting" || queueActive ? "エクスポートをキャンセル" : "閉じる"}
+            disabled={(exportState === "exporting" && (saving || cancelling)) || (queueActive && queueCancelling)}
             hitSlop={10}
             onPress={() => {
               if (exportState === "exporting") requestCancel();
+              else if (queueActive) requestQueueCancel();
               else router.back();
             }}
             style={({ pressed }) => [
@@ -614,18 +741,31 @@ export default function ExportScreen() {
             {/* Export Button */}
             <Pressable
               accessibilityRole="button"
-              disabled={Platform.OS === "web" || customError !== null}
+              accessibilityState={{ disabled: Platform.OS === "web" || customError !== null || queueActive }}
+              disabled={Platform.OS === "web" || customError !== null || queueActive}
               onPress={() => void startExport()}
               style={({ pressed }) => [
                 styles.exportButton,
                 { backgroundColor: colors.primary },
-                (Platform.OS === "web" || customError !== null) && { opacity: 0.5 },
+                (Platform.OS === "web" || customError !== null || queueActive) && { opacity: 0.5 },
                 pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
               ]}
             >
               <IconSymbol name="square.and.arrow.up" size={20} color="#FFFFFF" />
               <Text style={styles.exportButtonText}>エクスポート開始</Text>
             </Pressable>
+
+            <ExportQueueSection
+              jobs={queueJobs}
+              running={queueActive}
+              cancelling={queueCancelling}
+              disabled={Platform.OS === "web"}
+              onTogglePreset={handleTogglePreset}
+              onStart={() => void startQueue(queueJobs)}
+              onCancel={requestQueueCancel}
+              onRetryFailed={handleRetryQueue}
+              onShare={(job) => void handleShareJob(job)}
+            />
 
             <View style={styles.interchangeSection}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
