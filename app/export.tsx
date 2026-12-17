@@ -411,37 +411,31 @@ export default function ExportScreen() {
     void startQueue(next, retryIds);
   }, [queueJobs, startQueue]);
 
-  const handleShareJob = useCallback(async (job: ExportQueueJob) => {
-    if (!job.outputUri) return;
+  const shareUri = useCallback(async (uri: string) => {
     if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
-      const shareUri = await resolveShareableUri(job.outputUri);
-      if (!shareUri) {
+      const resolved = await resolveShareableUri(uri);
+      if (!resolved) {
         // iOS Photo Library assets (ph://) have no readable local file to hand to the share sheet.
         Alert.alert("写真ライブラリに保存済みです", "写真アプリから共有できます。");
         return;
       }
-      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(shareUri);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(resolved);
     } catch (e) {
       console.warn("Sharing failed:", e);
     }
   }, []);
 
+  const handleShareJob = useCallback(async (job: ExportQueueJob) => {
+    if (!job.outputUri) return;
+    await shareUri(job.outputUri);
+  }, [shareUri]);
+
   const handleShare = useCallback(async () => {
     const uri = exportedUri ?? project?.videoUri;
     if (!uri) return;
-    if (Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
-    try {
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(uri);
-      }
-    } catch (e) {
-      console.warn("Sharing failed:", e);
-    }
-  }, [exportedUri, project]);
+    await shareUri(uri);
+  }, [exportedUri, project, shareUri]);
 
   const handleDone = useCallback(() => {
     if (Platform.OS !== "web") {

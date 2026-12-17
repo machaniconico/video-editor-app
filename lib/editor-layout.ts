@@ -186,3 +186,27 @@ export function easingGraphColors(palette: {
     guide: blendOver(background, palette.muted, 0.7),
   };
 }
+
+/** Preview frames shorter than this (bottom sheet open) shrink text overlays proportionally. */
+export const PREVIEW_OVERLAY_COMPACT_HEIGHT = 280;
+export const PREVIEW_OVERLAY_MIN_SCALE = 0.55;
+
+/** Scale factor for overlay font/line/padding in a compact preview. 1 when unknown or roomy. */
+export function previewOverlayScale(frameHeight: number): number {
+  if (!Number.isFinite(frameHeight) || frameHeight <= 0 || frameHeight >= PREVIEW_OVERLAY_COMPACT_HEIGHT) return 1;
+  const raw = frameHeight / PREVIEW_OVERLAY_COMPACT_HEIGHT;
+  return Math.min(1, Math.max(PREVIEW_OVERLAY_MIN_SCALE, raw));
+}
+
+/**
+ * Render-only vertical offset (<= 0) that keeps an overlay box inside the preview frame.
+ * `yPct` is the saved top anchor in percent; it is never modified, only the drawn position shifts.
+ */
+export function previewOverlayBottomShift(frameHeight: number, yPct: number, boxHeight: number): number {
+  if (!Number.isFinite(frameHeight) || frameHeight <= 0 || !Number.isFinite(boxHeight) || boxHeight <= 0) return 0;
+  const top = (yPct / 100) * frameHeight;
+  const overflow = top + boxHeight - frameHeight;
+  if (overflow <= 0) return 0;
+  // Never push the box above the frame's top edge.
+  return -Math.min(overflow, Math.max(0, top));
+}

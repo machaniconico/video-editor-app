@@ -8,7 +8,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
 import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
-import { readableTextOn } from "@/lib/editor-layout";
+import { previewOverlayBottomShift, previewOverlayScale, readableTextOn } from "@/lib/editor-layout";
 import {
   applyDraggedMaskPoint, canAddMaskKeyframe, canAddMaskPoint, computeMaskOverlayPolygons, computeMaskOverlayRects, computePolygonMidpoints,
   beginMaskVertexDrag, filterUnoccludedMidpoints, stepMaskVertexDrag, isMaskDragStale, sanitizeMaskValue,
@@ -113,6 +113,9 @@ export function EditorPreview({
     ? { left: 0, top: 0, width: previewSize.width, height: previewSize.height }
     : null);
   const dragFrame = overlayBounds ?? { width: 0, height: 0 };
+  const overlayScale = previewOverlayScale(dragFrame.height);
+  // Measured text heights so a bottom-anchored box can be drawn inside the frame without touching saved y.
+  const [overlayTextHeights, setOverlayTextHeights] = useState<Record<string, number>>({});
 
   return (
     <View onLayout={onLayout} style={[
@@ -215,6 +218,9 @@ export function EditorPreview({
       <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
         {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => {
           const motion = evaluateTextAnimation(overlay, currentPlaybackTime);
+          // styles.freeTextOverlay has padding: 4 by default; background overrides paddingVertical.
+          const padV = overlay.background ? overlay.background.paddingV * overlayScale : 4;
+          const boxHeight = (overlayTextHeights[overlay.id] ?? 0) + padV * 2 + (selectedTextId === overlay.id ? 2 : 0);
           return (
           <DraggableOverlay
             key={overlay.id}
@@ -234,7 +240,7 @@ export function EditorPreview({
                 opacity: motion.opacity,
                 transform: [
                   { translateX: motion.translateX },
-                  { translateY: motion.translateY },
+                  { translateY: motion.translateY + previewOverlayBottomShift(dragFrame.height, pos.y, boxHeight) },
                   { scale: motion.scale },
                   { rotate: `${overlay.rotation + motion.rotationDeg}deg` },
                 ],
@@ -242,9 +248,9 @@ export function EditorPreview({
               isCaptionOverlay(overlay) && { maxWidth: `${100 - pos.x}%` },
               overlay.background && {
                 backgroundColor: overlay.background.color + Math.round(overlay.background.opacity * 255).toString(16).padStart(2, "0"),
-                paddingHorizontal: overlay.background.paddingH,
-                paddingVertical: overlay.background.paddingV,
-                borderRadius: overlay.background.borderRadius,
+                paddingHorizontal: overlay.background.paddingH * overlayScale,
+                paddingVertical: overlay.background.paddingV * overlayScale,
+                borderRadius: overlay.background.borderRadius * overlayScale,
               },
               selectedTextId === overlay.id && {
                 borderWidth: 1,
@@ -254,16 +260,20 @@ export function EditorPreview({
             ]}
           >
             <Text
+              onLayout={(e: LayoutChangeEvent) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                setOverlayTextHeights((prev) => (prev[overlay.id] === h ? prev : { ...prev, [overlay.id]: h }));
+              }}
               style={[
                 styles.textOverlay,
                 {
                   color: overlay.color,
-                  fontSize: overlay.fontSize,
+                  fontSize: overlay.fontSize * overlayScale,
                   fontWeight: overlay.bold ? "bold" : "normal",
                   fontStyle: overlay.italic ? "italic" : "normal",
                   textAlign: overlay.alignment ?? "center",
                   letterSpacing: overlay.letterSpacing ?? 0,
-                  lineHeight: overlay.lineHeight ? overlay.fontSize * overlay.lineHeight : undefined,
+                  lineHeight: overlay.lineHeight ? overlay.fontSize * overlayScale * overlay.lineHeight : undefined,
                   fontFamily: FONT_FAMILIES.find((f) => f.id === overlay.fontFamily)?.family,
                 },
                 overlay.outline && {

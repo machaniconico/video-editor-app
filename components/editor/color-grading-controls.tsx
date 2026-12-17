@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { ColorWheelPad, hueColor, type WheelValue } from "@/components/editor/color-wheel-pad";
 import { gradingStyles, StepperRow } from "@/components/editor/grading-primitives";
@@ -419,7 +420,7 @@ function StepperRowIconlessHue({ colors, accent, hue, onStep }: WheelHueRowProps
         >
           <Text style={[gradingStyles.stepGlyph, { color: colors.foreground }]}>−</Text>
         </Pressable>
-        <View style={[styles.huePreview, { borderColor: colors.border, backgroundColor: hueColor(hue) }]} />
+        <HueSpectrumTrack hue={hue} borderColor={colors.border} ringColor={colors.foreground} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="色相角を上げる"
@@ -429,6 +430,33 @@ function StepperRowIconlessHue({ colors, accent, hue, onStep }: WheelHueRowProps
           <Text style={[gradingStyles.stepGlyph, { color: colors.foreground }]}>+</Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+const HUE_STOPS = [0, 60, 120, 180, 240, 300, 360] as const;
+
+/** 0°–360° spectrum bar with a ring thumb at the current hue. Decorative; the value is read from the label. */
+function HueSpectrumTrack({ hue, borderColor, ringColor }: { hue: number; borderColor: string; ringColor: string }) {
+  const pct = (((hue % 360) + 360) % 360) / 360 * 100;
+  return (
+    <View style={styles.hueTrackWrap} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.hueTrack, { borderColor }]}>
+        <Svg width="100%" height="100%" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="hueSpectrum" x1="0" y1="0" x2="1" y2="0">
+              {HUE_STOPS.map((deg) => (
+                <Stop key={deg} offset={`${(deg / 360) * 100}%`} stopColor={hueColor(deg)} />
+              ))}
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#hueSpectrum)" />
+        </Svg>
+      </View>
+      <View
+        pointerEvents="none"
+        style={[styles.hueThumb, { left: `${pct}%`, backgroundColor: hueColor(hue), borderColor: ringColor }]}
+      />
     </View>
   );
 }
@@ -479,5 +507,14 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   presetDot: { width: 12, height: 12, borderRadius: 6 },
-  huePreview: { flex: 1, height: 8, borderRadius: 4, borderWidth: 1 },
+  hueTrackWrap: { flex: 1, height: 24, justifyContent: "center", marginHorizontal: 6 },
+  hueTrack: { height: 10, borderRadius: 5, borderWidth: 1, overflow: "hidden" },
+  hueThumb: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 3,
+    marginLeft: -10,
+  },
 });
