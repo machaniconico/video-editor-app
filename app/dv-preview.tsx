@@ -53,6 +53,16 @@ const CASES: Record<string, () => VideoProject> = {
   "fx.chroma": () => project([track("v1", [clip("a", "a.mp4", {
     chromaKey: { enabled: true, keyColor: "#00FF00", similarity: 35, smoothness: 15, spillSuppression: 50 },
   })])]),
+  "fx.blur (gaussian)": () => project([track("v1", [clip("a", "a.mp4", {
+    blur: { mode: "gaussian", intensity: 60, target: "clip" },
+  })])]),
+  "fx.blur (mosaic)": () => project([track("v1", [clip("a", "a.mp4", {
+    blur: { mode: "mosaic", intensity: 60, target: "clip" },
+  })])]),
+  "fx.blur (mask rect)": () => project([track("v1", [clip("a", "a.mp4", {
+    blur: { mode: "mosaic", intensity: 80, target: "mask" },
+    masks: [{ shape: "rectangle", x: 25, y: 25, width: 50, height: 50, feather: 8, inverted: false }],
+  })])]),
   "fx.mask": () => project([track("v1", [clip("a", "a.mp4", {
     masks: [{ shape: "ellipse", x: 15, y: 15, width: 70, height: 70, feather: 10, inverted: false }],
   })])]),

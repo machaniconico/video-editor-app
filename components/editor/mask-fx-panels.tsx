@@ -211,16 +211,21 @@ const MASK_STEPPERS = [
 
 export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPanelProps, "colors" | "updateSelectedClip"> & { clip: TimelineClip }) {
   const blur = sanitizeClipBlur(clip.blur);
+  const status = blurStatus(clip);
   const available = hasBlurRegionMasks(clip.masks);
   const patch = (change: Partial<ClipBlur> | null) => updateSelectedClip({ blur: patchClipBlur(blur, change) });
   const ink = { color: colors.foreground };
+  const selectedInk = { color: readableTextOn(colors.primary) };
+  const mutedInk = { color: colors.muted };
+  const neutral = { borderColor: colors.muted, backgroundColor: colors.surface };
+  const selected = { borderColor: colors.primary, backgroundColor: colors.primary };
   const choice = (id: string, label: string, active: boolean, change: Partial<ClipBlur>, disabled = false) => (
     <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ selected: active, disabled }} disabled={disabled} onPress={() => patch(change)}
       style={({ pressed }) => [maskStyles.control, maskStyles.chip,
-        { borderColor: active ? colors.primary : colors.muted, backgroundColor: active ? colors.primary : colors.surface },
+        active ? selected : neutral,
         (pressed || disabled) && { opacity: 0.6 }]}>
-      <Text style={[maskStyles.label, active ? { color: readableTextOn(colors.primary) } : ink]}>
+      <Text style={[maskStyles.label, active ? selectedInk : ink]}>
         {active ? "✓ " : ""}{label}
       </Text>
     </Pressable>
@@ -245,8 +250,8 @@ export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPane
         <Text style={[maskStyles.cardTitle, ink]}>ぼかし・モザイク</Text>
         <Pressable testID="blur-toggle" accessibilityRole="switch" accessibilityLabel="ぼかし・モザイク"
           accessibilityState={{ checked: !!blur }} onPress={() => patch(blur ? null : {})}
-          style={({ pressed }) => [maskStyles.control, maskStyles.chip, { borderColor: colors.muted }, pressed && { opacity: 0.7 }]}>
-          <Text style={[maskStyles.label, ink]}>{blur ? "オン" : "オフ"}</Text>
+          style={({ pressed }) => [maskStyles.control, maskStyles.chip, blur ? selected : neutral, pressed && { opacity: 0.7 }]}>
+          <Text style={[maskStyles.label, blur ? selectedInk : ink]}>{blur ? "オン" : "オフ"}</Text>
         </Pressable>
       </View>
       {blur && <>
@@ -258,7 +263,8 @@ export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPane
         <View style={maskStyles.cardHeader}>
           <Text style={[maskStyles.label, ink]}>強度</Text>
           {step(-1)}
-          <Text testID="blur-intensity-value" accessibilityLiveRegion="polite" style={[maskStyles.countText, ink]}>{blur.intensity}</Text>
+          <Text testID="blur-intensity-value" accessibilityLabel={`強度 ${blur.intensity}`}
+            accessibilityLiveRegion="polite" style={[maskStyles.countText, ink]}>{blur.intensity}</Text>
           {step(1)}
         </View>
         <View style={maskStyles.cardHeader}>
@@ -266,11 +272,10 @@ export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPane
           {choice("blur-target-clip", BLUR_TARGET_LABELS.clip, blur.target === "clip", { target: "clip" })}
           {choice("blur-target-mask", BLUR_TARGET_LABELS.mask, blur.target === "mask", { target: "mask" }, !available)}
         </View>
-        {blurStatus(clip) === "region-no-mask" && (
+        {status === "region-no-mask" ? (
           <Text accessibilityRole="alert" style={[maskStyles.note, { color: readableAccentOn(colors.surface, colors.warning) }]}>マスクが無いため適用されません</Text>
-        )}
-        {!available && <Text style={[maskStyles.note, ink]}>マスクを追加すると範囲を指定できます</Text>}
-        <Text style={[maskStyles.note, ink]}>プレビューには表示されません。書き出しに反映されます</Text>
+        ) : !available && <Text style={[maskStyles.note, mutedInk]}>マスクを追加すると範囲を指定できます</Text>}
+        <Text style={[maskStyles.note, mutedInk]}>プレビューには表示されません。書き出しに反映されます</Text>
       </>}
     </View>
   );

@@ -106,6 +106,44 @@ function stickerCases() {
   ];
 }
 
+function blurCases() {
+  const duration = 3;
+  const fixture = (id: string, name: string, mode?: NonNullable<VideoSegment["blur"]>["mode"], maskRegion = false) => {
+    const segment: VideoSegment = {
+      clipId: "mask-quad", uri: "file://{DIR}/mask-quad.mp4", start: 0, end: duration,
+      sourceIn: 0, sourceOut: duration, speed: 1, fit: "contain",
+    };
+    const plan: RenderPlan = {
+      version: 1,
+      output: {
+        width: 1280, height: 720, fps: 30, videoCodec: "h264", videoBitrate: 4_000_000,
+        audioBitrate: 128_000, audioSampleRate: 48000, audioChannels: 2,
+        durationSec: duration, background: [0, 0, 0, 1],
+      },
+      videoLayers: [{ id: "video", segments: [segment] }],
+      audioLayers: [], texts: [],
+    };
+    if (mode) {
+      plan.version = 2;
+      plan.requires = ["fx.blur"];
+      segment.blur = { mode, intensity: 100 };
+      if (maskRegion) {
+        plan.requires.push("fx.mask");
+        segment.blur.target = "mask";
+        segment.masks = [{ shape: "rectangle", x: 25, y: 25, width: 50, height: 50, feather: 0, inverted: false }];
+      }
+    }
+    return { id, name, plan };
+  };
+  return [
+    fixture("BL-DV-00", "control_quad"),
+    fixture("BL-DV-01", "r_gauss_int_step_clip", "gaussian"),
+    fixture("BL-DV-02", "r_mosaic_clip", "mosaic"),
+    fixture("BL-DV-03", "r_gauss_mask_rect", "gaussian", true),
+    fixture("BL-DV-04", "r_mosaic_mask_rect", "mosaic", true),
+  ];
+}
+
 function adjustCases() {
   const settings: ExportSettings = { quality: "medium", fps: 30, codec: "h264" };
   const clip = (name: string, overrides: Partial<TimelineClip> = {}): TimelineClip => ({
@@ -162,6 +200,7 @@ const planVectors = {
   mask: maskVectors,
   "layer-multi": layerMultiVectors,
   sticker: { cases: __DEV__ ? stickerCases() : [], frameCases: [] },
+  blur: { cases: __DEV__ ? blurCases() : [], frameCases: [] },
   adjust: { cases: __DEV__ ? adjustCases() : [], frameCases: [] },
 };
 type ReverseDirectCase = {
@@ -1143,7 +1182,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
       : planSet === "adjust"
         ? "Documents/dv-adjust に counter.mp4、tone_a.mp4、tone_b.mp4、short_video.mp4 を配置してください。"
-        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "mask" ? "mask-quad.mp4・mask-base.mp4・chroma.mp4" : planSet === "blend" ? "blend-*.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
+        : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "blur" ? "mask-quad.mp4" : planSet === "mask" ? "mask-quad.mp4・mask-base.mp4・chroma.mp4" : planSet === "blend" ? "blend-*.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
   const [resumeFailed, setResumeFailed] = useState(false);
 
@@ -1213,6 +1252,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     blend: "ブレンドモード書き出し検証",
     "layer-multi": "映像トラック重ね合わせ書き出し検証",
     sticker: "ステッカー書き出し検証",
+    blur: "ぼかし・モザイク書き出し検証",
     adjust: "調整レイヤー書き出し検証",
     reverse: "逆再生書き出し検証",
   }[planSet ?? "key"];
@@ -1265,7 +1305,7 @@ export default function DVExportScreen() {
   if (set === "trans-motion" || set === "transition-motion") return <KeyVerifyScreen key="trans-motion" planSet="trans-motion" />;
   if (set === "audio-fx" || set === "audio-duck" || set === "chroma" || set === "layer-multi" || set === "blend" || set === "mask") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
-  if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker") return <KeyVerifyScreen key={set} planSet={set} />;
+  if (set === "transform" || set === "transition" || set === "reverse" || set === "sticker" || set === "blur") return <KeyVerifyScreen key={set} planSet={set} />;
   return set === "key" ? <KeyVerifyScreen key="key" /> : <VerifyScreen />;
 }
 
