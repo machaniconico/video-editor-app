@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AccessibilityInfo, Platform, Text, View, Pressable, ScrollView, StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
-import Svg, { Circle, Line, Path } from "react-native-svg";
+import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import type { ThemeColorPalette } from "@/constants/theme";
-import { detectBeatMarkers, detectSilenceIntervals, type TimeRange } from "@/lib/audio-analysis";
+import { detectBeatMarkers, detectSilenceIntervals, summarizeSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { estimateBpmFromBeats } from "@/lib/beat-sync";
 import {
   AUDIO_EQ_BAND_HZ,
@@ -22,7 +22,7 @@ import {
   sampleEqCurve,
   type AudioEqSettings,
 } from "@/lib/audio-pro";
-import { loadAudioWaveform } from "@/lib/audio-waveform";
+import { getWaveformBars, loadAudioWaveform, type AudioWaveform } from "@/lib/audio-waveform";
 import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
 import {
@@ -37,8 +37,78 @@ const SILENCE_PRESETS = [
   { label: "標準", threshold: 0.06 },
   { label: "強", threshold: 0.1 },
 ] as const;
+const MIN_SILENCE_OPTIONS = [
+  { seconds: 0.2, text: "0.2秒", testID: "silence-min-dur-0.2" },
+  { seconds: 0.4, text: "0.4秒", testID: "silence-min-dur-0.4" },
+  { seconds: 0.7, text: "0.7秒", testID: "silence-min-dur-0.7" },
+  { seconds: 1, text: "1.0秒", testID: "silence-min-dur-1.0" },
+] as const;
+const SILENCE_PADDING_OPTIONS = [
+  { seconds: 0, text: "0.00秒", testID: "silence-pad-0" },
+  { seconds: 0.05, text: "0.05秒", testID: "silence-pad-0.05" },
+  { seconds: 0.1, text: "0.10秒", testID: "silence-pad-0.1" },
+  { seconds: 0.2, text: "0.20秒", testID: "silence-pad-0.2" },
+] as const;
 const MIN_TOUCH_HEIGHT = Platform.OS === "android" ? 48 : 44;
-type AnalysisKind = "beat" | "silence";
+type AnalysisKind = "beat" | "preview" | "silence";
+
+type AnalysisRequests = {
+  generation: { current: number };
+  inProgress: { current: AnalysisKind | false };
+};
+
+/**
+ * Drops the pending preview or cut when its target changes, and returns whether there was one.
+ * Beat detection has its own target, so it keeps running.
+ */
+export function invalidateSilenceRequest({ generation, inProgress }: AnalysisRequests): boolean {
+  if (inProgress.current === "beat") return false;
+  const dropped = inProgress.current !== false;
+  generation.current += 1;
+  inProgress.current = false;
+  return dropped;
+}
+
+/** Runs one analysis. A superseded request neither applies its result nor releases the newer one's lock. */
+export async function runAnalysisRequest<T>(
+  { generation, inProgress }: AnalysisRequests,
+  kind: AnalysisKind,
+  load: () => T | Promise<T>,
+  { apply, fail, settle }: { apply: (value: T) => void; fail: () => void; settle: () => void },
+): Promise<void> {
+  inProgress.current = kind;
+  const request = ++generation.current;
+  try {
+    const value = await load();
+    if (request === generation.current) apply(value);
+  } catch {
+    if (request === generation.current) fail();
+  } finally {
+    if (request === generation.current) {
+      inProgress.current = false;
+      settle();
+    }
+  }
+}
+
+/** A preview waveform stays valid only while these fields of the target clip are unchanged. */
+function silenceSourceKey({ id, sourceUri, trimStart, trimEnd, speed }: TimelineClip): string {
+  return JSON.stringify([id, sourceUri, trimStart, trimEnd, speed]);
+}
+
+function hasUnsupportedTiming(clip: TimelineClip): boolean {
+  return Boolean(clip.isReversed || clip.speedCurve || clip.freezeFrameAt != null);
+}
+
+/** Shared by the preview and the cut, so both always see the same silence inside the trim. */
+function detectClipSilence(
+  waveform: AudioWaveform,
+  clip: TimelineClip,
+  settings: { threshold: number; minSilenceDuration: number; padding: number },
+): TimeRange[] {
+  const { trimStart, trimEnd } = sanitizeClipTiming(clip);
+  return detectSilenceIntervals(waveform, { ...settings, range: { start: trimStart, end: trimEnd } });
+}
 
 type ClipAudioSettings = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "audioEq" | "volumeKeyframes" | "autoDuck" | "autoDuckAmount">;
 const EQ_PRESETS = [
@@ -115,6 +185,66 @@ function EqResponseGraph({ eq }: { eq: AudioEqSettings }) {
     </View>
   );
 }
+
+// Fixed dark plot, matching the video scopes, so the coral cut zones read the same in both themes.
+const PLOT_WELL = "#0B0E14";
+const PLOT_AXIS = "rgba(255,255,255,0.12)";
+const PLOT_BAR = "#8B93A7";
+const PLOT_CUT = "#FF5C6C";
+const PLOT_CUT_BAND = "rgba(239, 68, 68, 0.35)";
+const PLOT_HEIGHT = 72;
+const PLOT_MAX_BARS = 96;
+
+/** Waveform of the trimmed source with the ranges the cut will remove. */
+export const SilencePreviewPlot = memo(function SilencePreviewPlot({ waveform, trimStart, trimEnd, removed }: {
+  waveform: AudioWaveform;
+  trimStart: number;
+  trimEnd: number;
+  removed: readonly TimeRange[];
+}) {
+  const colors = useColors();
+  const [width, setWidth] = useState(280);
+  const span = trimEnd - trimStart;
+  const count = Math.max(1, Math.min(PLOT_MAX_BARS, Math.floor(width / 3)));
+  const step = width / count;
+  const toX = (time: number) => ((time - trimStart) / span) * width;
+  const bars = getWaveformBars(waveform, trimStart, trimEnd, count);
+  // Display scale only: quiet recordings stay readable, and the floor keeps noise from filling the plot.
+  const ceiling = Math.max(0.25, ...bars);
+  return (
+    <View
+      testID="silence-preview-plot"
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`無音カットのプレビュー波形。赤い帯の${removed.length}区間がカットされます`}
+      // The measured width includes the 1px border on both sides.
+      onLayout={(event) => setWidth(Math.max(0, event.nativeEvent.layout.width - 2))}
+      style={[clipStyles.graph, { borderColor: colors.border, backgroundColor: PLOT_WELL }]}
+    >
+      <Svg width={width} height={PLOT_HEIGHT}>
+        <Line x1={0} x2={width} y1={PLOT_HEIGHT / 2} y2={PLOT_HEIGHT / 2} stroke={PLOT_AXIS} strokeWidth={1} />
+        {bars.map((peak, index) => {
+          const height = Math.max(2, (peak / ceiling) * (PLOT_HEIGHT - 16));
+          const center = trimStart + (span * (index + 0.5)) / count;
+          const cut = removed.some(({ start, end }) => center >= start && center < end);
+          return <Rect key={index} x={index * step} y={(PLOT_HEIGHT - height) / 2}
+            width={Math.max(1, step - 1)} height={height} fill={cut ? PLOT_CUT : PLOT_BAR} />;
+        })}
+        {removed.map(({ start, end }) => {
+          const x = toX(start);
+          const bandWidth = Math.max(1, toX(end) - x);
+          return (
+            <Fragment key={start}>
+              <Rect x={x} y={0} width={bandWidth} height={PLOT_HEIGHT} fill={PLOT_CUT_BAND} />
+              {/* A solid cap marks each zone by shape as well as by tint. */}
+              <Rect x={x} y={0} width={bandWidth} height={3} fill={PLOT_CUT} />
+            </Fragment>
+          );
+        })}
+      </Svg>
+    </View>
+  );
+});
 
 function AudioSettingButton({ testID, label, text, onPress, selected, disabled = false, style }: {
   testID?: string;
@@ -376,6 +506,7 @@ const clipStyles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: "600" },
   controls: { flexDirection: "row", alignItems: "center", gap: 6 },
   value: { minWidth: 54, textAlign: "center", fontSize: 13, fontVariant: ["tabular-nums"] },
+  summary: { fontSize: 13, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   half: { flexGrow: 1, flexBasis: "46%" },
   fill: { flexGrow: 1, flexBasis: 0 },
@@ -417,6 +548,8 @@ type AudioToolsPanelProps = {
   updateSelectedClip: (updates: ClipAudioSettings) => void;
   beatSource?: TimelineClip;
   silenceSource?: TimelineClip;
+  /** Clips of the track holding silenceSource, for the same overlap check as the cut. */
+  silenceTrackClips?: readonly TimelineClip[];
   onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
   onCutSilence: (source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => number | null;
   onSplitSelectedClipAtBeats?: () => number | null;
@@ -438,14 +571,18 @@ export function AudioToolsPanel({
   updateSelectedClip,
   beatSource,
   silenceSource,
+  silenceTrackClips,
   onAddDetectedBeats,
   onCutSilence,
   onSplitSelectedClipAtBeats,
 }: AudioToolsPanelProps) {
   const [preset, setPreset] = useState<(typeof SILENCE_PRESETS)[number]>(SILENCE_PRESETS[1]);
+  const [minSilenceDuration, setMinSilenceDuration] = useState<number>(0.4);
+  const [padding, setPadding] = useState<number>(0.05);
+  const [preview, setPreview] = useState<{ key: string; waveform: AudioWaveform } | null>(null);
   const [syncAllTracks, setSyncAllTracks] = useState(true);
   const [analyzing, setAnalyzing] = useState<AnalysisKind | null>(null);
-  const [analysisStatus, setAnalysisStatus] = useState({ beat: "", silence: "" });
+  const [analysisStatus, setAnalysisStatus] = useState({ beat: "", preview: "", silence: "" });
   const [beatSplitStatus, setBeatSplitStatus] = useState("");
   const estimatedBpm = estimateBpmFromBeats(beatMarkers);
   const noiseProfile = selectedClip && matchNoiseReductionProfile(selectedClip.audioEq);
@@ -461,12 +598,44 @@ export function AudioToolsPanel({
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
-  const analysisInProgress = useRef(false);
+  const analysisInProgress = useRef<AnalysisKind | false>(false);
+  const analysisGenRef = useRef(0);
   const mountedRef = useRef(false);
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  const silenceKey = silenceSource ? silenceSourceKey(silenceSource) : null;
+  // A layout effect, so no pending load can settle between the target change and the invalidation.
+  useLayoutEffect(() => {
+    if (!invalidateSilenceRequest({ generation: analysisGenRef, inProgress: analysisInProgress })) return;
+    setAnalyzing(null);
+    setAnalysisStatus((previous) => ({ ...previous, preview: "", silence: "" }));
+  }, [silenceKey]);
+
+  const previewWaveform = preview && preview.key === silenceKey && silenceSource && !hasUnsupportedTiming(silenceSource)
+    ? preview.waveform
+    : null;
+  // Recomputed from the cached waveform, so changing a setting never decodes the audio again.
+  const silencePreview = useMemo(() => {
+    if (!previewWaveform || !silenceSource) return null;
+    const { trimStart, trimEnd } = sanitizeClipTiming(silenceSource);
+    const ranges = detectClipSilence(previewWaveform, silenceSource, {
+      threshold: preset.threshold, minSilenceDuration, padding,
+    });
+    const summary = summarizeSilenceCut(silenceSource, ranges, { trackClips: silenceTrackClips });
+    return { waveform: previewWaveform, trimStart, trimEnd, summary };
+  }, [previewWaveform, silenceSource, silenceTrackClips, preset, minSilenceDuration, padding]);
+  const summary = silencePreview?.summary;
+  const summaryText = !summary
+    ? ""
+    : summary.silenceCount > 0
+      ? `検出: ${summary.silenceCount}箇所 · 短縮: -${summary.totalRemovedSec.toFixed(1)}s（${summary.originalDurationSec.toFixed(1)}s → ${summary.resultingDurationSec.toFixed(1)}s）`
+      : "カット対象の無音区間はありません";
+  useEffect(() => {
+    if (Platform.OS === "ios" && summaryText) AccessibilityInfo.announceForAccessibility(summaryText);
+  }, [summaryText]);
 
   const toggleSyncAllTracks = () => {
     if (!analysisInProgress.current) setSyncAllTracks((checked) => !checked);
@@ -477,56 +646,72 @@ export function AudioToolsPanel({
     const report = (message: string) => {
       if (!mountedRef.current) return;
       setAnalysisStatus((previous) => ({ ...previous, [kind]: message }));
-      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+      if (Platform.OS === "ios" && message) AccessibilityInfo.announceForAccessibility(message);
     };
     const source = kind === "beat" ? beatSource : silenceSource;
     if (!source) {
       report(kind === "beat" ? "解析できる音声や動画がありません。" : "カットするクリップがありません。");
       return;
     }
-    if (source.isReversed || source.speedCurve || source.freezeFrameAt != null) {
+    if (hasUnsupportedTiming(source)) {
       report("逆再生・可変速・静止フレームのクリップは解析できません。");
       return;
     }
 
-    analysisInProgress.current = true;
+    const key = silenceSourceKey(source);
+    const cached = kind === "silence" && preview?.key === key ? preview.waveform : null;
     setAnalyzing(kind);
-    report("波形を解析中…");
-    try {
-      const waveform = await loadAudioWaveform(source.sourceUri);
-      if (!mountedRef.current) return;
-      if (!waveform) {
-        report("波形を読み込めませんでした。音声を含むクリップを使用してください。");
-        return;
-      }
-      const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(source);
-      const range = { start: trimStart, end: trimEnd };
-      const changedMessage = "解析中に対象クリップが変わりました。もう一度お試しください。";
-      if (kind === "beat") {
-        const detected = detectBeatMarkers(waveform, { range, timelineOffset, speed });
-        const added = onAddDetectedBeats(source, detected);
-        if (added === null) report(changedMessage);
-        else if (added > 0) report(`ビートマーカーを${added}個追加しました。`);
-        else if (detected.length > 0) report("検出した位置にはすでにマーカーがあります。");
-        else report("ビートは検出されませんでした。");
-      } else {
-        const silence = detectSilenceIntervals(waveform, { threshold: preset.threshold, range });
-        const removed = onCutSilence(source, silence, syncAllTracks);
-        if (removed === null) report(changedMessage);
-        else if (removed > 0) report(`${removed}か所の無音区間をカットしました。`);
-        else report("カットできる無音区間はありませんでした。");
-      }
-    } catch {
-      report("波形の解析に失敗しました。もう一度お試しください。");
-    } finally {
-      analysisInProgress.current = false;
-      if (mountedRef.current) setAnalyzing(null);
-    }
+    // Only the latest silence action keeps its message.
+    if (kind !== "beat") setAnalysisStatus((previous) => ({ ...previous, preview: "", silence: "" }));
+    if (!cached) report("波形を解析中…");
+    await runAnalysisRequest(
+      { generation: analysisGenRef, inProgress: analysisInProgress },
+      kind,
+      () => cached ?? loadAudioWaveform(source.sourceUri),
+      {
+        apply: (waveform) => {
+          if (!mountedRef.current) return;
+          if (!waveform) {
+            report("波形を読み込めませんでした。音声を含むクリップを使用してください。");
+            return;
+          }
+          const { trimStart, trimEnd, timelineOffset, speed } = sanitizeClipTiming(source);
+          const range = { start: trimStart, end: trimEnd };
+          const changedMessage = "解析中に対象クリップが変わりました。もう一度お試しください。";
+          if (kind === "beat") {
+            const detected = detectBeatMarkers(waveform, { range, timelineOffset, speed });
+            const added = onAddDetectedBeats(source, detected);
+            if (added === null) report(changedMessage);
+            else if (added > 0) report(`ビートマーカーを${added}個追加しました。`);
+            else if (detected.length > 0) report("検出した位置にはすでにマーカーがあります。");
+            else report("ビートは検出されませんでした。");
+          } else if (kind === "preview") {
+            setPreview({ key, waveform });
+            report("");
+          } else {
+            const silence = detectClipSilence(waveform, source, {
+              threshold: preset.threshold, minSilenceDuration, padding,
+            });
+            const removed = onCutSilence(source, silence, syncAllTracks);
+            if (removed === null) report(changedMessage);
+            else if (removed > 0) {
+              setPreview(null);
+              report(`${removed}か所の無音区間をカットしました。`);
+            } else report("カットできる無音区間はありませんでした。");
+          }
+        },
+        fail: () => report("波形の解析に失敗しました。もう一度お試しください。"),
+        settle: () => {
+          if (mountedRef.current) setAnalyzing(null);
+        },
+      },
+    );
   }
 
-  const renderAnalysisAction = (kind: AnalysisKind, label: string) => (
+  const renderAnalysisAction = (kind: AnalysisKind, label: string, testID?: string) => (
     <>
       <Pressable
+        testID={testID}
         accessibilityRole="button"
         accessibilityState={{ disabled: analyzing !== null, busy: analyzing === kind }}
         aria-busy={analyzing === kind}
@@ -537,7 +722,7 @@ export function AudioToolsPanel({
           {
             minHeight: MIN_TOUCH_HEIGHT,
             justifyContent: "center",
-            borderColor: analyzing ? colors.border : colors.primary,
+            borderColor: analyzing || kind === "preview" ? colors.border : colors.primary,
             backgroundColor: pressed ? colors.border : colors.surface,
           },
         ]}
@@ -556,6 +741,24 @@ export function AudioToolsPanel({
             {analysisStatus[kind]}
           </Text>
         )}
+      </View>
+    </>
+  );
+
+  const renderSecondsChoice = (
+    title: string,
+    options: typeof MIN_SILENCE_OPTIONS | typeof SILENCE_PADDING_OPTIONS,
+    value: number,
+    onSelect: (seconds: number) => void,
+  ) => (
+    <>
+      <Text style={{ color: colors.foreground, fontSize: 13 }}>{title}</Text>
+      <View style={clipStyles.choices}>
+        {options.map(({ seconds, text, testID }) => (
+          <AudioSettingButton key={testID} testID={testID} text={text} label={`${title} ${text}`}
+            selected={value === seconds} disabled={analyzing !== null} style={clipStyles.fill}
+            onPress={() => onSelect(seconds)} />
+        ))}
       </View>
     </>
   );
@@ -712,6 +915,28 @@ export function AudioToolsPanel({
               </Pressable>
             ))}
           </View>
+          {renderSecondsChoice("最小無音長", MIN_SILENCE_OPTIONS, minSilenceDuration, setMinSilenceDuration)}
+          {renderSecondsChoice("前後余白", SILENCE_PADDING_OPTIONS, padding, setPadding)}
+          {renderAnalysisAction("preview", "無音区間をプレビュー", "silence-preview-btn")}
+          {silencePreview && (
+            <SilencePreviewPlot
+              waveform={silencePreview.waveform}
+              trimStart={silencePreview.trimStart}
+              trimEnd={silencePreview.trimEnd}
+              removed={silencePreview.summary.removedSourceRanges}
+            />
+          )}
+          <View
+            collapsable={false}
+            accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+            aria-live={Platform.OS === "web" ? "polite" : undefined}
+          >
+            {!!summaryText && (
+              <Text testID="silence-preview-summary" style={[clipStyles.summary, { color: colors.foreground }]}>
+                {summaryText}
+              </Text>
+            )}
+          </View>
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="他トラック・字幕・マーカーも連動"
@@ -760,7 +985,9 @@ export function AudioToolsPanel({
               }} />
             </View>
           </Pressable>
-          {renderAnalysisAction("silence", "無音区間を自動カット")}
+          {renderAnalysisAction("silence", summary && summary.silenceCount > 0
+            ? `検出した${summary.silenceCount}箇所を一括カット`
+            : "無音区間を自動カット")}
         </View>
 
         {/* Noise Reduction */}

@@ -1,6 +1,7 @@
+import { sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
 import type { AudioWaveform } from "./audio-waveform";
 import type { BeatMarker, StickerOverlay, TextOverlay, TimelineClip, TimelineMarker, TimelineTrack } from "./editor-context";
-import { sliceKeyframesForSubclip } from "./keyframe-split";
+import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
 import { sanitizeClipTiming } from "./timeline-seek";
 
 export type TimeRange = { start: number; end: number };
@@ -17,6 +18,17 @@ export interface SilenceCutOptions {
   minClipDuration?: number;
   /** Called for each additional segment, with its zero-based index. */
   idFactory?: (clipId: string, index: number) => string;
+}
+
+export interface SilenceCutPreviewSummary {
+  silenceCount: number;
+  /** Target clip length on the timeline, before and after the cut. */
+  originalDurationSec: number;
+  resultingDurationSec: number;
+  totalRemovedSec: number;
+  /** Source-clock ranges the cut drops and keeps. */
+  removedSourceRanges: TimeRange[];
+  keepSourceRanges: TimeRange[];
 }
 
 export interface SilenceCutResult {
@@ -190,6 +202,129 @@ function newSegmentId(usedIds: Set<string>, options: SilenceCutOptions, clipId: 
   return id;
 }
 
+/**
+ * Clip-level cut geometry shared by the cut and its preview. Undefined when the clip stays as is.
+ * Track neighbors are not considered here; see shiftFollowers.
+ */
+function planSilenceCut(clip: TimelineClip, silenceRanges: readonly TimeRange[], options: SilenceCutOptions) {
+  if (hasSpecialTiming(clip)) return undefined;
+
+  const { trimStart, trimEnd, speed, timelineOffset } = sanitizeClipTiming(clip);
+  const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
+  const minSourceDuration = Math.max(minimum, minimum * speed);
+  if (!Number.isFinite(minSourceDuration) || !meetsDuration(trimStart, trimEnd, minSourceDuration)) return undefined;
+  const ranges = computeKeepRangesFromSilence(trimStart, trimEnd, silenceRanges, minSourceDuration);
+  if (ranges.length === 0) return undefined;
+
+  const oldEnd = endOnTimeline(clip);
+  if (!Number.isFinite(oldEnd)) return undefined;
+  // Use the complement of the final keep ranges, including any discarded audible slivers.
+  const toTimeline = (time: number) => timelineOffset + (time - trimStart) / speed;
+  const removed = subtractRanges(trimStart, trimEnd, ranges)
+    .map((source) => ({ source, timeline: { start: toTimeline(source.start), end: toTimeline(source.end) } }))
+    .filter(({ timeline }) => isRange(timeline));
+  if (removed.length === 0) return undefined;
+
+  let newEnd = timelineOffset;
+  const keep: (TimeRange & { timelineOffset: number })[] = [];
+  for (const range of ranges) {
+    const end = endOnTimeline({ ...clip, trimStart: range.start, trimEnd: range.end, timelineOffset: newEnd, speed });
+    if (!Number.isFinite(end) || end <= newEnd) return undefined;
+    keep.push({ ...range, timelineOffset: newEnd });
+    newEnd = end;
+  }
+  if (newEnd >= oldEnd) return undefined;
+  return { trimStart, speed, timelineOffset, oldEnd, newEnd, keep, removed };
+}
+
+/**
+ * Replacements for the clips behind the cut target on its track, closing the removed time.
+ * Undefined when one of them overlaps what comes before it, in which case the cut is refused.
+ */
+function shiftFollowers(
+  trackClips: readonly TimelineClip[],
+  target: TimelineClip,
+  { timelineOffset, oldEnd, newEnd }: { timelineOffset: number; oldEnd: number; newEnd: number },
+): Map<TimelineClip, TimelineClip> | undefined {
+  const moved = new Map<TimelineClip, TimelineClip>();
+  let previousOldEnd = oldEnd;
+  let previousNewEnd = newEnd;
+  const ordered = trackClips.filter((clip) => clip !== target)
+    .sort((a, b) => a.timelineOffset - b.timelineOffset);
+  for (const clip of ordered) {
+    const start = sanitizeClipTiming(clip).timelineOffset;
+    const end = endOnTimeline(clip);
+    const roundoff = Math.min(1e-9, 4 * Number.EPSILON * Math.max(start, previousOldEnd));
+    if (end <= timelineOffset) continue;
+    if (start < previousOldEnd - roundoff || !Number.isFinite(end)) return undefined;
+
+    // Keep each follower's original gap, placing touching clips exactly end-to-start.
+    const shifted = { ...clip, timelineOffset: previousNewEnd + Math.max(0, start - previousOldEnd) };
+    previousOldEnd = end;
+    previousNewEnd = endOnTimeline(shifted);
+    moved.set(clip, shifted);
+  }
+  return moved;
+}
+
+export function summarizeSilenceCut(
+  clip: TimelineClip,
+  silenceRanges: readonly TimeRange[],
+  /** Pass the clips of the target's track so the preview refuses the same overlaps as the cut. */
+  options: SilenceCutOptions & { trackClips?: readonly TimelineClip[] } = {},
+): SilenceCutPreviewSummary {
+  const plan = planSilenceCut(clip, silenceRanges, options);
+  const { trackClips } = options;
+  const target = trackClips?.find(({ id }) => id === clip.id) ?? clip;
+  if (!plan || (trackClips && !shiftFollowers(trackClips, target, plan))) {
+    const { trimStart, trimEnd, speed } = sanitizeClipTiming(clip);
+    const duration = (trimEnd - trimStart) / speed;
+    return {
+      silenceCount: 0,
+      originalDurationSec: duration,
+      resultingDurationSec: duration,
+      totalRemovedSec: 0,
+      removedSourceRanges: [],
+      keepSourceRanges: trimEnd > trimStart ? [{ start: trimStart, end: trimEnd }] : [],
+    };
+  }
+  return {
+    silenceCount: plan.removed.length,
+    originalDurationSec: plan.oldEnd - plan.timelineOffset,
+    resultingDurationSec: plan.newEnd - plan.timelineOffset,
+    totalRemovedSec: plan.oldEnd - plan.newEnd,
+    removedSourceRanges: plan.removed.map(({ source }) => source),
+    keepSourceRanges: plan.keep.map(({ start, end }) => ({ start, end })),
+  };
+}
+
+/**
+ * Rebases clip-local animation and audio envelopes of a copied clip onto one surviving piece,
+ * matching splitTimelineClip: only the outer pieces keep the clip's fades, so jump cuts stay hard.
+ */
+function sliceClipEffects(
+  segment: TimelineClip,
+  offsetSec: number,
+  durationSec: number,
+  isFirst: boolean,
+  isLast: boolean,
+): TimelineClip {
+  segment.keyframes = sliceKeyframesForSubclip(segment.keyframes, offsetSec, durationSec, segment.id);
+  if (segment.masks !== undefined) segment.masks = sliceMasksForSubclip(segment.masks, offsetSec, durationSec, segment.id);
+  else delete segment.masks;
+  const volumeKeyframes = sliceVolumeKeyframesForSubclip(segment.volumeKeyframes, offsetSec, durationSec);
+  if (volumeKeyframes) segment.volumeKeyframes = volumeKeyframes;
+  else delete segment.volumeKeyframes;
+  if (segment.blur) segment.blur = { ...segment.blur };
+  // An incoming transition and fade-in belong to the first surviving piece.
+  if (!isFirst) {
+    delete segment.transition;
+    delete segment.audioFadeIn;
+  }
+  if (!isLast) delete segment.audioFadeOut;
+  return segment;
+}
+
 export function applySilenceCutToTracks(
   tracks: TimelineTrack[],
   clipId: string,
@@ -209,66 +344,27 @@ function cutTargetTrack(
   const unchanged = { tracks, removedCount: 0, createdClipCount: 0, removedTimelineRanges: [] };
   const track = tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
   const target = track?.clips.find((clip) => clip.id === clipId);
-  if (!track || !target || hasSpecialTiming(target)) return unchanged;
+  if (!track || !target) return unchanged;
+  const plan = planSilenceCut(target, silenceRanges, options);
+  if (!plan) return unchanged;
 
-  const { trimStart, trimEnd, speed, timelineOffset } = sanitizeClipTiming(target);
-  const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
-  const minSourceDuration = Math.max(minimum, minimum * speed);
-  if (!Number.isFinite(minSourceDuration) || !meetsDuration(trimStart, trimEnd, minSourceDuration)) return unchanged;
-  const ranges = computeKeepRangesFromSilence(trimStart, trimEnd, silenceRanges, minSourceDuration);
-  if (ranges.length === 0) return unchanged;
-
-  const oldEnd = endOnTimeline(target);
-  if (!Number.isFinite(oldEnd)) return unchanged;
-  // Use the complement of the final keep ranges, including any discarded audible slivers.
-  const toTimeline = (time: number) => timelineOffset + (time - trimStart) / speed;
-  const removedTimelineRanges = subtractRanges(trimStart, trimEnd, ranges)
-    .map(({ start, end }) => ({ start: toTimeline(start), end: toTimeline(end) }))
-    .filter(isRange);
+  const { trimStart, speed, keep } = plan;
+  const removedTimelineRanges = plan.removed.map(({ timeline }) => timeline);
   const removedCount = removedTimelineRanges.length;
-  if (removedCount === 0) return unchanged;
-
   const usedIds = new Set(tracks.flatMap((candidate) => candidate.clips.map((clip) => clip.id)));
-  let nextOffset = timelineOffset;
-  const segments: TimelineClip[] = [];
-  for (const [index, range] of ranges.entries()) {
+  const segments = keep.map((range, index) => {
     const id = index === 0 ? target.id : newSegmentId(usedIds, options, target.id, index);
-    const segment = {
-      ...target,
-      id,
-      trimStart: range.start,
-      trimEnd: range.end,
-      timelineOffset: nextOffset,
-      speed,
-      keyframes: sliceKeyframesForSubclip(target.keyframes, (range.start - trimStart) / speed, (range.end - range.start) / speed, id),
-    };
-    // An incoming transition belongs to the first surviving segment.
-    if (index > 0) delete segment.transition;
-    const end = endOnTimeline(segment);
-    if (!Number.isFinite(end) || end <= nextOffset) return unchanged;
-    segments.push(segment);
-    nextOffset = end;
-  }
-  if (nextOffset >= oldEnd) return unchanged;
+    return sliceClipEffects(
+      { ...target, id, trimStart: range.start, trimEnd: range.end, timelineOffset: range.timelineOffset, speed },
+      (range.start - trimStart) / speed,
+      (range.end - range.start) / speed,
+      index === 0,
+      index === keep.length - 1,
+    );
+  });
 
-  const moved = new Map<TimelineClip, TimelineClip>();
-  let previousOldEnd = oldEnd;
-  let previousNewEnd = nextOffset;
-  const ordered = track.clips.filter((clip) => clip !== target)
-    .sort((a, b) => a.timelineOffset - b.timelineOffset);
-  for (const clip of ordered) {
-    const start = sanitizeClipTiming(clip).timelineOffset;
-    const end = endOnTimeline(clip);
-    const roundoff = Math.min(1e-9, 4 * Number.EPSILON * Math.max(start, previousOldEnd));
-    if (end <= timelineOffset) continue;
-    if (start < previousOldEnd - roundoff || !Number.isFinite(end)) return unchanged;
-
-    // Keep each follower's original gap, placing touching clips exactly end-to-start.
-    const shifted = { ...clip, timelineOffset: previousNewEnd + Math.max(0, start - previousOldEnd) };
-    previousOldEnd = end;
-    previousNewEnd = endOnTimeline(shifted);
-    moved.set(clip, shifted);
-  }
+  const moved = shiftFollowers(track.clips, target, plan);
+  if (!moved) return unchanged;
 
   const clips = track.clips.flatMap((clip) => clip === target ? segments : [moved.get(clip) ?? clip]);
   return {
@@ -304,26 +400,24 @@ function rippleTrack(
       return [{ start, end, clip }];
     }
 
-    const kept: (TimeRange & { clip: TimelineClip })[] = [];
-    for (const span of subtractRanges(start, end, gaps)) {
+    const spans = subtractRanges(start, end, gaps).flatMap((span) => {
       const sourceStart = span.start === start ? trimStart : trimStart + (span.start - start) * speed;
       const sourceEnd = span.end === end ? trimEnd : trimStart + (span.end - start) * speed;
       if (sourceEnd <= sourceStart || !meetsDuration(sourceStart, sourceEnd, minimum) ||
-          !meetsDuration(span.start, span.end, minimum)) continue;
-
-      const id = kept.length === 0 ? clip.id : newSegmentId(usedIds, options, clip.id, kept.length);
-      const segment = {
-        ...clip,
-        id,
-        trimStart: sourceStart,
-        trimEnd: sourceEnd,
-        speed,
-        keyframes: sliceKeyframesForSubclip(clip.keyframes, span.start - start, span.end - span.start, id),
-      };
-      if (kept.length > 0) delete segment.transition;
-      kept.push({ ...span, clip: segment });
-    }
-    return kept;
+          !meetsDuration(span.start, span.end, minimum)) return [];
+      return [{ ...span, sourceStart, sourceEnd }];
+    });
+    return spans.map((span, index) => {
+      const id = index === 0 ? clip.id : newSegmentId(usedIds, options, clip.id, index);
+      const segment = sliceClipEffects(
+        { ...clip, id, trimStart: span.sourceStart, trimEnd: span.sourceEnd, speed },
+        span.start - start,
+        span.end - span.start,
+        index === 0,
+        index === spans.length - 1,
+      );
+      return { start: span.start, end: span.end, clip: segment };
+    });
   });
 
   const byStart = [...pieces].sort((a, b) => a.start - b.start);

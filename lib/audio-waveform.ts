@@ -6,6 +6,8 @@ export interface AudioWaveform {
 }
 
 const MAX_CACHED_SOURCES = 32;
+/** A decode that never settles must not stall every later waveform request behind it. */
+export const WAVEFORM_DECODE_TIMEOUT_MS = 15_000;
 const cache = new Map<string, AudioWaveform>();
 const pending = new Map<string, Promise<AudioWaveform | null>>();
 let queue: Promise<void> = Promise.resolve();
@@ -35,7 +37,11 @@ export function getWaveformBars(
   });
 }
 
-export function loadAudioWaveform(uri: string): Promise<AudioWaveform | null> {
+export function loadAudioWaveform(
+  uri: string,
+  options: { timeoutMs?: number } = {},
+): Promise<AudioWaveform | null> {
+  const timeoutMs = options.timeoutMs ?? WAVEFORM_DECODE_TIMEOUT_MS;
   if (!uri.trim()) return Promise.resolve(null);
   const cached = cache.get(uri);
   if (cached) {
@@ -49,8 +55,12 @@ export function loadAudioWaveform(uri: string): Promise<AudioWaveform | null> {
 
   // Decode one source at a time. Multiple trims or copies of a URI share the same work.
   const job = queue.then(async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const waveform = await readAudioWaveform(uri);
+      const timedOut = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      });
+      const waveform = await Promise.race([readAudioWaveform(uri), timedOut]);
       if (!waveform || !Number.isFinite(waveform.duration) || waveform.duration <= 0 ||
         waveform.peaks.length === 0 ||
         !waveform.peaks.every((peak) => Number.isFinite(peak) && peak >= 0 && peak <= 1)
@@ -66,6 +76,7 @@ export function loadAudioWaveform(uri: string): Promise<AudioWaveform | null> {
     } catch {
       return null;
     } finally {
+      clearTimeout(timer);
       pending.delete(uri);
     }
   });
