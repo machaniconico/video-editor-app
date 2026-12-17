@@ -3,7 +3,7 @@ import { join } from "node:path";
 import * as React from "react";
 // @ts-expect-error -- @types/react-dom is not a dependency of this repository.
 import { renderToStaticMarkup } from "react-dom/server";
-import { Circle, Rect as SvgRect } from "react-native-svg";
+import { Circle, Rect as SvgRect, Text as SvgText } from "react-native-svg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSampleScheduler, Vectorscope, VideoScopesPanel } from "../components/editor/video-scopes-panel";
@@ -654,7 +654,7 @@ describe("Vectorscope UI", () => {
   it("draws the graticule and targets without data, plus one dot per cell with data", () => {
     const circles = (tree: unknown) => elements(tree).filter((item) => item.type === Circle);
     const empty = Vectorscope({ width: 300 });
-    expect(circles(empty).map((item) => item.props.r)).toEqual([17, 34, 51, 68]);
+    expect(circles(empty).map((item) => item.props.r)).toEqual([15.5, 31, 46.5, 62]);
     expect(elements(empty).filter((item) => item.type === SvgRect)).toHaveLength(6);
 
     const { vectorscope } = computeVideoScopes(image(4, 1, (x) => (x < 3 ? [0, 0, 0] : [255, 0, 0])), 4, 1);
@@ -666,8 +666,19 @@ describe("Vectorscope UI", () => {
     expect(gray.props.fillOpacity).toBeCloseTo(0.95, 6);
     const red = dots.find((item) => item !== gray)!;
     expect(red.props.cx).toBeLessThan(150);
-    expect(red.props.cy).toBe(16);
+    expect(red.props.cy).toBe(22);
     expect(red.props.fillOpacity).toBeCloseTo(0.22 + 0.73 * Math.sqrt(1 / 3), 6);
+  });
+
+  it("keeps every target label inside the plot", () => {
+    for (const width of [240, 300, 360]) {
+      const labels = elements(Vectorscope({ width })).filter((item) => item.type === SvgText && item.props.fontWeight === "700");
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label.props.y).toBeGreaterThanOrEqual(0);
+        expect(label.props.y).toBeLessThanOrEqual(168);
+      }
+    }
   });
 
   it("keeps every trace inside the plot, including the most saturated colours", () => {

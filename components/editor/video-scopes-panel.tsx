@@ -193,7 +193,7 @@ function traceColor({ r, g, b }: VectorscopeCell): string {
 export function Vectorscope({ data, width }: { data?: VectorscopeData; width: number }) {
   const cx = width / 2;
   const cy = PLOT_HEIGHT / 2;
-  const radius = Math.max(1, Math.min(VECTOR_RADIUS, width / 2 - 14));
+  const radius = Math.max(1, Math.min(VECTOR_RADIUS, PLOT_HEIGHT / 2 - 22, width / 2 - 18));
   // Screen Y grows downwards while +Cr points up.
   const point = (cb: number, cr: number) => ({ x: n(cx + (cb / 0.5) * radius), y: n(cy - (cr / 0.5) * radius) });
   const polar = (deg: number, distance: number) => {

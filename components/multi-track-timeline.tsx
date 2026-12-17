@@ -2013,7 +2013,7 @@ export function MultiTrackTimeline({
           )}
           <View style={st.clipInfo}>
             {(!compound || clipWidth >= 90) && (
-              <Text style={[st.clipDuration, { color: `${track.color}AA` }]}>
+              <Text numberOfLines={1} ellipsizeMode="clip" style={[st.clipDuration, { color: `${track.color}AA` }]}>
                 {formatTime(visualDuration)}
               </Text>
             )}
