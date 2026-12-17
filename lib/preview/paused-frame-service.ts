@@ -2,15 +2,18 @@ import { File, Paths } from "expo-file-system";
 import native from "../../modules/native-export";
 import { BLUR_FEATURE, buildRenderPlan, omitReverse } from "../render-plan";
 import { createPausedFramePreview, type FrameNativeModule } from "./paused-frame";
+import { serializeFrameNative } from "./serial-frame-native";
 
 const frameName = /^preview_frame_\d+\.png$/;
 let lastTimestamp = 0;
 let sweep: Promise<void> | undefined;
+// One queue for every preview in this JS runtime: the native renderer rejects overlapping frames (E_BUSY).
+const frameNative = serializeFrameNative(native as FrameNativeModule | null);
 
 export function createEditorPausedFramePreview() {
   // Version and method availability are checked by the controller, including older builds.
   return createPausedFramePreview({
-    native: native as FrameNativeModule | null,
+    native: frameNative,
     buildPlan: (project, settings, opts) => buildRenderPlan(project, settings, { omit: omitReverse([...opts.omit, BLUR_FEATURE]) }),
     newRequestId: () => `preview-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     newOutputUri() {

@@ -13,10 +13,14 @@ export function useEditorPausedFrame(
   videoHidden: boolean,
   /** True while the realtime native preview is shown (SPEC 3A §10): no paused frame then. */
   nativePreview = false,
+  /** includeLook: bake the look (filter, adjustments, wheels, curves, LUT) into the frame (colour compare). */
+  options: { includeLook?: boolean } = {},
 ) {
+  const includeLook = options.includeLook === true;
   const isFocused = useIsFocused();
   const previewRef = useRef<ReturnType<typeof createEditorPausedFramePreview> | null>(null);
   const frameProjectRef = useRef<VideoProject | null>(null);
+  const frameLookRef = useRef(false);
   const [pausedFrame, setPausedFrame] = useState<PausedFrameState>({ status: "inactive" });
   const canShowPausedFrame = Platform.OS !== "web" && isFocused && !isPlaying && !videoHidden && !nativePreview;
   const hasProject = project !== null;
@@ -34,18 +38,19 @@ export function useEditorPausedFrame(
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview) return;
-    if (frameProjectRef.current !== project || !canShowPausedFrame) preview.clear();
+    if (frameProjectRef.current !== project || frameLookRef.current !== includeLook || !canShowPausedFrame) preview.clear();
     if (!canShowPausedFrame || !project) {
       frameProjectRef.current = null;
       return;
     }
     const timer = setTimeout(() => {
       frameProjectRef.current = project;
-      preview.request(project, currentPlaybackTime);
+      frameLookRef.current = includeLook;
+      preview.request(project, currentPlaybackTime, { includeLook });
     }, 120);
     return () => clearTimeout(timer);
-  }, [canShowPausedFrame, project, currentPlaybackTime]);
+  }, [canShowPausedFrame, project, currentPlaybackTime, includeLook]);
 
-  return canShowPausedFrame && frameProjectRef.current === project && (pausedFrame.status === "ready" ? pausedFrame.image
+  return canShowPausedFrame && frameProjectRef.current === project && frameLookRef.current === includeLook && (pausedFrame.status === "ready" ? pausedFrame.image
     : pausedFrame.status === "rendering" ? pausedFrame.shown : null);
 }

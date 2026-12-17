@@ -626,6 +626,25 @@ export const editorStyles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
+  // ---- Colour compare: "Before" badge (amber on near-black: AAA contrast on any footage) ----
+  compareBeforePill: {
+    position: "absolute",
+    left: 10,
+    zIndex: 11,
+    minHeight: 28,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#FACC15",
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compareBeforePillText: {
+    color: "#111111",
+    fontSize: 12,
+    fontWeight: "800",
+  },
   // ---- Fullscreen Button ----
   fullscreenBtn: {
     position: "absolute",

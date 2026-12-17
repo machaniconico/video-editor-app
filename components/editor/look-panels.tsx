@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
@@ -12,6 +12,7 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import type { VideoEffect, VideoProject, ColorAdjustments, ColorAdjustmentKey } from "@/lib/editor-context";
 import { VIDEO_EFFECT_PRESETS, COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { DEFAULT_SPLIT_RATIO, buildBypassedLookProject, type ColorCompareMode } from "@/lib/color-compare";
 
 /** Subset of the editor screen's stylesheet used by the look panels. */
 type LookPanelStyles = {
@@ -143,7 +144,110 @@ type ColorPanelProps = LookPanelProps & {
   updateColorAdj: (key: ColorAdjustmentKey, value: number) => void;
   project?: VideoProject | null;
   currentTime?: number;
+  /** Before / after comparison (view-only, owned by the editor screen). */
+  compareMode?: ColorCompareMode;
+  compareSplitRatio?: number;
+  onChangeCompareMode?: (mode: ColorCompareMode) => void;
+  onChangeCompareSplitRatio?: (ratio: number) => void;
+  /** False when there is no look to compare against the original. */
+  hasActiveLook?: boolean;
 };
+
+function ComparedScopes({ colors, project, currentTime, colorAdj }: {
+  colors: ThemeColorPalette;
+  project: VideoProject | null | undefined;
+  currentTime: number | undefined;
+  colorAdj: ColorAdjustments;
+}) {
+  return <VideoScopesPanel colors={colors} project={project} currentTime={currentTime} colorAdjustments={colorAdj} />;
+}
+
+const COMPARE_OPTIONS: readonly { mode: ColorCompareMode; label: string; hint: string }[] = [
+  { mode: "off", label: "調整後", hint: "調整を反映した映像を表示" },
+  { mode: "before", label: "原画", hint: "調整を外した元の映像を表示" },
+  { mode: "split", label: "分割比較", hint: "停止中のプレビューを境界線で原画と調整後に分けて表示（再生すると通常表示に戻ります）" },
+];
+
+/** 3-way before / after switch. Changes the view only: never the project, never the undo history. */
+function CompareModeControl({ colors, mode, splitRatio, enabled, onChangeMode, onChangeSplitRatio }: {
+  colors: ThemeColorPalette;
+  mode: ColorCompareMode;
+  splitRatio: number;
+  enabled: boolean;
+  onChangeMode: (mode: ColorCompareMode) => void;
+  onChangeSplitRatio?: (ratio: number) => void;
+}) {
+  const selectedBackground = colors.primary;
+  const selectedText = readableTextOn(selectedBackground);
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="調整前後の比較"
+        style={{ flexDirection: "row", borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 3, gap: 3 }}
+      >
+        {COMPARE_OPTIONS.map(({ mode: optionMode, label, hint }) => {
+          const selected = mode === optionMode;
+          // Going back to the graded view must always work, even after the look disappeared.
+          const disabled = !enabled && optionMode !== "off";
+          return (
+            <Pressable
+              key={optionMode}
+              testID={`color-compare-${optionMode}`}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityHint={disabled ? "調整が加わっていないため比較できません" : hint}
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled}
+              onPress={() => onChangeMode(optionMode)}
+              style={({ pressed }) => [
+                {
+                  flex: 1, minHeight: 44, borderRadius: 9, alignItems: "center", justifyContent: "center", paddingHorizontal: 6,
+                  backgroundColor: selected ? selectedBackground : "transparent",
+                  opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                style={{ color: selected ? selectedText : colors.foreground, fontSize: 13, fontWeight: selected ? "700" : "600" }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {!enabled ? (
+        <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>
+          フィルターや色調整を加えると、原画との比較ができます。
+        </Text>
+      ) : mode === "split" ? (
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
+          <Text style={{ color: colors.muted, fontSize: 11, flex: 1 }}>
+            プレビューの境界線をドラッグ（左：原画 / 右：調整後）。停止中のフレームで比較し、再生を始めると比較を終了して通常表示に戻ります。
+          </Text>
+          {onChangeSplitRatio && (
+            <Pressable
+              testID="color-compare-split-center"
+              accessibilityRole="button"
+              accessibilityLabel={`境界線を中央に戻す（現在 ${Math.round(splitRatio * 100)}%）`}
+              onPress={() => onChangeSplitRatio(DEFAULT_SPLIT_RATIO)}
+              style={({ pressed }) => [{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 }, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={{ color: colors.muted, fontSize: 12, fontWeight: "600" }}>中央 ({Math.round(splitRatio * 100)}%)</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : mode === "before" ? (
+        <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>
+          原画を表示中。スコープも調整前の値です。
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 const adjustmentTarget = { minWidth: 44, minHeight: 44, justifyContent: "center" as const };
 
@@ -225,7 +329,10 @@ export function ColorAdjustmentRows({
   </>);
 }
 
-export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset, project, currentTime }: ColorPanelProps) {
+export function ColorPanel({
+  colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset, project, currentTime,
+  compareMode = "off", compareSplitRatio = DEFAULT_SPLIT_RATIO, onChangeCompareMode, onChangeCompareSplitRatio, hasActiveLook = true,
+}: ColorPanelProps) {
   const setHsl = (next: ColorAdjustments["hsl"]) => setColorAdj((prev) => {
     const updated = { ...prev };
     if (next) updated.hsl = next;
@@ -244,6 +351,11 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
     else delete updated.toneCurves;
     return updated;
   });
+  // The scopes follow the comparison without touching the project: "Before" measures a look-free copy.
+  const scopesProject = useMemo(
+    () => (project && compareMode === "before" ? buildBypassedLookProject(project) : project),
+    [project, compareMode],
+  );
   // A held curve point or wheel handle must not scroll the panel.
   const [gradingHeld, setGradingHeld] = useState(false);
   return (
@@ -251,7 +363,24 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
 
-        <VideoScopesPanel colors={colors} project={project} currentTime={currentTime} colorAdjustments={colorAdj} />
+        {onChangeCompareMode && (
+          <CompareModeControl
+            colors={colors}
+            mode={compareMode}
+            splitRatio={compareSplitRatio}
+            enabled={hasActiveLook}
+            onChangeMode={onChangeCompareMode}
+            onChangeSplitRatio={onChangeCompareSplitRatio}
+          />
+        )}
+
+        {/* "Before" measures the original: look-free project, default adjustments. */}
+        <ComparedScopes
+          colors={colors}
+          project={scopesProject}
+          currentTime={currentTime}
+          colorAdj={compareMode === "before" ? DEFAULT_COLOR_ADJUSTMENTS : colorAdj}
+        />
 
         <View style={{ marginBottom: 12 }}>
           <CustomPresetBar

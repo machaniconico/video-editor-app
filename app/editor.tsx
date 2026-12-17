@@ -26,7 +26,11 @@ import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
 import { useEditorPlayback } from "@/hooks/use-editor-playback";
 import { useRealtimePreview, useRoutedTransport } from "@/hooks/use-realtime-preview";
-import { previewRouting, REALTIME_PREVIEW_SETTINGS } from "@/lib/preview/realtime-preview";
+import { previewRouting, REALTIME_PREVIEW_SETTINGS, type PreviewRouting } from "@/lib/preview/realtime-preview";
+import {
+  DEFAULT_SPLIT_RATIO, buildBypassedLookProject, buildGradedPreviewProject, clampSplitRatio, hasActiveLookAdjustments, shouldExitSplitOnPlay,
+  type ColorCompareMode,
+} from "@/lib/color-compare";
 import {
   computeAdjustmentBoundaries, createAdjustmentLayer, EMPTY_ADJUSTMENT_LAYERS,
   removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
@@ -45,7 +49,7 @@ import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage 
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { sanitizeBezierPoints } from "@/lib/keyframes";
-import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect } from "@/lib/editor-context";
+import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect, type VideoFilter } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyFromTracks, mirrorProjectUpdates, pickSyncFields, stagedEditsOverwrittenBy, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
@@ -97,6 +101,12 @@ export default function EditorScreen() {
   const [selectedBgmCategory, setSelectedBgmCategory] = useState("すべて");
   const [selectedBgm, setSelectedBgm] = useState<string | null>(null);
   const [bgmVolume, setBgmVolume] = useState(0.7);
+
+  // Before / after colour comparison: view-only UI state. It is never persisted, never part of the
+  // project, and changing it never dispatches (so no undo / redo entry).
+  const [compareMode, setCompareMode] = useState<ColorCompareMode>("off");
+  const [compareSplitRatio, setCompareSplitRatio] = useState(DEFAULT_SPLIT_RATIO);
+  const changeCompareSplitRatio = useCallback((ratio: number) => setCompareSplitRatio(clampSplitRatio(ratio)), []);
 
   // Multi-frame state
   const [frameLayout, setFrameLayout] = useState<FrameLayout>(project?.frameLayout ?? "single");
@@ -278,9 +288,44 @@ export default function EditorScreen() {
   // playback effects so their registration and cleanup order matches the editor lifecycle.
   // Realtime GPU preview (SPEC 3A §10): once a plan is loaded the native surface replaces VideoView,
   // otherwise (Web, unsupported plan, kill switch) the expo-video + paused-frame path runs unchanged.
-  const realtime = useRealtimePreview(project);
-  const routing = previewRouting(realtime.state, isPlaying);
+  // "Before" renders a look-free copy of the project (native preview, paused frame, scopes), so the
+  // true original shows immediately without touching the project or its history.
+  // The staged (not yet applied) look in the panels, so Compare is accurate before "Apply".
+  const stagedLookFilter = useMemo<VideoFilter | null>(() => {
+    if (selectedCustomLutData) {
+      return { id: selectedFilter, name: customLutName ?? "Custom LUT", intensity: filterIntensity, customLutData: selectedCustomLutData };
+    }
+    return selectedFilter === "original" ? null : { id: selectedFilter, name: "", intensity: filterIntensity };
+  }, [selectedFilter, filterIntensity, selectedCustomLutData, customLutName]);
+  const gradedPreviewProject = useMemo(
+    () => (project && compareMode === "split"
+      ? buildGradedPreviewProject(project, { filter: stagedLookFilter, colorAdjustments: colorAdj, adjustmentLayers })
+      : null),
+    [project, compareMode, stagedLookFilter, colorAdj, adjustmentLayers],
+  );
+  // Look-free copy: same tracks / layers / overlays, zero look. Built from `project` (the three look
+  // fields are overwritten anyway) so its identity stays stable while sliders are dragged.
+  const bypassedPreviewProject = useMemo(
+    () => (project && compareMode !== "off" ? buildBypassedLookProject(project) : null),
+    [project, compareMode],
+  );
+  const previewProject = compareMode === "before" ? bypassedPreviewProject ?? project : project;
+  const realtime = useRealtimePreview(previewProject);
+  const surfaceRouting = previewRouting(realtime.state, isPlaying);
+  // The split view needs the expo VideoView (ungraded) under the graded paused frame, so it never
+  // runs on the native surface: fall back to the expo path while comparing.
+  const routing: PreviewRouting = compareMode === "split" && surfaceRouting.surface === "native"
+    ? {
+      surface: "fallback", isPlaying, showPausedFrame: true, showFilterOverlay: true,
+      pauseExpoPlayer: false, muteExpoPlayer: false, pollExpoPlayer: true,
+    }
+    : surfaceRouting;
   const nativePreview = routing.surface === "native" && realtime.controller !== null;
+  // Entering the split while the native surface plays: stop it, the expo path resumes paused.
+  const { controller: realtimeController } = realtime;
+  useEffect(() => {
+    if (compareMode === "split") realtimeController?.pause();
+  }, [compareMode, realtimeController]);
   const {
     effectivePlayerState, applyPreviewVolume, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
     transportMap, timing, timeUnreadable, seekToStart,
@@ -456,6 +501,45 @@ export default function EditorScreen() {
     filter: { id: selectedFilter, name: "", intensity: filterIntensity },
   }).filter, [adjustmentLayers, adjustmentTime, selectedFilter, filterIntensity]);
 
+  // Anything worth comparing: the staged look in the panels or the one already applied to the project.
+  const projectFilter = project?.filter;
+  const projectColorAdjustments = project?.colorAdjustments;
+  const projectAdjustmentLayers = project?.adjustmentLayers;
+  const hasActiveLook = useMemo(
+    () => hasActiveLookAdjustments({
+      filterId: selectedFilter, filterIntensity, customLutData: selectedCustomLutData,
+      colorAdjustments: colorAdj, adjustmentLayers,
+    }) || hasActiveLookAdjustments({
+      filterId: projectFilter?.id, filterIntensity: projectFilter?.intensity, customLutData: projectFilter?.customLutData,
+      colorAdjustments: projectColorAdjustments, adjustmentLayers: projectAdjustmentLayers,
+    }),
+    [selectedFilter, filterIntensity, selectedCustomLutData, colorAdj, adjustmentLayers,
+      projectFilter, projectColorAdjustments, projectAdjustmentLayers],
+  );
+  // Comparison never outlives its look, its project, or the editor screen.
+  useEffect(() => {
+    if (!hasActiveLook) setCompareMode("off");
+  }, [hasActiveLook]);
+  const projectId = project?.id;
+  useEffect(() => {
+    setCompareMode("off");
+  }, [projectId]);
+  useFocusEffect(useCallback(() => () => setCompareMode("off"), []));
+  const changeCompareMode = useCallback((mode: ColorCompareMode) => {
+    if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // The split compares paused frames: stop playback first (whichever surface is playing).
+    if (mode === "split" && previewIsPlaying) togglePlay();
+    setCompareMode(mode);
+  }, [previewIsPlaying, togglePlay]);
+  // Starting playback inside the split leaves it (both sides would show the same ungraded video).
+  // Edge-triggered on paused → playing so entering the split while playing does not bounce back.
+  const wasPreviewPlayingRef = useRef(previewIsPlaying);
+  useEffect(() => {
+    const wasPlaying = wasPreviewPlayingRef.current;
+    wasPreviewPlayingRef.current = previewIsPlaying;
+    if (shouldExitSplitOnPlay(compareMode, wasPlaying, previewIsPlaying)) setCompareMode("off");
+  }, [compareMode, previewIsPlaying]);
+
   const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => {
     const current = latestLocal.current;
     if (!current || latestAnalysisSources.current.silenceSource !== source) return null;
@@ -522,6 +606,8 @@ export default function EditorScreen() {
     syncBaseline.current = pickSyncFields(local);
 
     dispatch({ type: "UPDATE_CURRENT_PROJECT", payload: updates });
+    // Show the applied result, not a leftover "Before".
+    setCompareMode("off");
     setActivePanel("none");
     panelOpacity.value = withTiming(0, { duration: 150 });
     panelHeight.value = withTiming(0, { duration: 250 });
@@ -694,7 +780,16 @@ export default function EditorScreen() {
   };
 
   const [previewScale, setPreviewScale] = useState(1);
-  const pausedImage = useEditorPausedFrame(project, currentPlaybackTime, previewIsPlaying, effectivePlayerState.videoHidden, nativePreview);
+  // Split compare: both sides are the same composited frame (all layers), only the look differs.
+  const splitCompare = compareMode === "split";
+  const pausedImage = useEditorPausedFrame(
+    splitCompare ? gradedPreviewProject ?? previewProject : previewProject, currentPlaybackTime, previewIsPlaying,
+    effectivePlayerState.videoHidden, nativePreview, { includeLook: splitCompare },
+  );
+  const beforePausedImage = useEditorPausedFrame(
+    splitCompare ? bypassedPreviewProject : null, currentPlaybackTime, previewIsPlaying,
+    effectivePlayerState.videoHidden, nativePreview, { includeLook: false },
+  );
 
   const onPreviewLayout = ({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
     previewWidthRef.current = width;
@@ -990,8 +1085,16 @@ export default function EditorScreen() {
       togglePlay={togglePlay}
       nativePreviewSessionId={nativePreview ? realtime.controller?.sessionId ?? null : null}
       pausedImage={pausedImage}
-      selectedFilter={previewFilter?.id ?? "original"}
-      filterIntensity={previewFilter?.intensity ?? 100}
+      beforePausedImage={beforePausedImage}
+      splitCompareKey={bypassedPreviewProject}
+      colorAdjustments={compareMode === "before" ? undefined : colorAdj}
+      selectedFilter={compareMode === "before" ? "original" : previewFilter?.id ?? "original"}
+      filterIntensity={compareMode === "before" ? 0 : previewFilter?.intensity ?? 100}
+      compareMode={compareMode}
+      compareSplitRatio={compareSplitRatio}
+      onChangeCompareMode={changeCompareMode}
+      onChangeCompareSplitRatio={changeCompareSplitRatio}
+      hasActiveLook={hasActiveLook}
       textOverlays={textOverlays}
       currentPlaybackTime={currentPlaybackTime}
       selectedTextId={selectedTextId}
@@ -1135,7 +1238,11 @@ export default function EditorScreen() {
     transition: { transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip },
     keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, keyframeBezier, setKeyframeBezier, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
-    color: { colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, customLutData: selectedCustomLutData, customLutName, onApplyPreset: applyColorPreset },
+    color: {
+      colorAdj, setColorAdj, updateColorAdj, filterId: selectedFilter, filterIntensity, customLutData: selectedCustomLutData, customLutName, onApplyPreset: applyColorPreset,
+      compareMode, compareSplitRatio, onChangeCompareMode: changeCompareMode,
+      onChangeCompareSplitRatio: changeCompareSplitRatio, hasActiveLook,
+    },
     adjustment: {
       layers: adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS,
       totalDuration: timelineTotalDuration,

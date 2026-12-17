@@ -4,6 +4,14 @@ import { AUDIO_DUCK_FEATURE, AUDIO_FEATURES, checkPlanSupport, PlanError, type R
 
 export const PREVIEW_SETTINGS = { quality: "low", fps: 30, codec: "h264" } as const;
 export const PREVIEW_OMIT = ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] as const;
+/** Same as PREVIEW_OMIT but keeps the baked 33^3 look LUT (filter, adjustments, wheels, curves, custom LUT). */
+export const PREVIEW_OMIT_WITH_LOOK = PREVIEW_OMIT.filter((feature) => feature !== "look.lut33");
+const LOOK_FEATURE = "look.lut33";
+
+export interface PausedFrameRequestOptions {
+  /** Render the frame with the look baked in (colour compare). Default false: look is omitted. */
+  includeLook?: boolean;
+}
 
 export function frameIndexAt(timeSec: number, fps: number, durationSec: number): number | null {
   const frameCount = durationSec * fps;
@@ -44,11 +52,11 @@ export type PausedFrameState =
   | { status: "ready"; image: FrameImage }
   | { status: "error"; code: string };
 
-type Target = { project: VideoProject; frameIndex: number; json: string };
+type Target = { project: VideoProject; frameIndex: number; json: string; includeLook: boolean };
 type Active = { target: Target; id: string; cancelled: boolean };
 
 function same(a: Target | undefined, b: Target) {
-  return a?.project === b.project && a.frameIndex === b.frameIndex;
+  return a?.project === b.project && a.frameIndex === b.frameIndex && a.includeLook === b.includeLook;
 }
 
 async function bestEffort(action: () => Promise<void>) {
@@ -67,7 +75,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
   const deleting = new Set<Promise<void>>();
   let state: PausedFrameState = inactive;
   let shown: { target: Target; image: FrameImage } | undefined;
-  let cached: { project: VideoProject; plan: RenderPlan; json: string } | undefined;
+  let cached: { project: VideoProject; includeLook: boolean; plan: RenderPlan; json: string } | undefined;
   let next: Target | undefined;
   let active: Active | undefined;
   let work: Promise<void> | undefined;
@@ -152,7 +160,8 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
     });
   }
 
-  function request(project: VideoProject, timeSec: number) {
+  function request(project: VideoProject, timeSec: number, options: PausedFrameRequestOptions = {}) {
+    const includeLook = options.includeLook === true;
     if (disposed) return;
     if (!native) {
       reset({ status: "unsupported", reason: "no-native", missing: [] });
@@ -163,15 +172,15 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
       return;
     }
     try {
-      if (cached?.project !== project) {
+      if (cached?.project !== project || cached.includeLook !== includeLook) {
         cached = undefined;
-        const built = deps.buildPlan(project, PREVIEW_SETTINGS, { omit: PREVIEW_OMIT });
+        const built = deps.buildPlan(project, PREVIEW_SETTINGS, { omit: includeLook ? PREVIEW_OMIT_WITH_LOOK : PREVIEW_OMIT });
         // The frame is sent without audio, so it must not require the audio features.
         const audio: readonly string[] = [AUDIO_DUCK_FEATURE, ...AUDIO_FEATURES];
         const plan = built.requires?.some((feature) => audio.includes(feature))
           ? { ...built, requires: built.requires.filter((feature) => !audio.includes(feature)) }
           : built;
-        cached = { project, plan, json: JSON.stringify({ ...plan, texts: [], audioLayers: [] }) };
+        cached = { project, includeLook, plan, json: JSON.stringify({ ...plan, texts: [], audioLayers: [] }) };
       }
     } catch (error) {
       reset(error instanceof PlanError && error.code === "EMPTY_TIMELINE"
@@ -180,7 +189,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
       return;
     }
     const { plan, json } = cached;
-    if (!plan.requires?.some((feature) => feature === "fx.chroma" || feature === "fx.mask" || feature === "key.opacity" || feature === "key.transform" || feature === "layer.multi" || feature === "trans.fade" || feature === "trans.motion")) {
+    if (!plan.requires?.some((feature) => feature === "fx.chroma" || feature === "fx.mask" || feature === "key.opacity" || feature === "key.transform" || feature === "layer.multi" || feature === "trans.fade" || feature === "trans.motion" || (includeLook && feature === LOOK_FEATURE))) {
       reset(inactive);
       return;
     }
@@ -201,7 +210,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
       reset({ status: "error", code: "E_FRAME_RANGE" });
       return;
     }
-    const target = { project, frameIndex, json };
+    const target = { project, frameIndex, json, includeLook };
     if (state.status === "ready" && same(shown?.target, target)) {
       next = undefined;
       return;

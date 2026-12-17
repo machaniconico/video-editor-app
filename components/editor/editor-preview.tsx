@@ -7,7 +7,11 @@ import Svg, { G, Ellipse, Polygon, Rect } from "react-native-svg";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCaptionOverlay, isTextOverlayVisibleAt } from "@/lib/auto-captions";
-import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
+import {
+  DEFAULT_SPLIT_RATIO, alignSplitFrames, buildWebColorCssFilter, clampSplitRatio, computeSplitRatioFromDrag,
+  type AlignedSplitFrames, type ColorCompareMode,
+} from "@/lib/color-compare";
+import { ASPECT_RATIO_PRESETS, FONT_FAMILIES, type ClipMask, type ColorAdjustments, type StickerOverlay, type TextOverlay, type VideoProject } from "@/lib/editor-context";
 import { previewOverlayBottomShift, previewOverlayScale, readableTextOn } from "@/lib/editor-layout";
 import {
   applyDraggedMaskPoint, canAddMaskKeyframe, canAddMaskPoint, computeMaskOverlayPolygons, computeMaskOverlayRects, computePolygonMidpoints,
@@ -21,6 +25,8 @@ import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoin
 import { FILTERS } from "./editor-options";
 import { NativePreviewView } from "./native-preview-view";
 import { editorStyles as styles, PREVIEW_ON_VIDEO } from "./editor-styles";
+
+type SplitFrameImage = Pick<FrameImage, "uri" | "frameIndex">;
 
 type EditorPreviewProps = {
   colors: ThemeColorPalette;
@@ -36,7 +42,16 @@ type EditorPreviewProps = {
   player: VideoPlayer;
   isPlaying: boolean;
   togglePlay: () => void;
-  pausedImage: Pick<FrameImage, "uri"> | null | false;
+  pausedImage: SplitFrameImage | null | false;
+  /** Split compare only: the same composited frame without the look (left side). */
+  beforePausedImage?: SplitFrameImage | null | false;
+  /**
+   * Split compare only: identity of the compared source (e.g. the look-free project). When it
+   * changes, the last matching before/after pair is dropped instead of being held.
+   */
+  splitCompareKey?: unknown;
+  /** Graded colour sliders; on web they are approximated with a CSS filter on the split's graded side. */
+  colorAdjustments?: ColorAdjustments;
   selectedFilter: string;
   filterIntensity: number;
   textOverlays: TextOverlay[];
@@ -59,6 +74,14 @@ type EditorPreviewProps = {
    * The native frames already carry the look, so the paused frame and the filter tint are not drawn.
    */
   nativePreviewSessionId?: string | null;
+  /** Before / after colour comparison (view-only). "before" is rendered by the screen via look-free props. */
+  compareMode?: ColorCompareMode;
+  /** Divider position of the split view, 0..1 of the frame width (left = original). */
+  compareSplitRatio?: number;
+  onChangeCompareMode?: (mode: ColorCompareMode) => void;
+  onChangeCompareSplitRatio?: (ratio: number) => void;
+  /** False when there is no look to compare: the comparison is not drawn. */
+  hasActiveLook?: boolean;
   /** Position guide for the selected clip's masks, shown while the mask panel is open. */
   maskOverlay?: {
     timeSec: number;
@@ -76,13 +99,19 @@ type EditorPreviewProps = {
 export function EditorPreview({
   colors, aspectRatio, previewSize, onLayout, previewScale, setPreviewScale,
   isLandscape, isFullscreenPreview, setIsFullscreenPreview, effectivePlayerState,
-  player, isPlaying, togglePlay, pausedImage, selectedFilter, filterIntensity,
+  player, isPlaying, togglePlay, pausedImage, beforePausedImage, splitCompareKey, colorAdjustments, selectedFilter, filterIntensity,
   textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
   textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers, minHeight,
   nativePreviewSessionId = null, maskOverlay,
+  compareMode: requestedCompareMode = "off", compareSplitRatio = DEFAULT_SPLIT_RATIO,
+  onChangeCompareMode, onChangeCompareSplitRatio, hasActiveLook = true,
 }: EditorPreviewProps) {
   const nativeSurface = nativePreviewSessionId !== null;
   const filterOverlay = nativeSurface ? undefined : FILTERS.find((f) => f.id === selectedFilter);
+  const compareMode = hasActiveLook ? requestedCompareMode : "off";
+  // Live divider position while the handle is dragged; committed to the screen on release.
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const splitRatio = dragRatio ?? clampSplitRatio(compareSplitRatio);
   // Compute aspect ratio for preview
   const projectAspectRatio = (() => {
     const ar = aspectRatio;
@@ -113,6 +142,25 @@ export function EditorPreview({
     ? { left: 0, top: 0, width: previewSize.width, height: previewSize.height }
     : null);
   const dragFrame = overlayBounds ?? { width: 0, height: 0 };
+  // The split needs the expo VideoView (ungraded) below the graded layer, so never on the native surface.
+  const splitFrame = compareMode === "split" && !nativeSurface && !effectivePlayerState.videoHidden ? overlayBounds : null;
+  const hasStatusBadges = effectivePlayerState.speed !== 1.0 || effectivePlayerState.videoHidden || effectivePlayerState.muted
+    || (effectivePlayerState.volume < 1.0 && effectivePlayerState.volume > 0);
+  const tintColor = filterOverlay && filterOverlay.color !== "transparent" ? filterOverlay.color : null;
+  // The split went away mid-drag (mode change, native surface): never carry the stale position over.
+  if (!splitFrame && dragRatio !== null) setDragRatio(null);
+  // Split sides are rendered one after the other: only ever show a pair of the same frame index,
+  // holding the last matching pair while the other side catches up after a seek.
+  const [heldSplit, setHeldSplit] = useState<{ key: unknown; pair: AlignedSplitFrames<SplitFrameImage> } | null>(null);
+  const splitActive = compareMode === "split";
+  const previousAligned = splitActive && heldSplit && heldSplit.key === splitCompareKey ? heldSplit.pair : null;
+  const splitFrames = splitActive ? alignSplitFrames(pausedImage, beforePausedImage, previousAligned) : null;
+  if (splitFrames?.aligned && splitFrames.aligned !== previousAligned) setHeldSplit({ key: splitCompareKey, pair: splitFrames.aligned });
+  else if (!previousAligned && heldSplit !== null) setHeldSplit(null);
+  const afterFrame = splitFrames?.after ?? null;
+  const beforeFrame = splitFrames?.before ?? null;
+  // Web has no composited paused frame: the graded half filters the live video behind it instead.
+  const webCssFilter = Platform.OS === "web" && splitFrame && !afterFrame ? buildWebColorCssFilter(colorAdjustments) : undefined;
   const overlayScale = previewOverlayScale(dragFrame.height);
   // Measured text heights so a bottom-anchored box can be drawn inside the frame without touching saved y.
   const [overlayTextHeights, setOverlayTextHeights] = useState<Record<string, number>>({});
@@ -151,7 +199,7 @@ export function EditorPreview({
           nativeControls={false}
         />
       )}
-      {pausedImage && !nativeSurface && (
+      {pausedImage && !nativeSurface && !splitFrame && (
         <View
           pointerEvents="none"
           accessibilityElementsHidden
@@ -167,15 +215,64 @@ export function EditorPreview({
           />
         </View>
       )}
+      {/* Split view, original side: the same composited frame without the look, so multi-layer
+          projects match the graded side pixel for pixel except for colour. */}
+      {splitFrame && beforeFrame && (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={pausedFrameStyle}
+        >
+          <Image
+            testID="compare-before-frame-image"
+            source={{ uri: beforeFrame.uri }}
+            resizeMode="contain"
+            fadeDuration={0}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+      )}
       {/* Filter overlay */}
-      {filterOverlay && filterOverlay.color !== "transparent" && (
+      {tintColor && !splitFrame && (
         <View
           style={[
             styles.filterOverlay,
-            { backgroundColor: filterOverlay.color, opacity: filterIntensity / 100 },
+            { backgroundColor: tintColor, opacity: filterIntensity / 100 },
           ]}
           pointerEvents="none"
         />
+      )}
+      {/* Split view, graded side: clipped to the right of the divider but laid out at the full frame
+          size, so the image stays 1:1 with the video underneath instead of being squeezed. */}
+      {splitFrame && (
+        <View
+          testID="compare-graded-layer"
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{
+            position: "absolute", left: splitFrame.left + splitFrame.width * splitRatio, top: splitFrame.top,
+            width: splitFrame.width * (1 - splitRatio), height: splitFrame.height, overflow: "hidden",
+            ...(webCssFilter ? ({ backdropFilter: webCssFilter, WebkitBackdropFilter: webCssFilter } as object) : null),
+          }}
+        >
+          <View style={{ position: "absolute", left: -splitFrame.width * splitRatio, top: 0, width: splitFrame.width, height: splitFrame.height }}>
+            {afterFrame && (
+              <Image
+                testID="paused-frame-image"
+                source={{ uri: afterFrame.uri }}
+                resizeMode="contain"
+                fadeDuration={0}
+                style={StyleSheet.absoluteFill}
+              />
+            )}
+            {/* The split paused frame already has the look baked in; the tint only stands in for it. */}
+            {tintColor && !afterFrame && (
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: tintColor, opacity: filterIntensity / 100 }]} />
+            )}
+          </View>
+        </View>
       )}
       {/* Status badges (speed / volume / muted) */}
       <View style={styles.previewBadges} pointerEvents="none">
@@ -343,6 +440,33 @@ export function EditorPreview({
           </DraggableOverlay>
         ))}
       </View>
+      {/* Before badge: tap to return to the graded view. Sits below the status badges when present. */}
+      {compareMode === "before" && (
+        <Pressable
+          testID="compare-before-badge"
+          onPress={() => onChangeCompareMode?.("off")}
+          accessibilityRole="button"
+          accessibilityLabel="原画を表示中"
+          accessibilityHint="タップで調整後の表示に戻します"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={({ pressed }) => [styles.compareBeforePill, { top: hasStatusBadges ? 40 : 10 }, pressed && { opacity: 0.75 }]}
+        >
+          <Text maxFontSizeMultiplier={1.2} style={styles.compareBeforePillText}>原画 (Before)</Text>
+        </Pressable>
+      )}
+      {splitFrame && (
+        <SplitCompareOverlay
+          frame={splitFrame}
+          ratio={splitRatio}
+          badgeTop={hasStatusBadges ? 34 : 8}
+          onDrag={setDragRatio}
+          onCommit={(ratio) => {
+            setDragRatio(null);
+            onChangeCompareSplitRatio?.(ratio);
+          }}
+          onCancel={() => setDragRatio(null)}
+        />
+      )}
       {/* Mask guide: above the play overlay so its handles get the touch; open space falls through. */}
       {!isFullscreenPreview && maskOverlay?.visible && overlayBounds && (
         <MaskFrameOverlay
@@ -370,6 +494,145 @@ export function EditorPreview({
           color={PREVIEW_ON_VIDEO.foreground}
         />
       </Pressable>
+    </View>
+  );
+}
+
+/** Touch area around the divider: 44pt wide, tall enough to grab without hiding the picture. */
+const SPLIT_HIT = { width: 44, height: 72 } as const;
+const SPLIT_KNOB = { idle: 32, active: 38 } as const;
+/** Keyboard / screen-reader step of the divider. */
+const SPLIT_NUDGE = 0.05;
+const SPLIT_INK = { line: "#FFFFFF", halo: "rgba(0,0,0,0.55)", badge: "rgba(0,0,0,0.6)", badgeText: "#FFFFFF" } as const;
+
+/** Page X of the touch that owns the gesture, or null when that finger is gone (a second finger must not move it). */
+function ownerPageX(event: GestureResponderEvent, id: string | undefined): number | null {
+  const { touches, changedTouches, pageX } = event.nativeEvent;
+  const list = touches?.length ? touches : changedTouches;
+  if (list?.length) {
+    const owner = list.find((touch) => touch.identifier === id);
+    return owner ? owner.pageX : null;
+  }
+  return Number.isFinite(pageX) ? pageX : null;
+}
+
+/**
+ * Divider, drag handle and side badges of the before / after split. The graded layer itself is drawn
+ * by the preview; this only reports the divider position (live while dragging, final on release).
+ */
+function SplitCompareOverlay({ frame, ratio, badgeTop, onDrag, onCommit, onCancel }: {
+  frame: { left: number; top: number; width: number; height: number };
+  ratio: number;
+  badgeTop: number;
+  onDrag: (ratio: number) => void;
+  onCommit: (ratio: number) => void;
+  onCancel: () => void;
+}) {
+  const gesture = useRef<{ id: string | undefined; startX: number; startRatio: number; ratio: number } | null>(null);
+  const [active, setActive] = useState(false);
+  // The outer box is wider than the frame by half a hit target, so a divider near an edge stays touchable.
+  const pad = SPLIT_HIT.width / 2;
+  const x = frame.width * ratio;
+  const knob = SPLIT_KNOB[active ? "active" : "idle"];
+  const percent = Math.round(ratio * 100);
+  const badge = {
+    position: "absolute" as const, top: badgeTop, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10,
+    backgroundColor: SPLIT_INK.badge,
+  };
+  const finish = (commit: boolean) => {
+    const current = gesture.current;
+    gesture.current = null;
+    setActive(false);
+    if (commit && current) onCommit(current.ratio);
+    else onCancel();
+  };
+  return (
+    <View
+      testID="compare-split-overlay"
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: frame.left - pad, top: frame.top, width: frame.width + pad * 2, height: frame.height }}
+    >
+      {/* Side badges, each clipped to its own half so a divider near an edge never overlaps them. */}
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: "absolute", left: pad, top: 0, width: x, height: frame.height, overflow: "hidden" }}
+      >
+        <View style={[badge, { left: 8 }]}>
+          <Text maxFontSizeMultiplier={1.2} style={{ color: SPLIT_INK.badgeText, fontSize: 11, fontWeight: "700" }}>原画</Text>
+        </View>
+      </View>
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: "absolute", left: pad + x, top: 0, width: frame.width - x, height: frame.height, overflow: "hidden" }}
+      >
+        <View style={[badge, { right: 8 }]}>
+          <Text maxFontSizeMultiplier={1.2} style={{ color: SPLIT_INK.badgeText, fontSize: 11, fontWeight: "700" }}>調整後</Text>
+        </View>
+      </View>
+      {/* Divider: white core with a dark halo, readable on bright and dark footage alike. */}
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute", left: pad + x - 2, top: 0, width: 4, height: frame.height,
+          backgroundColor: SPLIT_INK.line, borderLeftWidth: 1, borderRightWidth: 1, borderColor: SPLIT_INK.halo,
+        }}
+      />
+      <View
+        testID="compare-split-handle"
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel="原画と調整後の境界線"
+        accessibilityHint="ドラッグ、または上下にスワイプして境界線を動かします"
+        accessibilityValue={{ min: 0, max: 100, now: percent, text: `原画 ${percent}%、調整後 ${100 - percent}%` }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === "increment") onCommit(clampSplitRatio(ratio + SPLIT_NUDGE));
+          else if (actionName === "decrement") onCommit(clampSplitRatio(ratio - SPLIT_NUDGE));
+        }}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={(event) => {
+          const id = event.nativeEvent.changedTouches?.[0]?.identifier ?? event.nativeEvent.identifier;
+          gesture.current = { id, startX: ownerPageX(event, id) ?? event.nativeEvent.pageX, startRatio: ratio, ratio };
+          setActive(true);
+          lightHaptic();
+        }}
+        onResponderMove={(event) => {
+          const current = gesture.current;
+          if (!current) return;
+          const pageX = ownerPageX(event, current.id);
+          if (pageX === null) return;
+          const next = computeSplitRatioFromDrag(current.startRatio, pageX - current.startX, frame.width);
+          if (next === current.ratio) return;
+          current.ratio = next;
+          onDrag(next);
+        }}
+        onResponderRelease={() => {
+          finish(true);
+          lightHaptic();
+        }}
+        // The system took the touch away: restore the committed position, never commit.
+        onResponderTerminate={() => finish(false)}
+        style={{
+          position: "absolute", left: pad + x - SPLIT_HIT.width / 2, top: (frame.height - SPLIT_HIT.height) / 2,
+          width: SPLIT_HIT.width, height: SPLIT_HIT.height, alignItems: "center", justifyContent: "center",
+        }}
+      >
+        <View
+          pointerEvents="none"
+          style={{
+            width: knob, height: knob, borderRadius: knob / 2, backgroundColor: SPLIT_INK.line,
+            borderWidth: 2, borderColor: SPLIT_INK.halo, alignItems: "center", justifyContent: "center",
+          }}
+        >
+          <Text maxFontSizeMultiplier={1} style={{ color: "#111111", fontSize: 15, fontWeight: "800", marginTop: -1 }}>‹›</Text>
+        </View>
+      </View>
     </View>
   );
 }
