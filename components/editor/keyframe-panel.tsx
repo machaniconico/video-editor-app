@@ -8,6 +8,9 @@ import { KEYFRAME_PROPERTY_LABELS, type Keyframe, type KeyframeProperty, type Ti
 import { EasingCurveGraph, type EasingCurveValue } from "@/components/editor/easing-curve-graph";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import { findEasingCurvePreset } from "@/lib/keyframes";
+import { KeyframeTimelineLane } from "@/components/editor/keyframe-timeline-lane";
+import { clipTimelineDuration } from "@/lib/direct-keyframe-edit";
+import { sanitizeClipTiming } from "@/lib/timeline-seek";
 
 /** Subset of the editor screen's stylesheet used by the keyframe panel. */
 type KeyframePanelStyles = {
@@ -75,7 +78,8 @@ export function KeyframePanel({
   const keyframes = clip.keyframes ?? [];
   const propertyKeyframes = keyframes.filter((kf) => kf.property === activeKeyframeProperty);
   const propConfig = KEYFRAME_PROPERTY_LABELS[activeKeyframeProperty];
-  const clipDuration = (clip.trimEnd - clip.trimStart) / clip.speed;
+  const timing = sanitizeClipTiming(clip);
+  const clipDuration = clipTimelineDuration(clip);
   // Edit the picked keyframe's curve, or (nothing picked) the curve new keyframes will get.
   const editingKeyframe = propertyKeyframes.find((kf) => kf.id === editingKeyframeId);
   const curveEasing = editingKeyframe ? editingKeyframe.easing : keyframeEasing;
@@ -132,6 +136,22 @@ export function KeyframePanel({
           );
         })}
       </View>
+
+      <KeyframeTimelineLane
+        colors={colors}
+        clipId={clip.id}
+        property={activeKeyframeProperty}
+        keyframes={keyframes}
+        duration={clipDuration}
+        playhead={currentPlaybackTime - timing.timelineOffset}
+        selectedId={editingKeyframe?.id ?? null}
+        onSelect={setEditingKeyframeId}
+        onAdd={(time, value) => {
+          setEditingKeyframeId(null);
+          addKeyframe(activeKeyframeProperty, time, value);
+        }}
+        onCommit={updateClipKeyframes}
+      />
 
       {/* Easing curve editor */}
       <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14, marginBottom: 6, minHeight: 44 }}>

@@ -28,9 +28,14 @@ import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
 import {
   evaluateVolumeAt, findVolumeKeyframeNear, MAX_VOLUME_KEYFRAMES, nudgeVolumeKeyframe, removeVolumeKeyframe,
   sampleVolumeEnvelope, sanitizeVolumeKeyframes, upsertVolumeKeyframe, VOLUME_KEYFRAME_MAX, VOLUME_KEYFRAME_MIN,
-  VOLUME_KEYFRAME_STEP,
+  VOLUME_KEYFRAME_STEP, type VolumeKeyframe,
 } from "@/lib/audio-volume-keyframes";
-import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
+import {
+  clipTimelineDuration, findNearestHandle, isVolumeKeyframeDragCurrent, isWithinClipDuration, moveVolumeKeyframeAtIndex, pixelToTimeValue, timeValueToPixel,
+  upsertVisibleVolumeKeyframe, type VolumeKeyframeDragTarget,
+} from "../../lib/direct-keyframe-edit";
+import { usePlotGesture, WEB_PLOT_STYLE } from "./use-plot-gesture";
+import { sanitizeClipTiming } from "@/lib/timeline-seek";
 
 const SILENCE_PRESETS = [
   { label: "弱", threshold: 0.03 },
@@ -334,27 +339,179 @@ const VOLUME_EASINGS = [
   ["ease-out", "イーズアウト"], ["ease-in-out", "イーズインアウト"],
 ] as const;
 
+const VOLUME_GRAPH_HEIGHT = 96;
+const VOLUME_GRAPH_PAD = 10;
+const VOLUME_PILL_WIDTH = 96;
+const formatPercent = (volume: number) => `${Math.round(volume * 100)}%`;
+
+/** `source` is the stored list the drag started from; any other list on screen means an outside edit. */
+type VolumeDrag = VolumeKeyframeDragTarget & {
+  index: number;
+  origin: { x: number; y: number };
+  time: number;
+  volume: number;
+  moved: boolean;
+  draft: VolumeKeyframe[] | undefined;
+};
+
+/** Envelope graph edited in place: tap to add a point, drag a point to move it. One commit per gesture. */
+function VolumeEnvelopeEditor({ clipId, source, duration, playhead, nearby, summary, onCommit }: {
+  clipId: string;
+  source: TimelineClip["volumeKeyframes"];
+  duration: number;
+  /** Clip-local playhead seconds, or null while it is outside the clip. */
+  playhead: number | null;
+  nearby: VolumeKeyframe | undefined;
+  summary: string;
+  onCommit: (volumeKeyframes: TimelineClip["volumeKeyframes"]) => void;
+}) {
+  const colors = useColors();
+  const [width, setWidth] = useState(280);
+  const [drag, setDrag] = useState<VolumeDrag | null>(null);
+  const session = useRef<VolumeDrag | null>(null);
+  const accent = readableAccentOn(colors.surface, colors.primary);
+  const secondary = readableAccentOn(colors.surface, colors.muted);
+  const keys = sanitizeVolumeKeyframes(source);
+  const isCurrent = (target: VolumeKeyframeDragTarget) => isVolumeKeyframeDragCurrent(target, clipId, source, duration);
+  const active = drag && isCurrent(drag) ? drag : null;
+  const cancelDrag = () => {
+    session.current = null;
+    setDrag(null);
+  };
+  // Forget the drag for good, so returning to the old clip, length or list cannot revive it.
+  useLayoutEffect(() => {
+    session.current = null;
+    setDrag(null);
+  }, [clipId, duration, source]);
+  const shown = active ? active.draft : keys;
+  const bounds = { width, height: VOLUME_GRAPH_HEIGHT, padX: VOLUME_GRAPH_PAD, padY: VOLUME_GRAPH_PAD };
+  const toPixel = (time: number, volume: number) =>
+    timeValueToPixel(time, volume, duration, VOLUME_KEYFRAME_MIN, VOLUME_KEYFRAME_MAX, bounds);
+  const fromPixel = (px: number, py: number) => {
+    const { time, value } = pixelToTimeValue(px, py, duration, VOLUME_KEYFRAME_MIN, VOLUME_KEYFRAME_MAX, bounds);
+    return { time: Math.min(duration, Math.round(time * 100) / 100), volume: Math.round(value * 100) / 100 };
+  };
+  const visible = shown?.filter((key) => isWithinClipDuration(key.time, duration)) ?? [];
+  // Knots are merged into the even samples so the line passes through every handle.
+  const curve = [
+    ...sampleVolumeEnvelope(shown, duration).map(({ x, y }) => ({ time: x * duration, volume: y * VOLUME_KEYFRAME_MAX })),
+    ...visible,
+  ].sort((a, b) => a.time - b.time)
+    .map(({ time, volume }, i) => {
+      const point = toPixel(time, volume);
+      // A zero-length clip has no time axis, so the constant level is drawn across the plot.
+      const x = duration > 0 ? point.x : i ? width - VOLUME_GRAPH_PAD : VOLUME_GRAPH_PAD;
+      return `${i ? "L" : "M"}${x} ${point.y}`;
+    }).join(" ");
+  const midline = toPixel(0, 1).y;
+  const held = active ? toPixel(active.time, active.volume) : null;
+  const playheadX = playhead === null ? null : toPixel(playhead, 0).x;
+
+  const responder = usePlotGesture({
+    sessionKey: JSON.stringify([clipId, duration, width]),
+    onGrab: (px, py) => {
+      // The list is in time order, so indexes of the visible prefix match the full list.
+      const handles = (duration > 0 ? keys ?? [] : []).filter((key) => key.time <= duration)
+        .map((key) => ({ ...toPixel(key.time, key.volume), item: key }));
+      const hit = findNearestHandle(px, py, handles);
+      if (!hit) return false;
+      const { x, y } = handles[hit.index];
+      session.current = {
+        clipId, source, duration, index: hit.index, origin: { x, y },
+        time: hit.item.time, volume: hit.item.volume, moved: false, draft: keys,
+      };
+      setDrag(session.current);
+      lightImpact();
+      return true;
+    },
+    onDrag: (dx, dy) => {
+      const current = session.current;
+      if (!current || !isCurrent(current)) return;
+      const { time, volume } = fromPixel(current.origin.x + dx, current.origin.y + dy);
+      session.current = {
+        ...current, time, volume, moved: true,
+        draft: moveVolumeKeyframeAtIndex(keys, current.index, time, volume, duration),
+      };
+      setDrag(session.current);
+    },
+    onDrop: () => {
+      const current = session.current;
+      cancelDrag();
+      if (current?.moved && isCurrent(current)) onCommit(current.draft);
+    },
+    onCancel: cancelDrag,
+    onTap: (px, py) => {
+      if (!(duration > 0)) return;
+      const { time, volume } = fromPixel(px, py);
+      const visible = keys?.filter((k) => isWithinClipDuration(k.time, duration));
+      if ((keys?.length ?? 0) >= MAX_VOLUME_KEYFRAMES && findVolumeKeyframeNear(visible, time) < 0) return;
+      onCommit(upsertVisibleVolumeKeyframe(keys, time, volume, duration));
+    },
+  });
+
+  return (
+    <>
+      <View style={[clipStyles.graph, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+        <View testID="vol-envelope-preview" accessible accessibilityRole="image" accessibilityLabel={summary}
+          {...responder.panHandlers}
+          onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+          style={[{ height: VOLUME_GRAPH_HEIGHT }, WEB_PLOT_STYLE]}>
+          <View pointerEvents="none">
+            <Svg width={width} height={VOLUME_GRAPH_HEIGHT}>
+              <Line x1={0} x2={width} y1={midline} y2={midline} stroke={secondary} strokeDasharray="4 4" />
+              <Path d={curve} fill="none" stroke={accent} strokeWidth={2} strokeLinejoin="round" />
+              {playheadX !== null && (
+                <Line x1={playheadX} x2={playheadX} y1={0} y2={VOLUME_GRAPH_HEIGHT} stroke={colors.foreground} />
+              )}
+              {held && <Circle cx={held.x} cy={held.y} r={15} fill={accent} fillOpacity={0.22} />}
+              {visible.map((key) => {
+                const { x, y } = toPixel(key.time, key.volume);
+                const grabbed = key.time === active?.time;
+                return (
+                  <Circle key={key.time} cx={x} cy={y} r={grabbed ? 8 : 5}
+                    fill={grabbed || key.time === nearby?.time ? accent : colors.surface} stroke={accent} strokeWidth={2} />
+                );
+              })}
+            </Svg>
+            {active && held && (
+              <View style={[clipStyles.pill, {
+                backgroundColor: colors.foreground,
+                left: Math.max(4, Math.min(width - VOLUME_PILL_WIDTH - 4, held.x - VOLUME_PILL_WIDTH / 2)),
+                // Opposite side of the finger, so it never covers the readout.
+                top: held.y < VOLUME_GRAPH_HEIGHT / 2 ? VOLUME_GRAPH_HEIGHT - 24 : 4,
+              }]}>
+                <Text style={[clipStyles.pillText, { color: colors.background }]}>
+                  {active.time.toFixed(1)}s · {formatPercent(active.volume)}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+      <Text style={{ color: secondary, fontSize: 12, lineHeight: 18 }}>グラフをタップで追加・点をドラッグで移動</Text>
+    </>
+  );
+}
+
 function VolumeEnvelopeControls({ clip, currentPlaybackTime, onChange }: {
   clip: TimelineClip;
   currentPlaybackTime: number;
   onChange: (updates: ClipAudioSettings) => void;
 }) {
   const colors = useColors();
-  const [width, setWidth] = useState(280);
-  const accent = readableAccentOn(colors.surface, colors.primary);
   const secondary = readableAccentOn(colors.surface, colors.muted);
   const keys = sanitizeVolumeKeyframes(clip.volumeKeyframes);
   const count = keys?.length ?? 0;
   const start = sanitizeClipTiming(clip).timelineOffset;
-  const duration = Math.max(0, clipEndTime(clip) - start);
+  const duration = clipTimelineDuration(clip);
   const local = currentPlaybackTime - start;
-  const inside = duration > 0 && local >= 0 && local <= duration;
+  const inside = isWithinClipDuration(local, duration, start);
   const time = Number.isFinite(local) ? Math.max(0, Math.min(duration, local)) : 0;
   const nearby = inside ? keys?.[findVolumeKeyframeNear(keys, time)] : undefined;
   const blocked = !inside || (!nearby && count >= MAX_VOLUME_KEYFRAMES);
   const value = evaluateVolumeAt(keys, time);
   const target = nearby?.volume ?? value;
-  const percent = (v: number) => `${Math.round(v * 100)}%`;
+  const percent = formatPercent;
   const db = value > 0 ? (20 * Math.log10(value)).toFixed(1) : "-∞";
   const current = `現在 ${percent(target)}`;
   const commit = (volumeKeyframes: TimelineClip["volumeKeyframes"]) => {
@@ -362,12 +519,7 @@ function VolumeEnvelopeControls({ clip, currentPlaybackTime, onChange }: {
     lightImpact();
   };
 
-  const height = 80;
-  const x = (fraction: number) => 6 + fraction * Math.max(0, width - 12);
-  const y = (fraction: number) => 6 + (1 - fraction) * (height - 12);
-  const curve = sampleVolumeEnvelope(keys, duration)
-    .map((point, i) => `${i ? "L" : "M"}${x(point.x)} ${y(point.y)}`).join(" ");
-  const visible = keys?.filter((key) => key.time <= duration) ?? [];
+  const visible = keys?.filter((key) => isWithinClipDuration(key.time, duration)) ?? [];
   const values = [evaluateVolumeAt(keys, 0), ...visible.map((key) => key.volume), evaluateVolumeAt(keys, duration)];
   const summary = `音量キーフレーム${count}件、最小${percent(Math.min(...values))}、最大${percent(Math.max(...values))}`;
   return (
@@ -376,19 +528,8 @@ function VolumeEnvelopeControls({ clip, currentPlaybackTime, onChange }: {
         <Text accessibilityRole="header" style={[clipStyles.label, { color: colors.foreground }]}>音量キーフレーム</Text>
         <Text testID="vol-kf-count" style={[clipStyles.value, { color: secondary }]}>{count} / {MAX_VOLUME_KEYFRAMES}</Text>
       </View>
-      <View testID="vol-envelope-preview" accessible accessibilityRole="image" accessibilityLabel={summary}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-        style={[clipStyles.graph, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-        <Svg width={width} height={height}>
-          <Line x1={0} x2={width} y1={y(0.5)} y2={y(0.5)} stroke={secondary} strokeDasharray="4 4" />
-          <Path d={curve} fill="none" stroke={accent} strokeWidth={2} strokeLinejoin="round" />
-          {inside && <Line x1={x(time / duration)} x2={x(time / duration)} y1={0} y2={height} stroke={colors.foreground} />}
-          {duration > 0 && visible.map((key) => (
-            <Circle key={key.time} cx={x(key.time / duration)} cy={y(key.volume / VOLUME_KEYFRAME_MAX)}
-              r={4} fill={key === nearby ? accent : colors.surface} stroke={accent} strokeWidth={2} />
-          ))}
-        </Svg>
-      </View>
+      <VolumeEnvelopeEditor clipId={clip.id} source={clip.volumeKeyframes} duration={duration}
+        playhead={inside ? time : null} nearby={nearby} summary={summary} onCommit={commit} />
       <Text testID="vol-kf-value" accessibilityLiveRegion="polite" style={[clipStyles.value, { color: colors.foreground }]}>
         {percent(value)} （{db} dB）
       </Text>
@@ -510,6 +651,8 @@ const clipStyles = StyleSheet.create({
   half: { flexGrow: 1, flexBasis: "46%" },
   fill: { flexGrow: 1, flexBasis: 0 },
   graph: { borderWidth: 1, borderRadius: 8, overflow: "hidden" },
+  pill: { position: "absolute", width: VOLUME_PILL_WIDTH, height: 20, borderRadius: 10, justifyContent: "center" },
+  pillText: { fontSize: 11, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
   graphAxis: { height: 18, marginTop: 2 },
   graphLabel: {
     position: "absolute", width: EQ_AXIS_LABEL_WIDTH, textAlign: "center",
