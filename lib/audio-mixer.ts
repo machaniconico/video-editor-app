@@ -1,0 +1,89 @@
+import type { TimelineTrack } from "./editor-context";
+
+/** Track gain range of the mixer: 0% (silent) to 100%, the range the export render plan carries. */
+export const TRACK_VOLUME_MIN = 0;
+export const TRACK_VOLUME_MAX = 1;
+export const TRACK_VOLUME_STEP = 0.1;
+
+/** Linear gain as a dB label: "-∞ dB", "0.0 dB", "+3.5 dB", "-6.0 dB". */
+export function volumeToDbLabel(volume: unknown): string {
+  if (typeof volume !== "number" || !Number.isFinite(volume) || volume <= 0) return "-∞ dB";
+  const db = Math.round(20 * Math.log10(volume) * 10) / 10;
+  if (db === 0) return "0.0 dB";
+  return `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+}
+
+/** Track gain clamped to the mixer range; unusable values fall back to unity. */
+export function clampTrackVolume(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.min(TRACK_VOLUME_MAX, Math.max(TRACK_VOLUME_MIN, value));
+}
+
+/** Rounds to a whole percent so repeated 10% steps never drift (0.1 + 0.2 …). */
+export function snapMixerValue(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export interface TrackMixerPatch {
+  volume?: number;
+  isMuted?: boolean;
+  isSolo?: boolean;
+}
+
+/** Whether the track carries audio the mixer controls (video tracks included, adjustment layers not). */
+export function isMixerTrack(track: Pick<TimelineTrack, "type">): boolean {
+  return track.type === "video" || track.type === "audio" || track.type === "bgm";
+}
+
+/**
+ * Applies a mixer patch to one track. Returns the same array when nothing changes
+ * (unknown id, or every patched value already matches), so callers can skip a history entry.
+ */
+export function updateTrackMixer(
+  tracks: TimelineTrack[],
+  trackId: string,
+  patch: TrackMixerPatch,
+): TimelineTrack[] {
+  const index = tracks.findIndex((track) => track.id === trackId);
+  if (index < 0) return tracks;
+  const track = tracks[index];
+  const next: TimelineTrack = { ...track };
+  if (patch.volume !== undefined) next.volume = snapMixerValue(clampTrackVolume(patch.volume));
+  if (patch.isMuted !== undefined) next.isMuted = patch.isMuted;
+  if (patch.isSolo !== undefined) next.isSolo = patch.isSolo;
+  const changed = next.volume !== track.volume
+    || next.isMuted !== track.isMuted
+    || next.isSolo !== track.isSolo;
+  if (!changed) return tracks;
+  return tracks.map((item, i) => (i === index ? next : item));
+}
+
+/** Whether the track differs from the mixer's neutral state (100%, not muted, not solo). */
+export function isTrackMixerModified(track: TimelineTrack): boolean {
+  return track.volume !== 1 || track.isMuted || track.isSolo;
+}
+
+/** Resets every mixer track to 100%, unmuted, not solo. Same array when already neutral. */
+export function resetAllTrackMixers(tracks: TimelineTrack[]): TimelineTrack[] {
+  let changed = false;
+  const next = tracks.map((track) => {
+    if (!isMixerTrack(track) || !isTrackMixerModified(track)) return track;
+    changed = true;
+    return { ...track, volume: 1, isMuted: false, isSolo: false };
+  });
+  return changed ? next : tracks;
+}
+
+/**
+ * Whether the track is heard in the export. Mirrors the render plan (`lib/render-plan/build.ts`):
+ * muted or hidden tracks never count, and when any remaining track is solo only solo tracks play.
+ * A track that is muted and solo is therefore silent and does not make other tracks silent.
+ */
+export function isTrackAudible(
+  track: Pick<TimelineTrack, "isMuted" | "isHidden" | "isSolo">,
+  allTracks: readonly Pick<TimelineTrack, "isMuted" | "isHidden" | "isSolo">[],
+): boolean {
+  const available = allTracks.filter((item) => !item.isMuted && !item.isHidden);
+  const hasSolo = available.some((item) => item.isSolo);
+  return !track.isMuted && !track.isHidden && (!hasSolo || Boolean(track.isSolo));
+}

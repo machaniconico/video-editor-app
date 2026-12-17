@@ -41,6 +41,11 @@ import {
   KEYFRAME_MARKER_COLORS,
   classifyClipKeyframes,
   computeClipFadeFractions,
+  computeDraggedFadeDuration,
+  computeFadeHandlePositions,
+  fadeDragCommitPatch,
+  fadeOwnerTouchX,
+  isFadeOwnerLifted,
   type KeyframeMarkerInput,
 } from "@/lib/timeline-clip-indicators";
 import { ownedTouchStep, trimGestureAction, type GestureTouchEvent, type TrimGesturePhase } from "@/lib/timeline-trim-gesture";
@@ -1363,6 +1368,80 @@ export function MultiTrackTimeline({
   const bodyTrimLatest = useRef({ tracks, projectVideoUri, onTracksChange, onSlipCommit, onSlideCommit, onClipSelect });
   bodyTrimLatest.current = { tracks, projectVideoUri, onTracksChange, onSlipCommit, onSlideCommit, onClipSelect };
 
+  // ---- Direct audio fade handles ----
+  const [fadePreview, setFadePreview] = useState<FadePreview | null>(null);
+  const fadeSession = useRef<FadeSession | null>(null);
+
+  const startFadeDrag = (
+    session: Omit<FadeSession, "startX" | "touchId" | "fadeIn" | "fadeOut">,
+    evt: GestureResponderEvent,
+  ) => {
+    const { startFadeIn: fadeIn, startFadeOut: fadeOut } = session;
+    const { identifier } = evt.nativeEvent;
+    const touchId = identifier === undefined || identifier === null ? null : String(identifier);
+    fadeSession.current = { ...session, touchId, startX: evt.nativeEvent.pageX, fadeIn, fadeOut };
+    setFadePreview({ trackId: session.trackId, clipId: session.clipId, side: session.side, fadeIn, fadeOut });
+    haptic();
+  };
+
+  /** Applies the owner finger's position to the live fade value and preview. */
+  const applyFadeX = (session: FadeSession, x: number) => {
+    const dragged = computeDraggedFadeDuration({
+      side: session.side,
+      startFadeSec: session.side === "in" ? session.startFadeIn : session.startFadeOut,
+      deltaX: x - session.startX,
+      pixelsPerSecond: session.pixelsPerSecond,
+      visualDuration: session.visualDuration,
+      otherFadeSec: session.side === "in" ? session.startFadeOut : session.startFadeIn,
+    });
+    const fadeIn = session.side === "in" ? dragged : session.startFadeIn;
+    const fadeOut = session.side === "out" ? dragged : session.startFadeOut;
+    if (fadeIn === session.fadeIn && fadeOut === session.fadeOut) return;
+    session.fadeIn = fadeIn;
+    session.fadeOut = fadeOut;
+    setFadePreview({ trackId: session.trackId, clipId: session.clipId, side: session.side, fadeIn, fadeOut });
+  };
+
+  const moveFadeDrag = (evt: GestureResponderEvent) => {
+    const session = fadeSession.current;
+    if (!session) return;
+    // Once the owner lifted, the remaining finger must not take over the value.
+    if (isFadeOwnerLifted(session.touchId, evt.nativeEvent)) return;
+    // A second finger on the handle must not overwrite the value mid-drag.
+    const x = fadeOwnerTouchX(session.touchId, evt.nativeEvent);
+    if (x === null) return;
+    applyFadeX(session, x);
+  };
+
+  /** Release commits once (one undo step); a terminated responder drops the preview untouched. */
+  const endFadeDrag = (commit: boolean, evt?: GestureResponderEvent) => {
+    const session = fadeSession.current;
+    // Release is the responder's terminal event (no finger left), so it always ends the drag. When the
+    // owner lifted earlier, the last owner-driven value is committed as is.
+    if (session && commit && evt) {
+      const x = fadeOwnerTouchX(session.touchId, evt.nativeEvent);
+      if (x !== null) applyFadeX(session, x);
+    }
+    fadeSession.current = null;
+    setFadePreview(null);
+    if (!session || !commit) return;
+    const patch = session.side === "in"
+      ? fadeDragCommitPatch("in", session.startFadeIn, session.fadeIn)
+      : fadeDragCommitPatch("out", session.startFadeOut, session.fadeOut);
+    if (!patch) return;
+    const latest = bodyTrimLatest.current;
+    const exists = latest.tracks.some((track) =>
+      track.id === session.trackId && track.clips.some((clip) => clip.id === session.clipId));
+    if (!exists) return;
+    latest.onTracksChange(latest.tracks.map((track) => track.id !== session.trackId ? track : {
+      ...track,
+      clips: track.clips.map((clip) => clip.id !== session.clipId
+        ? clip
+        : { ...clip, ...patch }),
+    }));
+    haptic();
+  };
+
   /** Drops the current gesture and its preview without writing anything. */
   const endBodyTrim = useCallback(() => {
     bodyTrimRef.current?.removeListeners?.();
@@ -1833,7 +1912,70 @@ export function MultiTrackTimeline({
     const clipLeft = span.left;
     // A cut end is not at its real time, so it gets no trim handle (unless being trimmed right now).
     const showRightHandle = !span.endClipped || isRightHandleActive;
-    const { fadeInPct, fadeOutPct } = computeClipFadeFractions(clip, visualDuration);
+    const fadeDraft = fadePreview?.trackId === track.id && fadePreview.clipId === clip.id ? fadePreview : null;
+    const { fadeInPct, fadeOutPct } = computeClipFadeFractions(
+      fadeDraft ? { audioFadeIn: fadeDraft.fadeIn, audioFadeOut: fadeDraft.fadeOut } : clip,
+      visualDuration,
+    );
+    // Handles sit on the clip body's top edge, clear of the trim handles, and only on a selected, whole clip.
+    const showFadeHandles = isSelected && !compound && !nestDraft && trimMode === "normal" && !isDragging
+      && !span.endClipped && clipWidth >= FADE_HANDLE_MIN_CLIP_WIDTH && visualDuration > 0;
+    const fadeBodyWidth = Math.max(0, clipWidth - HANDLE_HIT_SLOP * 2);
+    const fadeHandleHit = Math.min(FADE_HANDLE_HIT, Math.max(12, fadeBodyWidth / 2));
+    // Both hit areas stay on their own half of the clip, so they never overlap (even at 50% / 50%).
+    const fadeHandles = computeFadeHandlePositions(fadeBodyWidth, fadeInPct, fadeOutPct, fadeHandleHit, FADE_HANDLE_INSET);
+    const fadeInHandleX = HANDLE_HIT_SLOP + fadeHandles.inCenter;
+    const fadeOutHandleX = HANDLE_HIT_SLOP + fadeHandles.outCenter;
+    const renderFadeHandle = (side: FadeSide, centerX: number) => {
+      const active = fadeDraft?.side === side;
+      return (
+        <View
+          key={`fade-handle-${side}`}
+          testID={`clip-fade-handle-${side}-${clip.id}`}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${clip.name}のフェード${side === "in" ? "イン" : "アウト"}をドラッグで調整`}
+          collapsable={false}
+          style={[
+            st.fadeHandleHit,
+            { left: centerX - fadeHandles.handleSize / 2, width: fadeHandles.handleSize },
+            Platform.OS === "web" && (WEB_FADE_HANDLE_STYLE as any),
+          ]}
+          onStartShouldSetResponder={() => true}
+          onMoveShouldSetResponder={() => true}
+          onStartShouldSetResponderCapture={() => true}
+          onMoveShouldSetResponderCapture={() => true}
+          // Don't let the surrounding ScrollViews take over mid-drag
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={(evt) => {
+            evt.stopPropagation?.();
+            const start = computeClipFadeFractions(clip, visualDuration);
+            startFadeDrag({
+              trackId: track.id,
+              clipId: clip.id,
+              side,
+              startFadeIn: (start.fadeInPct / 100) * visualDuration,
+              startFadeOut: (start.fadeOutPct / 100) * visualDuration,
+              pixelsPerSecond: fadeBodyWidth / visualDuration,
+              visualDuration,
+            }, evt);
+            return true; // Android: block native ScrollView interception
+          }}
+          onResponderMove={moveFadeDrag}
+          onResponderRelease={(evt) => endFadeDrag(true, evt)}
+          onResponderTerminate={() => endFadeDrag(false)}
+        >
+          <View
+            pointerEvents="none"
+            style={[
+              st.fadeHandleDot,
+              active && st.fadeHandleDotActive,
+              { borderColor: track.color, backgroundColor: active ? track.color : "#FFFFFF" },
+            ]}
+          />
+        </View>
+      );
+    };
     const keyframeMarkers = classifyClipKeyframes(
       [
         ...(clip.keyframes ?? []).map((kf): KeyframeMarkerInput => ({ id: kf.id, time: kf.time, source: "visual" })),
@@ -2088,6 +2230,10 @@ export function MultiTrackTimeline({
             </View>
           )}
         </ClipBody>
+
+        {/* Audio fade handles: drag along the top edge; one commit on release */}
+        {showFadeHandles && renderFadeHandle("in", fadeInHandleX)}
+        {showFadeHandles && renderFadeHandle("out", fadeOutHandleX)}
 
         {/* Right trim handle - large hit area */}
         {!nestDraft && showRightHandle && <TrimHandle
@@ -2909,6 +3055,28 @@ export function MultiTrackTimeline({
 const FADE_RAMP_STROKE = "rgba(255,255,255,0.85)";
 /** Narrowest ramp (px) that still has room for its seconds badge. */
 const FADE_BADGE_MIN_WIDTH = 34;
+const WEB_FADE_HANDLE_STYLE = { touchAction: "none", userSelect: "none", cursor: "ew-resize" };
+/** Narrowest clip (px) that gets draggable fade handles. */
+const FADE_HANDLE_MIN_CLIP_WIDTH = 72;
+const FADE_HANDLE_SIZE = 12;
+/** Touch area around a fade handle (it overlaps the clip's top edge only). */
+const FADE_HANDLE_HIT = 24;
+/** Closest a handle centre gets to the clip body's edge, so it clears the trim handles. */
+const FADE_HANDLE_INSET = 14;
+
+type FadeSide = "in" | "out";
+/** Live fade values of the clip whose handle is being dragged. */
+type FadePreview = { trackId: string; clipId: string; side: FadeSide; fadeIn: number; fadeOut: number };
+type FadeSession = FadePreview & {
+  startX: number;
+  /** Identifier of the finger that grabbed the handle; null when the platform reports none (mouse). */
+  touchId: string | null;
+  startFadeIn: number;
+  startFadeOut: number;
+  /** Pixels per second under the handle: the clip body width over the clip's visual duration. */
+  pixelsPerSecond: number;
+  visualDuration: number;
+};
 
 function formatFadeSeconds(seconds: number): string {
   return `${(Math.round(seconds * 10) / 10).toFixed(1)}s`;
@@ -3339,6 +3507,29 @@ const st = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
+  },
+  // Overlaps the clip's top edge; above the clip body, below nothing the user can reach faster
+  fadeHandleHit: {
+    position: "absolute",
+    top: -8,
+    height: FADE_HANDLE_HIT,
+    zIndex: 60,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fadeHandleDot: {
+    width: FADE_HANDLE_SIZE,
+    height: FADE_HANDLE_SIZE,
+    borderRadius: FADE_HANDLE_SIZE / 2,
+    borderWidth: 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 3,
+  },
+  fadeHandleDotActive: {
+    transform: [{ scale: 1.35 }],
   },
   fadeBadge: {
     position: "absolute",

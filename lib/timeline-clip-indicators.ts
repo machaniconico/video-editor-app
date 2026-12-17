@@ -58,6 +58,137 @@ export function computeClipFadeFractions(
   return { fadeInPct, fadeOutPct };
 }
 
+export interface DraggedFadeParams {
+  side: "in" | "out";
+  /** Fade length (seconds) when the drag began. */
+  startFadeSec: number;
+  /** Horizontal finger travel in pixels since the drag began (right is positive). */
+  deltaX: number;
+  /** Pixels that one second of the clip occupies under the handle. */
+  pixelsPerSecond: number;
+  visualDuration: number;
+  /** Length of the opposite fade; the two fades may never overlap. */
+  otherFadeSec?: number;
+}
+
+const FADE_STEP_SEC = 0.1;
+
+/**
+ * Fade length after dragging a fade handle: the in-handle grows rightwards, the out-handle leftwards.
+ * Clamped so the two fades never overlap (as `normalizeAudioFade` would otherwise shrink them) and
+ * rounded to 0.1 s, so values under 0.05 s snap to 0. Unusable geometry yields 0.
+ */
+export function computeDraggedFadeDuration(params: DraggedFadeParams): number {
+  const { side, startFadeSec, deltaX, pixelsPerSecond, visualDuration, otherFadeSec } = params;
+  if (!(Number.isFinite(pixelsPerSecond) && pixelsPerSecond > 0)) return 0;
+  if (!(Number.isFinite(visualDuration) && visualDuration > 0)) return 0;
+  const start = Number.isFinite(startFadeSec) ? Math.max(0, startFadeSec) : 0;
+  const travel = Number.isFinite(deltaX) ? deltaX : 0;
+  const other = Number.isFinite(otherFadeSec) ? Math.min(visualDuration, Math.max(0, otherFadeSec as number)) : 0;
+  const ceiling = Math.max(0, visualDuration - other);
+  const raw = start + (side === "in" ? travel : -travel) / pixelsPerSecond;
+  const clamped = Math.min(ceiling, Math.max(0, raw));
+  const rounded = Math.round(clamped / FADE_STEP_SEC) * FADE_STEP_SEC;
+  // Rounding up must not push past the ceiling; step down to the last 0.1 s that fits.
+  const fitted = rounded > ceiling ? Math.floor(ceiling / FADE_STEP_SEC + 1e-9) * FADE_STEP_SEC : rounded;
+  return Math.round(fitted * 10) / 10;
+}
+
+export interface FadeHandlePositions {
+  /** Hit width actually used; shrunk when the clip is too narrow for two handles. */
+  handleSize: number;
+  inCenter: number;
+  outCenter: number;
+  inLeft: number;
+  inRight: number;
+  outLeft: number;
+  outRight: number;
+}
+
+/**
+ * Horizontal placement of the fade-in / fade-out handles inside a clip body of `clipWidth` pixels.
+ * Each handle sits on its fade boundary but is kept on its own half of the clip, so even when
+ * `fadeInPct + fadeOutPct === 100` the two hit areas touch at most (`inRight <= outLeft`) and the
+ * later-rendered one can never steal the other's touch. `inset` keeps the centres off the clip edges.
+ */
+export function computeFadeHandlePositions(
+  clipWidth: number,
+  fadeInPct: number,
+  fadeOutPct: number,
+  handleSize: number,
+  inset = 0,
+): FadeHandlePositions {
+  const width = Number.isFinite(clipWidth) ? Math.max(0, clipWidth) : 0;
+  const size = Math.min(Number.isFinite(handleSize) ? Math.max(0, handleSize) : 0, width / 2);
+  const half = size / 2;
+  const mid = width / 2;
+  const edge = Math.min(Math.max(half, Number.isFinite(inset) ? inset : 0), mid - half);
+  const inX = (clampPct(fadeInPct) / 100) * width;
+  const outX = width - (clampPct(fadeOutPct) / 100) * width;
+  const inCenter = Math.min(Math.max(inX, edge), mid - half);
+  const outCenter = Math.min(Math.max(outX, mid + half), width - edge);
+  return {
+    handleSize: size,
+    inCenter,
+    outCenter,
+    inLeft: inCenter - half,
+    inRight: inCenter + half,
+    outLeft: outCenter - half,
+    outRight: outCenter + half,
+  };
+}
+
+/**
+ * Horizontal position of the finger that owns a fade drag, or null when the event belongs to another
+ * finger. `touchId` is the identifier captured on grant (null when the platform gave none, e.g. a mouse).
+ */
+export function fadeOwnerTouchX(
+  touchId: string | null,
+  event: {
+    identifier?: number | string;
+    pageX?: number;
+    changedTouches?: readonly { identifier: number | string; pageX: number }[];
+  },
+): number | null {
+  if (touchId === null) return Number.isFinite(event.pageX) ? (event.pageX as number) : null;
+  const changed = event.changedTouches ?? [];
+  if (changed.length > 0) {
+    const own = changed.find((touch) => String(touch.identifier) === touchId);
+    return own && Number.isFinite(own.pageX) ? own.pageX : null;
+  }
+  if (event.identifier !== undefined) {
+    return String(event.identifier) === touchId && Number.isFinite(event.pageX) ? (event.pageX as number) : null;
+  }
+  // Nothing identifies the touch, so it cannot be attributed to another finger.
+  return Number.isFinite(event.pageX) ? (event.pageX as number) : null;
+}
+
+/**
+ * True when the finger that grabbed the fade handle is no longer down: `touches` (the fingers still on
+ * screen) is reported and does not include it. Moves after that come from another finger and are ignored.
+ */
+export function isFadeOwnerLifted(
+  touchId: string | null,
+  event: { touches?: readonly { identifier: number | string }[] },
+): boolean {
+  if (touchId === null || !Array.isArray(event.touches)) return false;
+  return !event.touches.some((touch) => String(touch.identifier) === touchId);
+}
+
+/**
+ * Clip fields written when a fade drag is committed: only the dragged side, so the other side keeps
+ * its stored value (an `undefined` fade must stay `undefined` to keep the linked-clip fallback alive).
+ * Returns null when the dragged value did not change.
+ */
+export function fadeDragCommitPatch(
+  side: "in" | "out",
+  startFadeSec: number,
+  draggedFadeSec: number,
+): { audioFadeIn: number } | { audioFadeOut: number } | null {
+  if (draggedFadeSec === startFadeSec) return null;
+  return side === "in" ? { audioFadeIn: draggedFadeSec } : { audioFadeOut: draggedFadeSec };
+}
+
 /**
  * Groups markers that sit within `KEYFRAME_MARKER_BUCKET_SEC` of the first marker of their group,
  * remembering whether the group holds volume keyframes, visual keyframes, or both.

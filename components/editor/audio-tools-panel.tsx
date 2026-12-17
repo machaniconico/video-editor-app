@@ -24,7 +24,8 @@ import {
 } from "@/lib/audio-pro";
 import { getWaveformBars, loadAudioWaveform, type AudioWaveform } from "@/lib/audio-waveform";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
-import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
+import type { TimelineClip, TimelineTrack, BeatMarker } from "@/lib/editor-context";
+import { AudioMixerPanel } from "./audio-mixer-panel";
 import {
   evaluateVolumeAt, findVolumeKeyframeNear, MAX_VOLUME_KEYFRAMES, nudgeVolumeKeyframe, removeVolumeKeyframe,
   sampleVolumeEnvelope, sanitizeVolumeKeyframes, upsertVolumeKeyframe, VOLUME_KEYFRAME_MAX, VOLUME_KEYFRAME_MIN,
@@ -695,6 +696,9 @@ type AudioToolsPanelProps = {
   onAddDetectedBeats: (source: TimelineClip, markers: BeatMarker[]) => number | null;
   onCutSilence: (source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => number | null;
   onSplitSelectedClipAtBeats?: () => number | null;
+  /** Timeline tracks for the multi-track mixer card; the card is hidden unless both are given. */
+  tracks?: TimelineTrack[];
+  onTracksChange?: (tracks: TimelineTrack[]) => void;
 };
 
 /** Waveform analysis, manual beat markers, noise reduction, voice over and audio extraction. */
@@ -717,6 +721,8 @@ export function AudioToolsPanel({
   onAddDetectedBeats,
   onCutSilence,
   onSplitSelectedClipAtBeats,
+  tracks,
+  onTracksChange,
 }: AudioToolsPanelProps) {
   const [preset, setPreset] = useState<(typeof SILENCE_PRESETS)[number]>(SILENCE_PRESETS[1]);
   const [minSilenceDuration, setMinSilenceDuration] = useState<number>(0.4);
@@ -935,6 +941,7 @@ export function AudioToolsPanel({
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>音声ツール</Text>
+        {tracks && onTracksChange && <AudioMixerPanel colors={colors} tracks={tracks} onTracksChange={onTracksChange} />}
         <ClipAudioControls clip={selectedClip} currentPlaybackTime={currentPlaybackTime} onChange={updateSelectedClip} />
 
         {/* Beat Markers */}

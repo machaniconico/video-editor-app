@@ -56,7 +56,7 @@ type EditorToolPanelProps = {
   color: PanelOptions<typeof ColorPanel>;
   adjustment: PanelOptions<typeof AdjustmentLayersPanel>;
   sticker: PanelOptions<typeof StickerPanel>;
-  audio: Omit<PanelOptions<typeof AudioToolsPanel>, "selectedClip" | "updateSelectedClip" | "silenceTrackClips"> & { revision: string };
+  audio: Omit<PanelOptions<typeof AudioToolsPanel>, "selectedClip" | "updateSelectedClip" | "silenceTrackClips" | "onTracksChange"> & { revision: string };
   markers: PanelOptions<typeof MarkersPanel>;
   loudness: PanelOptions<typeof LoudnessPanel>;
   template: PanelOptions<typeof TemplatePanel>;
@@ -122,6 +122,8 @@ export function renderEditorToolPanel({
           key={revision}
           {...apply}
           {...audioProps}
+          tracks={tracks}
+          onTracksChange={setTracks}
           silenceTrackClips={tracks.find((track) => track.clips.some((item) => item.id === audio.silenceSource?.id))?.clips}
           selectedClip={compound ? undefined : clip}
           updateSelectedClip={updateSelectedClip}
