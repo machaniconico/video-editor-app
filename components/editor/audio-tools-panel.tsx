@@ -23,7 +23,7 @@ import {
   type AudioEqSettings,
 } from "@/lib/audio-pro";
 import { getWaveformBars, loadAudioWaveform, type AudioWaveform } from "@/lib/audio-waveform";
-import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
 import {
   evaluateVolumeAt, findVolumeKeyframeNear, MAX_VOLUME_KEYFRAMES, nudgeVolumeKeyframe, removeVolumeKeyframe,
@@ -274,7 +274,9 @@ function AudioSettingButton({ testID, label, text, onPress, selected, disabled =
       style={({ pressed }) => [clipStyles.button, style, {
         borderColor: focused || selected ? colors.primary : colors.border,
         borderWidth: focused ? 2 : 1,
-        backgroundColor: !disabled && (pressed || hovered || selected) ? colors.border : colors.surface,
+        backgroundColor: !disabled && (pressed || hovered)
+          ? colors.border
+          : selected ? blendOver(colors.surface, colors.primary, 0.16) : colors.surface,
         opacity: disabled ? 0.5 : 1,
       }]}
     >
@@ -282,7 +284,6 @@ function AudioSettingButton({ testID, label, text, onPress, selected, disabled =
         color: colors.foreground,
         fontSize: 13,
         fontWeight: selected ? "700" : "500",
-        textDecorationLine: selected ? "underline" : "none",
       }}>
         {text}
       </Text>
@@ -708,42 +709,53 @@ export function AudioToolsPanel({
     );
   }
 
-  const renderAnalysisAction = (kind: AnalysisKind, label: string, testID?: string) => (
-    <>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: analyzing !== null, busy: analyzing === kind }}
-        aria-busy={analyzing === kind}
-        disabled={analyzing !== null}
-        onPress={() => void analyze(kind)}
-        style={({ pressed }) => [
-          styles.effectRow,
-          {
-            minHeight: MIN_TOUCH_HEIGHT,
-            justifyContent: "center",
-            borderColor: analyzing || kind === "preview" ? colors.border : colors.primary,
-            backgroundColor: pressed ? colors.border : colors.surface,
-          },
-        ]}
-      >
-        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700", textAlign: "center" }}>
-          {label}
-        </Text>
-      </Pressable>
-      <View
-        collapsable={false}
-        accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
-        aria-live={Platform.OS === "web" ? "polite" : undefined}
-      >
-        {!!analysisStatus[kind] && (
-          <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20, marginTop: 8 }}>
-            {analysisStatus[kind]}
+  const renderAnalysisAction = (kind: AnalysisKind, label: string, testID?: string) => {
+    // The cut is the section's primary action: filled when it can run, outlined like the rest when not.
+    const primary = kind === "silence";
+    const filled = primary && analyzing === null;
+    return (
+      <>
+        <Pressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: analyzing !== null, busy: analyzing === kind }}
+          aria-busy={analyzing === kind}
+          disabled={analyzing !== null}
+          onPress={() => void analyze(kind)}
+          style={({ pressed }) => [
+            styles.effectRow,
+            {
+              minHeight: MIN_TOUCH_HEIGHT,
+              justifyContent: "center",
+              borderColor: analyzing || kind === "preview" ? colors.border : colors.primary,
+              backgroundColor: filled ? colors.primary : pressed ? colors.border : colors.surface,
+              opacity: filled && pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Text style={{
+            color: filled ? readableTextOn(colors.primary) : primary ? colors.muted : colors.foreground,
+            fontSize: 14,
+            fontWeight: "700",
+            textAlign: "center",
+          }}>
+            {label}
           </Text>
-        )}
-      </View>
-    </>
-  );
+        </Pressable>
+        <View
+          collapsable={false}
+          accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+          aria-live={Platform.OS === "web" ? "polite" : undefined}
+        >
+          {!!analysisStatus[kind] && (
+            <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20, marginTop: 8 }}>
+              {analysisStatus[kind]}
+            </Text>
+          )}
+        </View>
+      </>
+    );
+  };
 
   const renderSecondsChoice = (
     title: string,
@@ -776,7 +788,7 @@ export function AudioToolsPanel({
   }, [audioError]);
 
   return (
-    <ScrollView style={{ flex: 1 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>音声ツール</Text>
         <ClipAudioControls clip={selectedClip} currentPlaybackTime={currentPlaybackTime} onChange={updateSelectedClip} />
@@ -900,7 +912,9 @@ export function AudioToolsPanel({
                     padding: 6,
                     justifyContent: "center",
                     borderColor: preset === option ? colors.primary : colors.border,
-                    backgroundColor: pressed || preset === option ? colors.border : colors.surface,
+                    backgroundColor: pressed
+                      ? colors.border
+                      : preset === option ? blendOver(colors.surface, colors.primary, 0.16) : colors.surface,
                   },
                 ]}
               >
@@ -908,7 +922,6 @@ export function AudioToolsPanel({
                   color: colors.foreground,
                   fontSize: 14,
                   fontWeight: preset === option ? "700" : "500",
-                  textDecorationLine: preset === option ? "underline" : "none",
                 }}>
                   {option.label}
                 </Text>

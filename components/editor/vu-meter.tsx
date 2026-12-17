@@ -16,9 +16,11 @@ type MeterProps = {
   levelDb: number;
   peakDb: number;
   colors: ThemeColorPalette;
+  /** Hides the visible name where the surrounding card already shows it; the accessibility label keeps it. */
+  hideLabel?: boolean;
 };
 
-export function VuMeterBar({ testID, label, levelDb, peakDb, colors }: MeterProps) {
+export function VuMeterBar({ testID, label, levelDb, peakDb, colors, hideLabel = false }: MeterProps) {
   const now = dbfsToMeterPercent(levelDb);
   const peak = dbfsToMeterPercent(peakDb);
   const clipped = isVuClipping(peakDb);
@@ -29,8 +31,8 @@ export function VuMeterBar({ testID, label, levelDb, peakDb, colors }: MeterProp
     <View testID={testID} accessible accessibilityRole="progressbar" accessibilityLabel={`${label} レベルメーター`}
       accessibilityValue={{ min: 0, max: 100, now, text: clipped ? `${value}、クリップ` : value }}
       style={styles.meter}>
-      <View style={styles.row}>
-        <Text style={[styles.label, { color: readableAccentOn(colors.surface, colors.muted) }]}>{label}</Text>
+      <View style={[styles.row, hideLabel && styles.rowEnd]}>
+        {!hideLabel && <Text style={[styles.label, { color: readableAccentOn(colors.surface, colors.muted) }]}>{label}</Text>}
         {clipped && <Text testID={`${testID}-clip`} style={[styles.clip, {
           color: readableTextOn(colors.error), backgroundColor: colors.error,
         }]}>CLIP</Text>}
@@ -52,6 +54,7 @@ export function VuMeterBar({ testID, label, levelDb, peakDb, colors }: MeterProp
 const styles = StyleSheet.create({
   meter: { gap: 5, marginBottom: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  rowEnd: { justifyContent: "flex-end" },
   label: { flex: 1, fontSize: 12, fontWeight: "600" },
   value: { fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"], lineHeight: 18 },
   clip: { fontSize: 11, fontWeight: "800", lineHeight: 16, paddingHorizontal: 4, borderRadius: 3 },

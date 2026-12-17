@@ -93,7 +93,7 @@ export default function RootLayout() {
             <Stack.Screen name="export" options={{ animation: "slide_from_bottom", presentation: "modal" }} />
             <Stack.Screen name="oauth/callback" />
           </Stack>
-          <StatusBar style="auto" />
+          <StatusBar style="light" />
         </QueryClientProvider>
       </trpc.Provider>
       </EditorProvider>
