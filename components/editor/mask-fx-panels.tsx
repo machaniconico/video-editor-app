@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { MAX_MASK_KEYFRAMES, MIN_MASK_POINTS, type MaskState } from "@/lib/render-plan/mask";
 import { Platform, Text, View, Pressable, ScrollView, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -7,9 +7,14 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey, type ChromaKeySettings } from "@/lib/chroma-key";
 import { BLUR_MODE_LABELS, BLUR_TARGET_LABELS, blurStatus, hasBlurRegionMasks, patchClipBlur, sanitizeClipBlur, stepBlurIntensity } from "@/lib/blur-fx";
-import type { TimelineClip, ClipMask, ClipBlur } from "@/lib/editor-context";
-import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
+import type { TimelineClip, ClipMask, ClipBlur, VideoProject } from "@/lib/editor-context";
+import { ASPECT_RATIO_PRESETS, TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { isSameValue } from "@/lib/editor-sync";
+import { interpolateKeyframes } from "@/lib/keyframes";
+import { trackingContainScales, trackSamplesToMaskKeyframes, trackSamplesToTransformKeyframes, type TrackingRegion, type TrackTargetMode } from "@/lib/motion-tracking";
+import { runTimelineMotionTracking } from "@/lib/motion-tracking-service";
+import { normalizeTransformKeys, transformAt } from "@/lib/render-plan/transform";
 import {
   MASK_PRESETS,
   MAX_CLIP_MASKS,
@@ -51,6 +56,9 @@ export const MaskClipTime = createContext(0);
 
 type MaskPanelProps = ClipPanelProps & {
   clipTimeSec?: number;
+  project?: VideoProject | null;
+  trackingRevision?: string;
+  commitClipUpdate?: (expected: TimelineClip, updates: Partial<TimelineClip>) => boolean;
   onApply: () => void;
   updateSelectedClip: (updates: Partial<TimelineClip>) => void;
 };
@@ -281,7 +289,320 @@ export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPane
   );
 }
 
-export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, clip, selectedClipId, updateSelectedClip }: MaskPanelProps) {
+const TRACKING_INTERVALS = [
+  { seconds: 0.25, label: "0.25s 精細" },
+  { seconds: 0.5, label: "0.5s 標準" },
+  { seconds: 1, label: "1.0s 高速" },
+] as const;
+const CENTER_TRACKING_REGION = { x: 35, y: 35, width: 30, height: 30 };
+const TRACKING_KEY_PREFIX = "motion-track-key-";
+const TRACKING_CONFLICT = { text: "クリップが変更されたため、追跡の変更は反映されませんでした。" };
+const isTrackingKey = ({ id }: { id: string }) => /^motion-track-key-\d+-[a-z0-9]+-(?:[xy]-)?\d+$/.test(id);
+
+// Mask coordinates are relative to the flipped, cropped picture. Tracking reads the source.
+function trackingCoordinates(clip: TimelineClip) {
+  const inset = (value: number | undefined) => typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.min(45, value)) : 0;
+  const left = inset(clip.crop?.left);
+  const top = inset(clip.crop?.top);
+  const scaleX = 1 - (left + inset(clip.crop?.right)) / 100;
+  const scaleY = 1 - (top + inset(clip.crop?.bottom)) / 100;
+  return {
+    toSource: ({ x, y, width, height }: TrackingRegion): TrackingRegion => {
+      const fittedX = Math.min(x, 100 - width);
+      const fittedY = Math.min(y, 100 - height);
+      return {
+        x: left + (clip.isFlippedH ? 100 - width - fittedX : fittedX) * scaleX,
+        y: top + (clip.isFlippedV ? 100 - height - fittedY : fittedY) * scaleY,
+        width: width * scaleX, height: height * scaleY,
+      };
+    },
+    fromSource: ({ x, y, width, height }: TrackingRegion): TrackingRegion => {
+      const fittedX = (x - left) / scaleX;
+      const fittedY = (y - top) / scaleY;
+      return {
+        x: clip.isFlippedH ? 100 - width / scaleX - fittedX : fittedX,
+        y: clip.isFlippedV ? 100 - height / scaleY - fittedY : fittedY,
+        width: width / scaleX, height: height / scaleY,
+      };
+    },
+  };
+}
+
+type MotionTrackingControlsProps = Pick<MaskPanelProps, "colors" | "project" | "clipTimeSec"> & {
+  clip: TimelineClip;
+  commitClipUpdate: NonNullable<MaskPanelProps["commitClipUpdate"]>;
+};
+
+export function MotionTrackingControls({ colors, project, clip, clipTimeSec: explicitTime, commitClipUpdate }: MotionTrackingControlsProps) {
+  const contextTime = useContext(MaskClipTime);
+  const clipTimeSec = explicitTime ?? contextTime;
+  const masks = (clip.masks ?? []).flatMap((mask, index) => {
+    const geometry = maskGeometryAt(mask, clipTimeSec);
+    return geometry && geometry.width > 0 && geometry.height > 0 ? [{ mask, index, geometry }] : [];
+  });
+  const [selectedMaskId, setSelectedMaskId] = useState<string>();
+  const [target, setTarget] = useState<TrackTargetMode>(masks.length ? "mask" : "transform");
+  const [sampleInterval, setSampleInterval] = useState<number>(0.25);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; warning?: boolean }>();
+  const [summary, setSummary] = useState<{ idPrefix: string; confidence: number; lost: number }>();
+  const activeRun = useRef<{ controller: AbortController; clip: TimelineClip; conflicted: boolean } | null>(null);
+  const latestCommit = useRef(commitClipUpdate);
+  const pendingCommit = useRef<{ expected: TimelineClip; updates: Partial<TimelineClip>; onApplied: () => void } | null>(null);
+  const mode = masks.length ? target : "transform";
+  const activeMask = masks.find(({ mask }) => mask.id === selectedMaskId) ?? masks[0];
+  const busy = progress !== null;
+  const currentKeys = mode === "mask" ? activeMask?.mask.keyframes : clip.keyframes;
+  const generated = currentKeys?.filter(isTrackingKey) ?? [];
+  const lastRunCount = summary ? generated.filter(({ id }) => id.startsWith(`${summary.idPrefix}-`)).length : 0;
+
+  useLayoutEffect(() => () => {
+    const run = activeRun.current;
+    activeRun.current = null;
+    run?.controller.abort();
+  }, [clip.id, project?.id]);
+
+  useLayoutEffect(() => {
+    const run = activeRun.current;
+    if (run && !run.controller.signal.aborted && !isSameValue(run.clip, clip)) {
+      run.conflicted = true;
+      run.controller.abort();
+    }
+  }, [clip]);
+
+  useLayoutEffect(() => {
+    latestCommit.current = commitClipUpdate;
+  }, [commitClipUpdate]);
+
+  useLayoutEffect(() => {
+    const pending = pendingCommit.current;
+    if (!pending || isSameValue(pending.expected, clip)) return;
+    pendingCommit.current = null;
+    const properties = Object.keys(pending.updates) as (keyof TimelineClip)[];
+    if (properties.every((key) => isSameValue(clip[key], pending.updates[key]))) pending.onApplied();
+    else setFeedback(TRACKING_CONFLICT);
+  }, [clip]);
+
+  function commit(expected: TimelineClip, updates: Partial<TimelineClip>, onApplied: () => void) {
+    pendingCommit.current = { expected, updates, onApplied };
+    if (!latestCommit.current(expected, updates)) {
+      pendingCommit.current = null;
+      setFeedback(TRACKING_CONFLICT);
+    }
+  }
+
+  async function start() {
+    if (!project || !clip.sourceUri || activeRun.current) return;
+    const controller = new AbortController();
+    const run = { controller, clip, conflicted: false };
+    activeRun.current = run;
+    setFeedback(undefined);
+    setStopping(false);
+    setProgress(0);
+    const coordinates = trackingCoordinates(clip);
+    const region = activeMask?.geometry ?? CENTER_TRACKING_REGION;
+
+    try {
+      const result = await runTimelineMotionTracking({
+        project, clip, startTimeSec: clipTimeSec, sampleIntervalSec: sampleInterval,
+        initialRegion: coordinates.toSource(region), signal: controller.signal,
+        onProgress: (done, total) => {
+          if (activeRun.current === run && !controller.signal.aborted && total > 0) {
+            setProgress(Math.round(100 * done / total));
+          }
+        },
+      });
+      if (activeRun.current !== run) return;
+      if (controller.signal.aborted || result.cancelled) {
+        setFeedback(run.conflicted ? TRACKING_CONFLICT : { text: "追跡を中止しました。" });
+        return;
+      }
+      const samples = result.samples.map((sample) => ({ ...sample, ...coordinates.fromSource(sample) }));
+      const first = samples[0];
+      const last = samples[samples.length - 1];
+      if (!first || last.timeSec <= first.timeSec) {
+        setFeedback({ text: "追跡する時間が足りません。再生位置を手前に移して再試行してください。", warning: true });
+        return;
+      }
+      if (!samples.slice(1).some(({ lost }) => !lost)) {
+        setFeedback({ text: "追跡対象を見失いました。再生位置やマスクの範囲を変えて再試行してください。", warning: true });
+        return;
+      }
+      const idPrefix = `${TRACKING_KEY_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 10) || "0"}`;
+      const outsideRange = ({ time }: { time: number }) => time < first.timeSec - 1e-7 || time > last.timeSec + 1e-7;
+      const byTime = (a: { time: number }, b: { time: number }) => a.time - b.time;
+      let updates: Partial<TimelineClip>;
+      if (mode === "mask" && activeMask) {
+        const kept = (activeMask.mask.keyframes ?? []).filter(outsideRange);
+        const left = MAX_MASK_KEYFRAMES - kept.length;
+        if (left < 2) {
+          setFeedback({ text: "マスクのキーフレームが上限に近づいています。開始位置を手前に移すか、不要なキーを削除してください。", warning: true });
+          return;
+        }
+        const keys = trackSamplesToMaskKeyframes(samples, activeMask.geometry, { idPrefix, maxCount: left });
+        if (!keys.length) return;
+        updates = { masks: clip.masks?.map((mask) => mask.id === activeMask.mask.id
+          ? { ...mask, keyframes: [...kept, ...keys].sort(byTime) } : mask) };
+      } else {
+        const existing = clip.keyframes ?? [];
+        const baseX = interpolateKeyframes(existing, "x", first.timeSec);
+        const baseY = interpolateKeyframes(existing, "y", first.timeSec);
+        const preset = ASPECT_RATIO_PRESETS.find(({ id }) => id === project.aspectRatio);
+        const outputAspect = preset ? preset.width / preset.height : undefined;
+        const scales = trackingContainScales(result.frameAspect, outputAspect, clip.crop);
+        // Scale and rotation exactly as export evaluates them, at each tracked time.
+        const transformKeys = normalizeTransformKeys(existing, 0);
+        const kept = existing.filter((key) => key.property !== "x" && key.property !== "y" || outsideRange(key));
+        const keys = trackSamplesToTransformKeyframes(samples, {
+          idPrefix, baseX, baseY, ...scales, outputAspect,
+          scalePct: (timeSec) => transformAt(transformKeys, timeSec).scale * 100,
+          rotationDeg: (timeSec) => transformAt(transformKeys, timeSec).rotation,
+        });
+        if (!keys.length) return;
+        updates = { keyframes: [...kept, ...keys].sort(byTime) };
+      }
+      commit(clip, updates, () => {
+        setSummary({ idPrefix, confidence: Math.round(result.averageConfidence * 100), lost: result.lostCount });
+      });
+    } catch (error) {
+      if (activeRun.current !== run) return;
+      const unavailable = "この環境では動画のフレームを取得できないため、追跡を開始できません。";
+      setFeedback(run.conflicted ? TRACKING_CONFLICT : controller.signal.aborted ? { text: "追跡を中止しました。" } : {
+        text: error instanceof Error && error.message === unavailable
+          ? unavailable : "追跡できませんでした。動画を読み込めるか確認してから再試行してください。",
+        warning: true,
+      });
+    } finally {
+      if (activeRun.current === run) {
+        activeRun.current = null;
+        setProgress(null);
+        setStopping(false);
+      }
+    }
+  }
+
+  function cancel() {
+    activeRun.current?.controller.abort();
+    setStopping(true);
+  }
+
+  function clear() {
+    if (activeRun.current || !generated.length) return;
+    const updates = mode === "mask" && activeMask
+      ? { masks: clip.masks?.map((mask) => mask.id === activeMask.mask.id
+        ? { ...mask, keyframes: mask.keyframes?.filter((key) => !isTrackingKey(key)) } : mask) }
+      : { keyframes: clip.keyframes?.filter((key) => !isTrackingKey(key)) };
+    setFeedback(undefined);
+    commit(clip, updates, () => setFeedback({ text: "追跡で生成したキーをクリアしました。" }));
+  }
+
+  const ink = { color: colors.foreground };
+  const muted = { color: readableAccentOn(colors.surface, colors.muted) };
+  const warning = { color: readableAccentOn(colors.surface, colors.warning) };
+  const accent = readableAccentOn(colors.surface, colors.primary, 3);
+  const neutral = { backgroundColor: colors.surface, borderColor: readableAccentOn(colors.surface, colors.muted, 3) };
+  const selected = { backgroundColor: colors.primary, borderColor: accent };
+  const selectedInk = { color: readableTextOn(colors.primary) };
+  const button = (label: string, onPress: () => void, options: {
+    id?: string; selected?: boolean; primary?: boolean; disabled?: boolean; key?: string | number;
+  } = {}) => {
+    const filled = !options.disabled && (options.selected || options.primary);
+    return (
+      <Pressable key={options.key} testID={options.id} accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ selected: options.selected, disabled: options.disabled }}
+        disabled={options.disabled} onPress={onPress}
+        style={({ pressed }) => [maskStyles.control, maskStyles.chip, trackingStyles.button,
+          filled ? selected : neutral, pressed && { borderColor: filled ? selectedInk.color : colors.foreground }]}>
+        <Text style={[maskStyles.label, trackingStyles.numeric, filled ? selectedInk : options.disabled ? muted : ink]}>
+          {options.selected ? "✓ " : ""}{label}
+        </Text>
+      </Pressable>
+    );
+  };
+
+  if (!project) return null;
+  return (
+    <View style={[maskStyles.card, trackingStyles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <Text accessibilityRole="header" style={[maskStyles.cardTitle, ink]}>モーショントラッキング</Text>
+      <View style={trackingStyles.row}>
+        {button("マスク追従", () => setTarget("mask"), {
+          id: "motion-track-target-mask", selected: mode === "mask", disabled: busy || !masks.length,
+        })}
+        {button("クリップ追従", () => setTarget("transform"), {
+          id: "motion-track-target-transform", selected: mode === "transform", disabled: busy,
+        })}
+      </View>
+      {!masks.length && <Text style={[trackingStyles.note, muted]}>マスク追従には有効な矩形・楕円マスクが必要です。クリップ追従では映像中央の範囲を追跡します。</Text>}
+      {activeMask && (
+        <>
+          <Text style={[maskStyles.label, ink]}>追跡する範囲</Text>
+          <View style={trackingStyles.row}>
+            {masks.map(({ mask, index }) => button(
+              `マスク ${index + 1}（${mask.shape === "rectangle" ? "矩形" : "楕円"}）`,
+              () => setSelectedMaskId(mask.id),
+              { key: mask.id, selected: activeMask.mask.id === mask.id, disabled: busy },
+            ))}
+          </View>
+        </>
+      )}
+      <Text style={[maskStyles.label, ink]}>サンプリング間隔</Text>
+      <View style={trackingStyles.row}>
+        {TRACKING_INTERVALS.map(({ seconds, label }) => button(label, () => setSampleInterval(seconds), {
+          key: seconds, selected: sampleInterval === seconds, disabled: busy,
+        }))}
+      </View>
+      <Text style={[trackingStyles.note, muted]}>
+        再生位置からクリップの終わりまで追跡し、その区間の{mode === "mask" ? "選択マスクの既存キー" : "既存のX・Y位置キー"}を置き換えます。
+      </Text>
+      {busy && (
+        <View style={trackingStyles.row}>
+          <View accessibilityRole="progressbar" accessibilityLabel="追跡の進捗"
+            accessibilityValue={{ min: 0, max: 100, now: progress }}
+            style={[trackingStyles.progress, { backgroundColor: colors.border }]}>
+            <View style={[trackingStyles.fill, { width: `${progress}%`, backgroundColor: accent }]} />
+          </View>
+          <Text style={[maskStyles.countText, ink]}>{progress}%</Text>
+        </View>
+      )}
+      <Text accessibilityLiveRegion="polite" aria-live="polite"
+        style={[feedback || busy ? trackingStyles.note : trackingStyles.hiddenStatus, feedback?.warning ? warning : muted]}>
+        {stopping ? "追跡を中止しています…" : busy ? "追跡中…" : feedback?.text ?? ""}
+      </Text>
+      {!!generated.length && !busy && (
+        <View>
+          <Text accessibilityLiveRegion="polite" aria-live="polite" style={[maskStyles.countText, ink]}>
+            生成キー {generated.length}件{lastRunCount > 0 && summary ? ` · 平均信頼度 ${summary.confidence}%` : ""}
+          </Text>
+          {lastRunCount > 0 && !!summary?.lost && (
+            <Text accessibilityLiveRegion="polite" aria-live="polite" style={[trackingStyles.note, trackingStyles.numeric, warning]}>
+              {summary.lost}フレームで対象を見失いました。適用された動きを確認してください。
+            </Text>
+          )}
+        </View>
+      )}
+      <View style={trackingStyles.row}>
+        {busy ? button("キャンセル", cancel, { id: "motion-track-cancel", disabled: stopping })
+          : button("追跡を開始", () => { void start(); }, { id: "motion-track-start", primary: true, disabled: !clip.sourceUri })}
+        {!busy && !!generated.length && button("追跡をクリア", clear, { id: "motion-track-clear" })}
+      </View>
+    </View>
+  );
+}
+
+const trackingStyles = StyleSheet.create({
+  card: { gap: 8 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+  button: { maxWidth: "100%", paddingVertical: 4 },
+  numeric: { fontVariant: ["tabular-nums"] },
+  note: { fontSize: 12, lineHeight: 18 },
+  progress: { height: 6, minWidth: TOUCH_SIZE, borderRadius: 3, flex: 1, overflow: "hidden" },
+  fill: { height: "100%", borderRadius: 3 },
+  hiddenStatus: { position: "absolute", width: 1, height: 1, overflow: "hidden" },
+});
+
+export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, clip, selectedClipId, updateSelectedClip, project, trackingRevision, commitClipUpdate }: MaskPanelProps) {
   const contextTime = useContext(MaskClipTime);
   const clipTimeSec = explicitTime ?? contextTime;
   if (!selectedClipId) {
@@ -363,6 +684,9 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
         <Text style={[maskStyles.note, { color: colors.foreground }]}>
           位置とサイズは、クロップ後のクリップ映像を0〜100%とした値で、書き出し時に適用されます。プレビューの点線枠は目安です（映像の縦横比・クロップ・拡大の設定によってずれます）。
         </Text>
+
+        {commitClipUpdate && <MotionTrackingControls key={trackingRevision ?? clip.id} colors={colors} project={project} clip={clip} clipTimeSec={clipTimeSec}
+          commitClipUpdate={commitClipUpdate} />}
 
         {clipMasks.map((mask, idx) => {
           const name = `マスク${idx + 1}`;

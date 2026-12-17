@@ -20,7 +20,8 @@ import { TemplatePanel } from "@/components/editor/template-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
 import { compoundSpeedRange, isCompoundClip } from "@/lib/compound-clips";
-import type { TimelineTrack } from "@/lib/editor-context";
+import type { TimelineTrack, VideoProject } from "@/lib/editor-context";
+import { isSameValue } from "@/lib/editor-sync";
 import { BGM_TRACKS, FILTERS, type PanelType } from "./editor-options";
 import { editorStyles as styles } from "./editor-styles";
 
@@ -38,6 +39,8 @@ type EditorToolPanelProps = {
   setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
   selectedClipId: string | null;
   selectedTrackId: string | null;
+  project?: VideoProject | null;
+  trackingRevision?: string;
   currentPlaybackTime: number;
   trimStart: number;
   trimEnd: number;
@@ -63,6 +66,7 @@ type EditorToolPanelProps = {
 // with the timeline, which must see the sorted order on its very next render.
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
+  project, trackingRevision,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
@@ -160,8 +164,25 @@ export function renderEditorToolPanel({
       return <StickerPanel {...apply} {...sticker} />;
     case "mixer":
       return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
-    case "mask":
-      return <MaskPanel {...apply} clip={clip} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip} />;
+    case "mask": {
+      const track = clip && tracks.find((item) => item.clips.includes(clip));
+      return <MaskPanel {...apply} clip={clip} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip}
+        project={track?.type === "video" ? project : undefined}
+        trackingRevision={JSON.stringify([trackingRevision, project?.id, track?.id, clip?.id])}
+        commitClipUpdate={(expected, updates) => {
+          if (!track || !isSameValue(clip, expected)) return false;
+          setTracks((prev) => {
+            const latestTrack = prev.find((item) => item.id === track.id);
+            const latestClip = latestTrack?.clips.find((current) => current.id === expected.id);
+            if (!latestClip || !isSameValue(latestClip, expected)) return prev;
+            return prev.map((item) => item === latestTrack ? {
+              ...item,
+              clips: item.clips.map((current) => current === latestClip ? { ...current, ...updates } : current),
+            } : item);
+          });
+          return true;
+        }} />;
+    }
     case "loudness":
       return <LoudnessPanel {...apply} {...loudness} />;
     case "fx-control":

@@ -1115,6 +1115,7 @@ export default function EditorScreen() {
 
   const toolPanel = !isFullscreenPreview && renderEditorToolPanel({
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
+    project, trackingRevision: captionRevision,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     filter: {
       selectedFilter, setSelectedFilter, filterIntensity, setFilterIntensity,

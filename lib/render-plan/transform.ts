@@ -89,7 +89,7 @@ export function transformAt(keys: readonly SegmentKey[], t: Sec): TransformState
   };
 }
 
-function unitRotation(deg: number): readonly [number, number] {
+export function unitRotation(deg: number): readonly [number, number] {
   if (deg % 90 === 0) {
     const quadrants = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
     return quadrants[((deg / 90) % 4 + 4) % 4];
