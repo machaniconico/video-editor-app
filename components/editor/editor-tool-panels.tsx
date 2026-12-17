@@ -149,7 +149,7 @@ export function renderEditorToolPanel({
     case "effects":
       return <EffectsPanel {...apply} {...effects} />;
     case "color":
-      return <ColorPanel {...apply} {...color} />;
+      return <ColorPanel {...apply} {...color} project={project} currentTime={currentPlaybackTime} />;
     case "clip-tools":
       return (
         <ClipToolsPanel

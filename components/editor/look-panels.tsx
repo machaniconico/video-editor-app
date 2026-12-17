@@ -5,10 +5,11 @@ import * as Haptics from "expo-haptics";
 
 import { CustomPresetBar } from "@/components/editor/custom-preset-bar";
 import { ColorGradingControls } from "@/components/editor/color-grading-controls";
+import { VideoScopesPanel } from "@/components/editor/video-scopes-panel";
 import { deleteColorPreset, saveColorPreset, type CustomColorPreset } from "@/lib/custom-presets";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import type { VideoEffect, ColorAdjustments, ColorAdjustmentKey } from "@/lib/editor-context";
+import type { VideoEffect, VideoProject, ColorAdjustments, ColorAdjustmentKey } from "@/lib/editor-context";
 import { VIDEO_EFFECT_PRESETS, COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
@@ -140,6 +141,8 @@ type ColorPanelProps = LookPanelProps & {
   onApplyPreset: (preset: CustomColorPreset) => void;
   setColorAdj: Dispatch<SetStateAction<ColorAdjustments>>;
   updateColorAdj: (key: ColorAdjustmentKey, value: number) => void;
+  project?: VideoProject | null;
+  currentTime?: number;
 };
 
 const adjustmentTarget = { minWidth: 44, minHeight: 44, justifyContent: "center" as const };
@@ -222,7 +225,7 @@ export function ColorAdjustmentRows({
   </>);
 }
 
-export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset }: ColorPanelProps) {
+export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, updateColorAdj, filterId, filterIntensity, customLutData, customLutName, onApplyPreset, project, currentTime }: ColorPanelProps) {
   const setHsl = (next: ColorAdjustments["hsl"]) => setColorAdj((prev) => {
     const updated = { ...prev };
     if (next) updated.hsl = next;
@@ -239,6 +242,8 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
+
+        <VideoScopesPanel colors={colors} project={project} currentTime={currentTime} colorAdjustments={colorAdj} />
 
         <View style={{ marginBottom: 12 }}>
           <CustomPresetBar
