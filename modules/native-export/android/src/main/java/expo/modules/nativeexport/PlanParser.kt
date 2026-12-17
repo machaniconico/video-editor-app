@@ -51,7 +51,8 @@ internal data class Segment(
   // Video segments of layers 1.. of a v2 plan only (fx.blend). Null is normal (source-over).
   val blend: LayerBlend? = null,
   val masks: List<SegmentMask>? = null,
-  val polyMasks: List<PolyMask>? = null
+  val polyMasks: List<PolyMask>? = null,
+  val blur: SegmentBlur? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -86,7 +87,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, "fx.chroma", MaskMath.FEATURE, MaskPolyMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, BlurMath.FEATURE, "fx.chroma", MaskMath.FEATURE, MaskPolyMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -154,6 +155,7 @@ internal object PlanParser {
           if (it.flipH || it.flipV) add("geom.flip")
         }
         if (overlays.any { layer -> layer.any { it.blend != null } }) add(BlendMath.FEATURE)
+        if (allVideo.any { it.blur != null }) add(BlurMath.FEATURE)
         if (allVideo.any { it.chroma != null }) add(ChromaKeyMath.FEATURE)
         if (allVideo.any { it.masks != null || it.polyMasks != null }) add(MaskMath.FEATURE)
         if (allVideo.any { it.polyMasks != null }) add(MaskPolyMath.FEATURE)
@@ -372,6 +374,12 @@ internal object PlanParser {
         if (audio) throw invalid()
         parseMasks(segment.get("masks"))
       } else null
+      val blur = if (segment.has("blur")) {
+        if (!v2 || audio) throw invalid()
+        parseBlur(segment.get("blur")).also {
+          if (it.target == BlurTarget.MASK && masks == null) throw invalid()
+        }
+      } else null
       val chroma = if (v2 && segment.has("chroma")) {
         if (audio) throw invalid()
         parseChroma(segment.get("chroma"))
@@ -421,7 +429,7 @@ internal object PlanParser {
         parseDuck(segment.get("duck"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks?.first, masks?.second)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks?.first, masks?.second, blur)
     }
   }
 
@@ -525,6 +533,18 @@ internal object PlanParser {
         if (data.has("keyframes")) parseMaskKeys(data.get("keyframes")) else null)
     }
     return boxes.takeIf { it.isNotEmpty() } to polygons.takeIf { it.isNotEmpty() }
+  }
+
+  private fun parseBlur(element: JsonElement): SegmentBlur {
+    if (!element.isJsonObject) throw invalid()
+    val data = element.asJsonObject
+    if (!data.has("mode") || !data.has("intensity") ||
+        data.keySet().any { it != "mode" && it != "intensity" && it != "target" }) throw invalid()
+    val mode = BlurMode.fromWire(data.string("mode")) ?: throw invalid()
+    val intensity = data.number("intensity")
+    if (intensity <= 0 || intensity > 100) throw invalid()
+    val target = if (data.has("target")) BlurTarget.fromWire(data.string("target")) ?: throw invalid() else BlurTarget.CLIP
+    return SegmentBlur(mode, intensity, target)
   }
 
   private val chromaKeys = setOf("color", "similarity", "smoothness", "spill")

@@ -25,7 +25,7 @@ for (let i = 0; i < args.length; i++) {
 
 // §2.1: 18 名・昇順。fx.mask.poly は index 6(fx.mask と geom.crop の間)
 const capabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
   "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade",
   "trans.motion",
 ];
@@ -1015,8 +1015,8 @@ assert(raster.filter((r) => r.group === "sixteen").every((r) => r.masks[0].point
 // ---------------------------------------------------------------------------------------------
 
 assert.deepEqual([...capabilities].sort(), capabilities, "capabilities は昇順");
-assert.equal(capabilities.length, 18);
-assert.equal(capabilities[6], FEATURE);
+assert.equal(capabilities.length, 19);
+assert.equal(capabilities[7], FEATURE);
 for (const [name, list] of Object.entries({ uniforms, coverage, combined, normalize, built, builtErrors, raster })) {
   const ids = list.map(({ id }) => id);
   assert.equal(new Set(ids).size, ids.length, `${name}: id の重複なし`);

@@ -89,12 +89,12 @@ describe("fx.mask 共有ベクタ (MK-01・02・04〜10)", () => {
   it("MK-01 capabilities は 16 名・昇順で、fx.mask は index 5・fx.chroma は 4・geom.crop は 6", () => {
     const v = loadVectors();
     expect(v.schema).toBe(1);
-    expect(v.capabilities).toStrictEqual([...E16, "fx.mask.poly", "key.mask"].sort());
-    expect(v.capabilities).toHaveLength(18);
+    expect(v.capabilities).toStrictEqual([...E16, "fx.blur", "fx.mask.poly", "key.mask"].sort());
+    expect(v.capabilities).toHaveLength(19);
     expect([...v.capabilities].sort()).toStrictEqual(v.capabilities);
-    expect(v.capabilities[4]).toBe("fx.chroma");
-    expect(v.capabilities[5]).toBe("fx.mask");
-    expect(v.capabilities[7]).toBe("geom.crop");
+    expect(v.capabilities[5]).toBe("fx.chroma");
+    expect(v.capabilities[6]).toBe("fx.mask");
+    expect(v.capabilities[8]).toBe("geom.crop");
   });
 
   it("MK-02 shapes[] と limits.maxMasks が MASK_SHAPES と MAX_SEGMENT_MASKS に一致する", () => {

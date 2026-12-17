@@ -100,7 +100,7 @@ class PlanV2MaskPolyTest {
   }
 
   private val eighteenCapabilities = listOf(
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask",
     "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -169,11 +169,11 @@ float maskCoverageRotated(vec2 uv, vec4 box, vec3 opt, vec3 rot) {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(eighteenCapabilities, vectorCapabilities)
     assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(18, PlanParser.capabilities.size)
+    assertEquals(19, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals(5, PlanParser.capabilities.indexOf("fx.mask"))
-    assertEquals(6, PlanParser.capabilities.indexOf("fx.mask.poly"))
-    assertEquals(7, PlanParser.capabilities.indexOf("geom.crop"))
+    assertEquals(6, PlanParser.capabilities.indexOf("fx.mask"))
+    assertEquals(7, PlanParser.capabilities.indexOf("fx.mask.poly"))
+    assertEquals(8, PlanParser.capabilities.indexOf("geom.crop"))
   }
 
   @Test fun `MP-02 feature name and limits`() {

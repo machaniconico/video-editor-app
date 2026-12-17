@@ -17,7 +17,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const supportedFeatures = ["geom.crop", "geom.flip"];
-const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", ...supportedFeatures, "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", ...supportedFeatures, "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 const types = ["slide-left", "slide-right", "slide-up", "slide-down", "zoom-in", "zoom-out", "wipe-left", "wipe-right", "wipe-up", "wipe-down"];
 const zoomGain = 1;
 const fade = "trans.fade";

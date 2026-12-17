@@ -115,6 +115,10 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
     trimEnd: reversed ? sourceTime : trimEnd,
     keyframes: sliceKeyframesForSubclip(clip.keyframes, leftDuration, rightDuration, rightId),
   };
+  if (clip.blur) {
+    left.blur = { ...clip.blur };
+    right.blur = { ...clip.blur };
+  }
   if (clip.masks !== undefined) {
     left.masks = sliceMasksForSubclip(clip.masks, 0, leftDuration, leftId);
     right.masks = sliceMasksForSubclip(clip.masks, leftDuration, rightDuration, rightId);

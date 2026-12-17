@@ -760,7 +760,7 @@ internal class MediaComposition(
   // identity for these fixed-size items and still handles v1 and synthetic gaps.
   // Every item of a multi-layer plan is output-sized, as the compositor needs (SPEC 7.1 N2).
   private val usesPictureLayout = multiLayer || plan.video.any {
-    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null || it.chroma != null || it.masks != null || it.polyMasks != null
+    it.geom != null || it.opacity != null || it.transform != null || it.transitionIn != null || it.chroma != null || it.masks != null || it.polyMasks != null || it.blur != null
   }
 
   private fun pictureEffects(
@@ -776,7 +776,7 @@ internal class MediaComposition(
     val geometry = if (usesPictureLayout) listOf(GeometryEffect(
       segment.geom, plan.output.width, plan.output.height, plan.output.background, transform,
       keyed = segment.chroma != null || segment.masks != null || segment.polyMasks != null,
-      masks = segment.masks, polyMasks = segment.polyMasks,
+      masks = segment.masks, polyMasks = segment.polyMasks, blur = segment.blur,
       maskTime = { timestamp -> fixedTime ?: openingFrameTime.originalUs(timestamp) / 1_000_000.0 }
     ) { timestamp ->
       val alpha = KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime)
@@ -803,7 +803,7 @@ internal class MediaComposition(
       keyed = segment.chroma != null,
       opacity = { timestamp -> KeyMath.frameOpacity(segment.opacity, timestamp, openingFrameTime, fixedTime) },
       backdrop = backdrop,
-      masks = segment.masks, polyMasks = segment.polyMasks,
+      masks = segment.masks, polyMasks = segment.polyMasks, blur = segment.blur,
       maskTime = { timestamp -> fixedTime ?: openingFrameTime.originalUs(timestamp) / 1_000_000.0 },
       // renderFrame blends in this pass (SPEC 7.3); the export blends in BlendCompositeEffect instead.
       blend = if (backdrop is LayerBackdrop.Picture) segment.blend else null

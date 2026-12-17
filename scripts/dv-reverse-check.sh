@@ -556,7 +556,7 @@ function checkLogs() {
   for (const name of logs) {
     try {
       const data = readJson(path.join(dir, name));
-      assert.equal(V.capabilities.length, 18, "expected capabilities vector");
+      assert.equal(V.capabilities.length, 19, "expected capabilities vector");
       assert(Array.isArray(data.capabilities), "missing capabilities");
       assert.deepEqual([...data.capabilities].sort(), [...V.capabilities].sort(), "capabilities");
       assert.equal(data.renderFrameVersion, V.renderFrameVersion, "renderFrameVersion");

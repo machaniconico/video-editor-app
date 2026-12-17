@@ -46,6 +46,7 @@ internal class GeometryEffect(
   private val blend: LayerBlend? = null,
   private val masks: List<SegmentMask>? = null,
   private val polyMasks: List<PolyMask>? = null,
+  private val blur: SegmentBlur? = null,
   private val maskTime: (Long) -> Double = { it / 1_000_000.0 },
   private val opacity: (Long) -> Float = { 1f }
 ) : GlEffect {
@@ -55,7 +56,7 @@ internal class GeometryEffect(
 
   override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
     GeometryShaderProgram(
-      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks, polyMasks, maskTime
+      useHdr, geom, outWidth, outHeight, workingBackground(background), transform, opacity, keyed, backdrop, blend, masks, polyMasks, blur, maskTime
     )
 
   companion object {
@@ -83,6 +84,7 @@ private class GeometryShaderProgram(
   private val blend: LayerBlend?,
   private val masks: List<SegmentMask>?,
   private val polyMasks: List<PolyMask>?,
+  private val blur: SegmentBlur?,
   private val maskTime: (Long) -> Double
 ) : BaseGlShaderProgram(useHdr, 1) {
   private val rotated = masks?.any(MaskMath::usesKey) == true
@@ -107,6 +109,14 @@ private class GeometryShaderProgram(
       )
       if (rotated || polyMasks != null) maskAspect = layout.dest.width / layout.dest.height
       try {
+        // The fitted dimensions first become available here, including for EOF holds.
+        blur?.let {
+          val amount = when (it.mode) {
+            BlurMode.GAUSSIAN -> BlurMath.gaussianStep(it.intensity, layout.dest.width, layout.dest.height)
+            BlurMode.MOSAIC -> BlurMath.mosaicBlock(it.intensity, layout.dest.width, layout.dest.height)
+          }
+          program.setFloatUniform("uBlur", amount.toFloat())
+        }
         polyMasks?.forEachIndexed { i, mask ->
           val u = MaskPolyMath.uniforms(mask, maskAspect)
           program.setFloatsUniform("uPolyOpt$i", floatArrayOf(
@@ -225,7 +235,8 @@ private class GeometryShaderProgram(
         is LayerBackdrop.Picture -> if (blend != null) BLEND_PICTURE_FRAGMENT_SHADER else PICTURE_FRAGMENT_SHADER
       }
       val base = if (masks == null) fragment else maskedFragment(fragment, masks.size, rotated)
-      val source = if (polyMasks == null) base else MaskPolyGlsl.fragment(base, polyMasks.map { it.points.size }, masks != null)
+      val masked = if (polyMasks == null) base else MaskPolyGlsl.fragment(base, polyMasks.map { it.points.size }, masks != null)
+      val source = if (blur == null) masked else BlurGlsl.fragment(masked, blur.mode, blur.target == BlurTarget.MASK)
       GlProgram(VERTEX_SHADER, source)
     } catch (failure: GlUtil.GlException) {
       throw VideoFrameProcessingException(failure)

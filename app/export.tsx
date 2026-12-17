@@ -41,6 +41,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "audio.eq": "音声イコライザー",
   "audio.fade": "音声フェード",
   "fx.blend": "ブレンドモード",
+  "fx.blur": "ぼかし・モザイク",
   "fx.chroma": "クロマキー（背景透過）",
   "fx.mask": "マスク",
   "fx.mask.poly": "カスタムマスク（多角形）",

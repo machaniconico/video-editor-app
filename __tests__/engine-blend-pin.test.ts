@@ -129,7 +129,7 @@ describe("baseline-plan.ts の omit 配列 (BL-J-41)", () => {
     const omit = includeSideOmit(sourceOf());
     expect(omit).toContain("fx.blend");
     expect(omit.indexOf("fx.blend")).toBe(omit.indexOf("audio.fade") + 1);
-    expect(omit.indexOf("fx.chroma")).toBe(omit.indexOf("fx.blend") + 1);
+    expect(omit.indexOf("fx.chroma")).toBe(omit.indexOf("fx.blend") + 2);
   });
 
   it("BL-J-41 補足: 既存の omit 項目(layer.multi を含む 12 名)は全部残り、omit 側は \"v2\" のまま", () => {

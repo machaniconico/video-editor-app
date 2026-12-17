@@ -183,7 +183,7 @@ fileprivate func vectorURL(_ name: String, file: String = #filePath) -> URL {
 
 /// SPEC 10.4 E16.
 fileprivate let sixteenCapabilities = [
-  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
+  "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform",
   "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
 ]
 
@@ -366,13 +366,13 @@ final class PlanV2MaskTests: XCTestCase {
     XCTAssertEqual(vectors.capabilities, sixteenCapabilities)
     XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
     XCTAssertEqual(PlanParser.capabilities, sixteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 18)
+    XCTAssertEqual(PlanParser.capabilities.count, 19)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[4], "fx.chroma")
-    XCTAssertEqual(PlanParser.capabilities[5], "fx.mask")
-    XCTAssertEqual(PlanParser.capabilities[7], "geom.crop")
+    XCTAssertEqual(PlanParser.capabilities[5], "fx.chroma")
+    XCTAssertEqual(PlanParser.capabilities[6], "fx.mask")
+    XCTAssertEqual(PlanParser.capabilities[8], "geom.crop")
     XCTAssertEqual(MaskMath.feature, "fx.mask")
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: MaskMath.feature), 5)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: MaskMath.feature), 6)
   }
 
   func testMK01_vectorFileHasTheRequiredSizeAndIds() throws {

@@ -6,7 +6,8 @@ import * as Haptics from "expo-haptics";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey, type ChromaKeySettings } from "@/lib/chroma-key";
-import type { TimelineClip, ClipMask } from "@/lib/editor-context";
+import { BLUR_MODE_LABELS, BLUR_TARGET_LABELS, blurStatus, hasBlurRegionMasks, patchClipBlur, sanitizeClipBlur, stepBlurIntensity } from "@/lib/blur-fx";
+import type { TimelineClip, ClipMask, ClipBlur } from "@/lib/editor-context";
 import { TRANSITION_PRESETS, KEYFRAME_PROPERTY_LABELS, BLEND_MODE_LABELS } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import {
@@ -207,6 +208,73 @@ const MASK_STEPPERS = [
   { field: "height", label: "高さ", step: 2, max: 100, unit: "%" },
   { field: "rotation", label: "回転", step: 5, max: 360, unit: "°" },
 ] as const;
+
+export function BlurControls({ colors, clip, updateSelectedClip }: Pick<MaskPanelProps, "colors" | "updateSelectedClip"> & { clip: TimelineClip }) {
+  const blur = sanitizeClipBlur(clip.blur);
+  const available = hasBlurRegionMasks(clip.masks);
+  const patch = (change: Partial<ClipBlur> | null) => updateSelectedClip({ blur: patchClipBlur(blur, change) });
+  const ink = { color: colors.foreground };
+  const choice = (id: string, label: string, active: boolean, change: Partial<ClipBlur>, disabled = false) => (
+    <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{ selected: active, disabled }} disabled={disabled} onPress={() => patch(change)}
+      style={({ pressed }) => [maskStyles.control, maskStyles.chip,
+        { borderColor: active ? colors.primary : colors.muted, backgroundColor: active ? colors.primary : colors.surface },
+        (pressed || disabled) && { opacity: 0.6 }]}>
+      <Text style={[maskStyles.label, active ? { color: readableTextOn(colors.primary) } : ink]}>
+        {active ? "✓ " : ""}{label}
+      </Text>
+    </Pressable>
+  );
+  const step = (direction: -1 | 1) => {
+    if (!blur) return null;
+    const intensity = stepBlurIntensity(blur.intensity, direction);
+    const disabled = direction < 0 ? intensity >= blur.intensity : intensity <= blur.intensity;
+    return (
+      <Pressable testID={direction < 0 ? "blur-intensity-dec" : "blur-intensity-inc"}
+        accessibilityRole="button" accessibilityLabel={direction < 0 ? "強度を下げる" : "強度を上げる"}
+        accessibilityState={{ disabled }} disabled={disabled} onPress={() => patch({ intensity })}
+        style={({ pressed }) => [maskStyles.control, maskStyles.stepButton, { borderColor: colors.muted },
+          (pressed || disabled) && { opacity: 0.5 }]}>
+        <Text style={[maskStyles.step, ink]}>{direction < 0 ? "−" : "+"}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={[maskStyles.card, { borderColor: colors.border }]}>
+      <View style={maskStyles.cardHeader}>
+        <Text style={[maskStyles.cardTitle, ink]}>ぼかし・モザイク</Text>
+        <Pressable testID="blur-toggle" accessibilityRole="switch" accessibilityLabel="ぼかし・モザイク"
+          accessibilityState={{ checked: !!blur }} onPress={() => patch(blur ? null : {})}
+          style={({ pressed }) => [maskStyles.control, maskStyles.chip, { borderColor: colors.muted }, pressed && { opacity: 0.7 }]}>
+          <Text style={[maskStyles.label, ink]}>{blur ? "オン" : "オフ"}</Text>
+        </Pressable>
+      </View>
+      {blur && <>
+        <View style={maskStyles.cardHeader}>
+          <Text style={[maskStyles.label, ink]}>種類</Text>
+          {choice("blur-mode-gaussian", BLUR_MODE_LABELS.gaussian, blur.mode === "gaussian", { mode: "gaussian" })}
+          {choice("blur-mode-mosaic", BLUR_MODE_LABELS.mosaic, blur.mode === "mosaic", { mode: "mosaic" })}
+        </View>
+        <View style={maskStyles.cardHeader}>
+          <Text style={[maskStyles.label, ink]}>強度</Text>
+          {step(-1)}
+          <Text testID="blur-intensity-value" accessibilityLiveRegion="polite" style={[maskStyles.countText, ink]}>{blur.intensity}</Text>
+          {step(1)}
+        </View>
+        <View style={maskStyles.cardHeader}>
+          <Text style={[maskStyles.label, ink]}>対象</Text>
+          {choice("blur-target-clip", BLUR_TARGET_LABELS.clip, blur.target === "clip", { target: "clip" })}
+          {choice("blur-target-mask", BLUR_TARGET_LABELS.mask, blur.target === "mask", { target: "mask" }, !available)}
+        </View>
+        {blurStatus(clip) === "region-no-mask" && (
+          <Text accessibilityRole="alert" style={[maskStyles.note, { color: readableAccentOn(colors.surface, colors.warning) }]}>マスクが無いため適用されません</Text>
+        )}
+        {!available && <Text style={[maskStyles.note, ink]}>マスクを追加すると範囲を指定できます</Text>}
+        <Text style={[maskStyles.note, ink]}>プレビューには表示されません。書き出しに反映されます</Text>
+      </>}
+    </View>
+  );
+}
 
 export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, clip, selectedClipId, updateSelectedClip }: MaskPanelProps) {
   const contextTime = useContext(MaskClipTime);
@@ -455,6 +523,7 @@ export function MaskPanel({ clipTimeSec: explicitTime, colors, styles, onApply, 
           );
         })}
 
+        <BlurControls colors={colors} clip={clip} updateSelectedClip={updateSelectedClip} />
         <ChromaKeyControls colors={colors} settings={clip.chromaKey} onChange={(chromaKey) => updateSelectedClip({ chromaKey })} />
 
         <Pressable onPress={onApply} style={({ pressed }) => [styles.applyBtn, { backgroundColor: colors.primary, marginTop: 4 }, pressed && { opacity: 0.9 }]}>
@@ -501,6 +570,7 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: ClipPan
     );
   }
   if (!clip) return null;
+  const blur = sanitizeClipBlur(clip.blur);
   const chromaKey = sanitizeChromaKey(clip.chromaKey);
 
   return (
@@ -509,6 +579,11 @@ export function FxControlPanel({ colors, styles, clip, selectedClipId }: ClipPan
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>エフェクトコントロール</Text>
         <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>クリップ「{clip.name}」の全パラメータ</Text>
 
+        {blur && (
+          <Text style={[maskStyles.countText, { color: colors.foreground }]} numberOfLines={1}>
+            {BLUR_MODE_LABELS[blur.mode]} {blur.intensity} / {BLUR_TARGET_LABELS[blur.target]}{blurStatus(clip) === "region-no-mask" ? "（未適用）" : ""}
+          </Text>
+        )}
         {/* Basic */}
         <Text style={[styles.subLabel, { color: colors.foreground, fontWeight: "700" }]}>基本</Text>
         <View style={{ marginBottom: 8 }}>

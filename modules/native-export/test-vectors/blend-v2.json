@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": ".omc/plans/render-plan-v2-blend-spec.md sections 3 to 7 and 9 to 11, hand transcribed by scripts/gen-blend-vectors.mjs (node built-ins only, never lib/)",
-  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
+  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.blur","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
   "modes": ["multiply","screen","overlay","darken","lighten","color-dodge","color-burn","hard-light","soft-light","difference","exclusion"],
   "notes": {
     "channel": "B(cb, cs) of SPEC 4.2 for one channel, inputs clamped to 0..1; groups: grid (id grid_* is {0,.25,.5,.75,1}^2 x 11 modes, id rep_* is the SPEC 4.5 representative table), edge (exact), branch (+-1/255 around the 0.5 and 0.25 branches), bytes ({0,1,63,64,127,128,191,254,255}/255)",

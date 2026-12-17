@@ -42,7 +42,7 @@ const [dir, vectorsPath] = process.argv.slice(-2);
 const V = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
 const { width: W, height: H } = V.frame;
 const { high: HI, low: LO } = V.thresholds;
-const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const capabilities = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 const tempPatterns = V.forbiddenTempPatterns.map((pattern) => new RegExp(pattern));
 let failed = false;
 

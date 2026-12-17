@@ -241,10 +241,10 @@ function createHarness(capabilities: string[]) {
 describe("capabilities と定数 (KM-J-01・02)", () => {
   it("KM-J-01 ベクタの capabilities が 17 名・昇順で key.mask は index 8。回転つきマスクのプランの requires は fx.mask, key.mask の順で version 2", () => {
     const { capabilities } = loadVectors();
-    expect(capabilities).toStrictEqual([...SEVENTEEN, "fx.mask.poly"].sort());
-    expect(capabilities).toHaveLength(18);
+    expect(capabilities).toStrictEqual([...SEVENTEEN, "fx.blur", "fx.mask.poly"].sort());
+    expect(capabilities).toHaveLength(19);
     expect([...capabilities].sort()).toStrictEqual(capabilities);
-    expect(capabilities.indexOf("key.mask")).toBe(9);
+    expect(capabilities.indexOf("key.mask")).toBe(10);
 
     const plan = build(solo({ masks: [mask({ rotation: 15 })] }));
     expect(plan.requires).toStrictEqual(["fx.mask", "key.mask"]);

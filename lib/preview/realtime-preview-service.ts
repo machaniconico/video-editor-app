@@ -1,5 +1,5 @@
 import native, { addPreviewEventListener } from "../../modules/native-export";
-import { buildRenderPlan } from "../render-plan";
+import { BLUR_FEATURE, buildRenderPlan } from "../render-plan";
 import { createRealtimePreview, type RealtimePreviewController, type RealtimePreviewNative } from "./realtime-preview";
 
 /**
@@ -44,7 +44,7 @@ export function createEditorRealtimePreview(
     native: options.probeCapabilities ? probeNative(options.probeCapabilities) : ((native as RealtimePreviewNative | null) ?? null),
     enabled: REALTIME_PREVIEW_ENABLED && surfaceAvailable,
     // No omitReverse and no derived resolver: a reversed clip must fall back (SPEC §4.3 rule 1).
-    buildPlan: (project, settings, opts) => buildRenderPlan(project, settings, { omit: opts.omit }),
+    buildPlan: (project, settings, opts) => buildRenderPlan(project, settings, { omit: [...opts.omit, BLUR_FEATURE] }),
     newSessionId: () => `rtp-${Date.now().toString(36)}-${++sessionSeq}-${Math.random().toString(36).slice(2, 8)}`,
     schedule(run, ms) {
       const timer = setTimeout(run, ms);

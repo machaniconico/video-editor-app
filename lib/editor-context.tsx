@@ -819,6 +819,10 @@ export interface CompoundClipData {
   clips: TimelineClip[];
 }
 
+export type BlurMode = "gaussian" | "mosaic";
+export type BlurTarget = "clip" | "mask";
+export interface ClipBlur { mode: BlurMode; intensity: number; target: BlurTarget }
+
 export interface TimelineClip {
   id: string;
   /** Source URI (video file or audio file) */
@@ -869,6 +873,7 @@ export interface TimelineClip {
   crop?: { top: number; right: number; bottom: number; left: number };
   /** Masks applied to this clip */
   masks?: ClipMask[];
+  blur?: ClipBlur;
   compound?: CompoundClipData;
 }
 

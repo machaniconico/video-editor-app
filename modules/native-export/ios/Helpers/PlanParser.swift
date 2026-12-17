@@ -69,6 +69,7 @@ struct Segment: Equatable {
   var blend: LayerBlend? = nil
   var masks: [SegmentMask]? = nil
   var polyMasks: [PolyMask]? = nil
+  var blur: SegmentBlur? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -175,7 +176,7 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.chroma", MaskMath.feature, MaskPolyMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", "fx.blend", BlurMath.feature, "fx.chroma", MaskMath.feature, MaskPolyMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
@@ -247,6 +248,7 @@ enum PlanParser {
     if allVideo.contains(where: { $0.masks?.contains(where: MaskMath.usesKey) == true }) {
       used.insert(MaskMath.keyFeature)
     }
+    if allVideo.contains(where: { $0.blur != nil }) { used.insert(BlurMath.feature) }
     if allVideo.contains(where: { $0.chroma != nil }) { used.insert(ChromaKeyMath.feature) }
     for geom in allVideo.compactMap(\.geom) {
       if geom.crop != nil { used.insert("geom.crop") }
@@ -753,6 +755,12 @@ enum PlanParser {
         guard !audio, members.indices.contains(index), let value = members[index]["masks"] else { throw invalid }
         (masks, polyMasks) = try parseMasks(bytes, value)
       }
+      var blur: SegmentBlur?
+      if segment.keys.contains("blur") {
+        guard v2, !audio, members.indices.contains(index), let value = members[index]["blur"] else { throw invalid }
+        blur = try parseBlur(bytes, value)
+        if blur?.target == .mask, masks == nil, polyMasks == nil { throw invalid }
+      }
       var chroma: ChromaKey?
       if v2, segment.keys.contains("chroma") {
         guard !audio, members.indices.contains(index), let value = members[index]["chroma"] else { throw invalid }
@@ -812,7 +820,7 @@ enum PlanParser {
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
                      transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
-                     duck: duck, blend: blend, masks: masks, polyMasks: polyMasks)
+                     duck: duck, blend: blend, masks: masks, polyMasks: polyMasks, blur: blur)
     }
   }
 
@@ -996,6 +1004,16 @@ enum PlanParser {
                              keyframes: members["keyframes"].map { try parseMaskKeys(bytes, $0) }))
     }
     return (boxes.isEmpty ? nil : boxes, polygons.isEmpty ? nil : polygons)
+  }
+
+  private static func parseBlur(_ bytes: [UInt8], _ value: Range<Int>) throws -> SegmentBlur {
+    let members = try lastMembers(bytes, value)
+    guard Set(members.keys).isSubset(of: ["mode", "intensity", "target"]),
+          let mode = BlurMode(rawValue: try string(parseValue(bytes, members["mode"]))) else { throw invalid }
+    let intensity = try number(parseValue(bytes, members["intensity"]))
+    let targetName = try members["target"].map { try string(parseValue(bytes, $0)) } ?? "clip"
+    guard intensity > 0, intensity <= 100, let target = BlurTarget(rawValue: targetName) else { throw invalid }
+    return SegmentBlur(mode: mode, intensity: intensity, target: target)
   }
 
   private static let chromaKeys: Set<String> = ["color", "similarity", "smoothness", "spill"]

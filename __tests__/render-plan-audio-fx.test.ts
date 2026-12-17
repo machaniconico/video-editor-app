@@ -257,8 +257,8 @@ describe("共有ベクタ: プラン・capabilities・数値 (AF-01〜16)", () =
   it("AF-09 capabilities: 12 名・昇順・ベクタと一致", () => {
     const vectors = loadVectors();
     const THIRTEEN = ["audio.eq", "audio.fade", "fx.chroma", "geom.crop", "geom.flip", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
-    expect(vectors.capabilities).toStrictEqual(["audio.duck", ...THIRTEEN, "fx.blend", "fx.mask", "fx.mask.poly", "key.mask"].sort());
-    expect(vectors.capabilities).toHaveLength(18);
+    expect(vectors.capabilities).toStrictEqual(["audio.duck", ...THIRTEEN, "fx.blend", "fx.blur", "fx.mask", "fx.mask.poly", "key.mask"].sort());
+    expect(vectors.capabilities).toHaveLength(19);
     expect([...vectors.capabilities].sort()).toStrictEqual(vectors.capabilities);
     expect(vectors.supportedFeatures).toStrictEqual(["geom.crop", "geom.flip"]);
     expect(vectors.supportedFeatures).toHaveLength(2);

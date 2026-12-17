@@ -2,7 +2,7 @@
   "schema": 1,
   "feature": "fx.mask.poly",
   "source": "SPEC fx.mask.poly (R3 S6) sections 2 to 5 and 8, hand transcribed by scripts/gen-mask-poly-vectors.mjs (node built-ins only, never lib/)",
-  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
+  "capabilities": ["audio.duck","audio.eq","audio.fade","fx.blend","fx.blur","fx.chroma","fx.mask","fx.mask.poly","geom.crop","geom.flip","key.mask","key.opacity","key.transform","layer.multi","look.lut33","overlay.sticker","time.freeze","trans.fade","trans.motion"],
   "limits": {
     "minPoints": 3,
     "maxPoints": 16,
