@@ -98,6 +98,7 @@ const CASES: Record<string, () => VideoProject> = {
     track("v2", [clip("b", "b.mp4", { timelineOffset: 1, trimEnd: 2 })]),
   ], { filter: { id: "warm", name: "warm", intensity: 40 } }),
   "time.freeze": () => project([track("v1", [clip("a", "a.mp4", { freezeFrameAt: 1 })])]),
+  "audio.eq": () => project([track("v1", [clip("a", "a.mp4", { audioEq: { lowDb: -6, midDb: 6, highDb: 3 } })])]),
   "audio.eq + audio.fade (DV-I-10)": () => project([track("v1", [clip("a", "a.mp4", {
     audioEq: { lowDb: -6, midDb: 6, highDb: 3 }, audioFadeIn: 1.5, audioFadeOut: 1.5,
   })])]),
@@ -373,24 +374,33 @@ function DVPreviewScreen() {
       const controlMd5 = control.md5;
       const contendedBytes = await output.bytes();
       const controlFileBytes = await control.bytes();
-      let normalizedMatches: boolean;
-      let normalizedBoxes = 0;
-      let matches: boolean;
-      if (Platform.OS === "android") {
-        // SPEC 13.2 DV-A-9: two Android exports differ only in the mvhd / tkhd / mdhd creation and modification
-        // times, so compare the files byte for byte with those fields zeroed.
-        const exported = normalizeMp4Times(contendedBytes);
-        const controlled = normalizeMp4Times(controlFileBytes);
-        normalizedMatches = bytesEqual(exported.bytes, controlled.bytes);
-        normalizedBoxes = Math.min(exported.boxes, controlled.boxes);
-        matches = bytes > 0 && bytes === controlBytes && normalizedMatches && normalizedBoxes >= 3;
-      } else {
-        // SPEC 13.1 DV-I-9 (iOS): strict raw byte equality, no timestamp normalization.
-        normalizedMatches = bytesEqual(contendedBytes, controlFileBytes);
-        matches = bytes > 0 && bytes === controlBytes && md5 === controlMd5 && normalizedMatches;
+      // DV-A-9 compares Android exports after zeroing MP4 creation and modification times.
+      // DV-I-9 compares raw iOS exports.
+      const isAndroid = Platform.OS === "android";
+      const exported = isAndroid ? normalizeMp4Times(contendedBytes) : { bytes: contendedBytes, boxes: 0 };
+      const controlled = isAndroid ? normalizeMp4Times(controlFileBytes) : { bytes: controlFileBytes, boxes: 0 };
+      const normalizedMatches = bytesEqual(exported.bytes, controlled.bytes);
+      const normalizedBoxes = Math.min(exported.boxes, controlled.boxes);
+      const matches = bytes > 0 && bytes === controlBytes && normalizedMatches &&
+        (isAndroid ? normalizedBoxes >= 3 : md5 === controlMd5);
+      let diff: { firstDiffOffset: number; diffCount: number; firstDiffBytes: [number, number] } | undefined;
+      if (!normalizedMatches && exported.bytes.length === controlled.bytes.length) {
+        let firstDiffOffset = -1;
+        let diffCount = 0;
+        for (let offset = 0; offset < exported.bytes.length; offset++) {
+          if (exported.bytes[offset] === controlled.bytes[offset]) continue;
+          if (firstDiffOffset === -1) firstDiffOffset = offset;
+          diffCount++;
+        }
+        diff = {
+          firstDiffOffset,
+          diffCount,
+          firstDiffBytes: [exported.bytes[firstDiffOffset], controlled.bytes[firstDiffOffset]],
+        };
       }
       record("export-control", {
         ...controlResult, bytes: controlBytes, md5, controlMd5, normalizedMatches, normalizedBoxes, matches,
+        ...diff,
       });
       if (!matches || previewErrorsDuringExport) throw new Error("Export parity or preview error check failed");
       setStatus("Export contention passed");

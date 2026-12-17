@@ -388,13 +388,16 @@ class PreviewSessionMathTest {
   }
 
   @Test fun previewCapabilitiesAreTheDeviceVerifiedSet() {
-    // SPEC 13.2: features verified on emulator-5554 with probe off, plus fx.mask.poly and key.mask with probe on.
+    // Features verified on emulator-5554 with probe off.
     assertEquals(
-      listOf("fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion"),
+      listOf(
+        "audio.eq", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip",
+        "key.mask", "key.opacity", "key.transform", "look.lut33", "preview.base", "trans.motion",
+      ),
       PreviewSessionMath.PREVIEW_CAPABILITIES,
     )
     for (name in listOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")) {
-      assertFalse("$name has no passing device check", PreviewSessionMath.PREVIEW_CAPABILITIES.contains(name))
+      assertFalse("$name must not be in PREVIEW_CAPABILITIES", PreviewSessionMath.PREVIEW_CAPABILITIES.contains(name))
     }
   }
 }
