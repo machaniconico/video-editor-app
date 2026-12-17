@@ -3,6 +3,7 @@ import { isCustomLutFilterId, sanitizeCustomLutName } from "./custom-luts";
 import { COLOR_ADJUSTMENT_LABELS, DEFAULT_COLOR_ADJUSTMENTS, type ColorAdjustmentKey, type ColorAdjustments } from "./editor-context";
 import { decodeU8RgbBase64ToCubeLut } from "./engine/cube-lut";
 import { sanitizeColorWheels, sanitizeHslAdjustments } from "./engine/hsl-color";
+import { sanitizeToneCurves } from "./engine/tone-curves";
 import type { AsyncStorageLike } from "./storage/project-storage";
 
 export type { AsyncStorageLike } from "./storage/project-storage";
@@ -74,6 +75,8 @@ function cleanColorPreset(input: unknown): CustomColorPreset | undefined {
   const colorWheels = sanitizeColorWheels(adjustments.colorWheels);
   if (hsl) colorAdjustments.hsl = hsl;
   if (colorWheels) colorAdjustments.colorWheels = colorWheels;
+  const toneCurves = sanitizeToneCurves(adjustments.toneCurves);
+  if (toneCurves) colorAdjustments.toneCurves = toneCurves;
   const filterId = cleanId(value.filterId);
   return {
     ...details, colorAdjustments,

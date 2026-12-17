@@ -6,6 +6,8 @@ import type { ParsedCubeLut } from "./cube-lut";
 import { applyColorWheels, applyHslAdjustments } from "./hsl-color";
 import type { ColorWheelAdjustments, HslAdjustments } from "./hsl-color";
 import { luminance, mix, presetLooks } from "./looks";
+import { createToneCurveTransform } from "./tone-curves";
+import type { ToneCurveAdjustments } from "./tone-curves";
 
 const LUT_SIZE = 33;
 const LAST_GRID_INDEX = LUT_SIZE - 1;
@@ -13,13 +15,14 @@ const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 
 type RGB = readonly [number, number, number];
 type Transform = (rgb: RGB) => RGB;
-type ColorParameters = Partial<Omit<ColorAdjustments, "sharpness" | "vignetteAmount" | "hsl" | "colorWheels">>;
+type ColorParameters = Partial<Omit<ColorAdjustments, "sharpness" | "vignetteAmount" | "hsl" | "colorWheels" | "toneCurves">>;
 
 export type LutEffect = { enabled?: boolean } & (
   | { type: "preset"; presetId: string; intensity: number }
   | { type: "color"; params: ColorParameters }
   | { type: "hsl"; hsl: HslAdjustments }
   | { type: "wheels"; wheels: ColorWheelAdjustments }
+  | { type: "curves"; curves: ToneCurveAdjustments }
   | { type: "cube"; lut: ParsedCubeLut; intensity: number }
 );
 
@@ -68,6 +71,7 @@ function makeTransform(effect: LutEffect): Transform {
   if (effect.type === "color") return colorTransform(effect.params);
   if (effect.type === "hsl") return (rgb) => applyHslAdjustments(rgb, effect.hsl);
   if (effect.type === "wheels") return (rgb) => applyColorWheels(rgb, effect.wheels);
+  if (effect.type === "curves") return createToneCurveTransform(effect.curves);
   const intensity = slider(effect.intensity, 0);
   if (effect.type === "cube") {
     const { lut } = effect;

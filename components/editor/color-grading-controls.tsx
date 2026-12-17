@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { ColorWheelPad, hueColor, type WheelValue } from "@/components/editor/color-wheel-pad";
+import { gradingStyles, StepperRow } from "@/components/editor/grading-primitives";
+import { ToneCurveEditor } from "@/components/editor/tone-curve-editor";
 import type { ThemeColorPalette } from "@/constants/theme";
 import {
   COLOR_WHEEL_TINT_PRESETS,
   COLOR_WHEEL_ZONES,
   HSL_BANDS,
-  hslToRgb,
   type ColorWheelAdjustments,
   type ColorWheelPoint,
   type ColorWheelZone,
@@ -14,17 +16,22 @@ import {
   type HslBandAdjustment,
   type HslBandId,
 } from "@/lib/engine/hsl-color";
+import type { ToneCurveAdjustments } from "@/lib/engine/tone-curves";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 type ColorGradingControlsProps = {
   colors: ThemeColorPalette;
   hsl?: HslAdjustments;
   colorWheels?: ColorWheelAdjustments;
+  toneCurves?: ToneCurveAdjustments;
   onChangeHsl: (next: HslAdjustments | undefined) => void;
   onChangeColorWheels: (next: ColorWheelAdjustments | undefined) => void;
+  onChangeToneCurves: (next: ToneCurveAdjustments | undefined) => void;
+  /** True while a graph or wheel handle is held, so the parent can stop scrolling. */
+  onInteractionChange?: (active: boolean) => void;
 };
 
-type Section = "hsl" | "wheels";
+type Section = "hsl" | "wheels" | "curves";
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const finiteOrZero = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -32,83 +39,14 @@ const clampFinite = (value: unknown, min: number, max: number) => clamp(finiteOr
 const normalizeHue = (value: number) => (((finiteOrZero(value) % 360) + 360) % 360);
 const signed = (value: number) => (value > 0 ? `+${value}` : `${value}`);
 
-function hueColor(hue: number): string {
-  const [r, g, b] = hslToRgb(hue, 1, 0.5);
-  return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
-}
-
-type StepperRowProps = {
-  label: string;
-  value: number;
-  display: string;
-  min: number;
-  max: number;
-  colors: ThemeColorPalette;
-  accent: string;
-  labelBase: string;
-  onChange: (next: number) => void;
-};
-
-function StepperRow({ label, value, display, min, max, colors, accent, labelBase, onChange }: StepperRowProps) {
-  const decreaseDisabled = value <= min;
-  const increaseDisabled = value >= max;
-  return (
-    <View style={styles.stepperRow}>
-      <View style={styles.stepperHeader}>
-        <Text style={[styles.stepperLabel, { color: colors.foreground }]}>{label}</Text>
-        <Text style={[styles.stepperValue, { color: value === 0 ? colors.muted : accent }]}>{display}</Text>
-      </View>
-      <View style={styles.stepperControls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${labelBase}${label}を下げる`}
-          accessibilityState={{ disabled: decreaseDisabled }}
-          disabled={decreaseDisabled}
-          onPress={() => onChange(clamp(value - 5, min, max))}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            { borderColor: colors.border, backgroundColor: colors.surface, opacity: decreaseDisabled ? 0.35 : pressed ? 0.7 : 1 },
-          ]}
-        >
-          <Text style={[styles.stepGlyph, { color: colors.foreground }]}>−</Text>
-        </Pressable>
-        <View style={[styles.stepperTrack, { backgroundColor: colors.border }]}>
-          <View
-            style={[
-              styles.stepperFill,
-              min < 0 && max > 0
-                ? value >= 0
-                  ? { left: "50%", width: `${(value / max) * 50}%`, backgroundColor: colors.primary }
-                  : { right: "50%", width: `${(Math.abs(value) / Math.abs(min)) * 50}%`, backgroundColor: colors.warning, left: undefined }
-                : { width: `${((value - min) / (max - min)) * 100}%`, backgroundColor: colors.primary },
-            ]}
-          />
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${labelBase}${label}を上げる`}
-          accessibilityState={{ disabled: increaseDisabled }}
-          disabled={increaseDisabled}
-          onPress={() => onChange(clamp(value + 5, min, max))}
-          style={({ pressed }) => [
-            styles.stepBtn,
-            { borderColor: colors.border, backgroundColor: colors.surface, opacity: increaseDisabled ? 0.35 : pressed ? 0.7 : 1 },
-          ]}
-        >
-          <Text style={[styles.stepGlyph, { color: colors.foreground }]}>+</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
-/** Selective HSL (8 hue bands) and 3-way colour wheel controls. Every target is at least 44x44. */
+/** Selective HSL (8 hue bands), 3-way colour wheels and tone curves. Every target is at least 44x44. */
 export function ColorGradingControls({
-  colors, hsl, colorWheels, onChangeHsl, onChangeColorWheels,
+  colors, hsl, colorWheels, toneCurves, onChangeHsl, onChangeColorWheels, onChangeToneCurves, onInteractionChange,
 }: ColorGradingControlsProps) {
   const [section, setSection] = useState<Section>("hsl");
   const [bandId, setBandId] = useState<HslBandId>("red");
   const [zoneId, setZoneId] = useState<ColorWheelZone>("shadows");
+  const [wheelDraft, setWheelDraft] = useState<(WheelValue & { zone: ColorWheelZone }) | null>(null);
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const activeSurface = blendOver(colors.surface, colors.primary, 0.14);
 
@@ -153,6 +91,11 @@ export function ColorGradingControls({
     onChangeColorWheels({ ...(colorWheels ?? {}), [zoneId]: nextPoint });
   };
 
+  // While the pad is dragged, every readout follows it; the look is committed on release.
+  const draft = wheelDraft?.zone === zoneId ? wheelDraft : null;
+  const shownHue = draft?.hue ?? wheelHue;
+  const shownStrength = draft?.strength ?? wheelStrength;
+
   const stepWheelHue = (direction: -1 | 1) => {
     // Starting to rotate the hue on an inactive zone gives it a visible default tint.
     const strength = wheelStrength === 0 && wheelLum === 0 ? 25 : wheelStrength;
@@ -166,13 +109,13 @@ export function ColorGradingControls({
     onChangeColorWheels(Object.keys(next).length > 0 ? next : undefined);
   };
 
-  const sectionTab = (id: Section, label: string) => {
+  const sectionTab = (id: Section, label: string, accessibilityLabel: string) => {
     const active = section === id;
     return (
       <Pressable
         key={id}
         accessibilityRole="tab"
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
         accessibilityState={{ selected: active }}
         onPress={() => setSection(id)}
         style={({ pressed }) => [
@@ -194,8 +137,9 @@ export function ColorGradingControls({
   return (
     <View style={styles.root}>
       <View style={styles.sectionTabs} accessibilityRole="tablist">
-        {sectionTab("hsl", "HSL 選択カラー")}
-        {sectionTab("wheels", "カラーホイール")}
+        {sectionTab("hsl", "HSL", "HSL 選択カラー")}
+        {sectionTab("wheels", "ホイール", "カラーホイール")}
+        {sectionTab("curves", "トーンカーブ", "トーンカーブ")}
       </View>
 
       {section === "hsl" ? (
@@ -265,7 +209,7 @@ export function ColorGradingControls({
             onChange={(next) => updateBand({ luminance: next })}
           />
 
-          <View style={styles.resetRow}>
+          <View style={gradingStyles.resetRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="選択中のバンドをリセット"
@@ -273,11 +217,11 @@ export function ColorGradingControls({
               disabled={!hsl?.[bandId]}
               onPress={resetBand}
               style={({ pressed }) => [
-                styles.resetButton,
+                gradingStyles.resetButton,
                 { borderColor: colors.border, backgroundColor: colors.background, opacity: !hsl?.[bandId] ? 0.4 : pressed ? 0.7 : 1 },
               ]}
             >
-              <Text style={[styles.resetText, { color: colors.foreground }]}>バンドをリセット</Text>
+              <Text style={[gradingStyles.resetText, { color: colors.foreground }]}>バンドをリセット</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -286,15 +230,15 @@ export function ColorGradingControls({
               disabled={!hsl}
               onPress={() => onChangeHsl(undefined)}
               style={({ pressed }) => [
-                styles.resetButton,
+                gradingStyles.resetButton,
                 { borderColor: colors.error, backgroundColor: hsl ? colors.error : colors.background, opacity: hsl ? (pressed ? 0.8 : 1) : 0.4 },
               ]}
             >
-              <Text style={[styles.resetText, { color: hsl ? readableTextOn(colors.error) : colors.foreground }]}>すべてリセット</Text>
+              <Text style={[gradingStyles.resetText, { color: hsl ? readableTextOn(colors.error) : colors.foreground }]}>すべてリセット</Text>
             </Pressable>
           </View>
         </View>
-      ) : (
+      ) : section === "wheels" ? (
         <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
           <View style={styles.zoneTabs} accessibilityRole="tablist">
             {COLOR_WHEEL_ZONES.map((zone) => {
@@ -328,6 +272,17 @@ export function ColorGradingControls({
               );
             })}
           </View>
+
+          <ColorWheelPad
+            colors={colors}
+            hue={shownHue}
+            strength={shownStrength}
+            label={COLOR_WHEEL_ZONES.find((zone) => zone.id === zoneId)?.label ?? ""}
+            sessionKey={zoneId}
+            onPreview={(value) => setWheelDraft(value && { ...value, zone: zoneId })}
+            onCommit={updateZone}
+            onInteractionChange={onInteractionChange}
+          />
 
           <View style={styles.presetWrap} accessibilityRole="radiogroup" accessibilityLabel="クイックティント">
             {COLOR_WHEEL_TINT_PRESETS.map((preset) => {
@@ -367,19 +322,17 @@ export function ColorGradingControls({
             })}
           </View>
 
-          <View style={styles.wheelHueRow}>
-            <StepperRowIconlessHue
-              colors={colors}
-              accent={accent}
-              hue={wheelHue}
-              onStep={stepWheelHue}
-            />
-          </View>
+          <StepperRowIconlessHue
+            colors={colors}
+            accent={accent}
+            hue={shownHue}
+            onStep={stepWheelHue}
+          />
 
           <StepperRow
             label="色の強さ"
-            value={wheelStrength}
-            display={`${Math.round(wheelStrength)}`}
+            value={shownStrength}
+            display={`${Math.round(shownStrength)}`}
             min={0}
             max={100}
             colors={colors}
@@ -399,7 +352,7 @@ export function ColorGradingControls({
             onChange={(next) => updateZone({ luminance: next })}
           />
 
-          <View style={styles.resetRow}>
+          <View style={gradingStyles.resetRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="選択中のゾーンをリセット"
@@ -407,11 +360,11 @@ export function ColorGradingControls({
               disabled={!colorWheels?.[zoneId]}
               onPress={resetZone}
               style={({ pressed }) => [
-                styles.resetButton,
+                gradingStyles.resetButton,
                 { borderColor: colors.border, backgroundColor: colors.background, opacity: !colorWheels?.[zoneId] ? 0.4 : pressed ? 0.7 : 1 },
               ]}
             >
-              <Text style={[styles.resetText, { color: colors.foreground }]}>ゾーンをリセット</Text>
+              <Text style={[gradingStyles.resetText, { color: colors.foreground }]}>ゾーンをリセット</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -420,13 +373,22 @@ export function ColorGradingControls({
               disabled={!colorWheels}
               onPress={() => onChangeColorWheels(undefined)}
               style={({ pressed }) => [
-                styles.resetButton,
+                gradingStyles.resetButton,
                 { borderColor: colors.error, backgroundColor: colorWheels ? colors.error : colors.background, opacity: colorWheels ? (pressed ? 0.8 : 1) : 0.4 },
               ]}
             >
-              <Text style={[styles.resetText, { color: colorWheels ? readableTextOn(colors.error) : colors.foreground }]}>すべてリセット</Text>
+              <Text style={[gradingStyles.resetText, { color: colorWheels ? readableTextOn(colors.error) : colors.foreground }]}>すべてリセット</Text>
             </Pressable>
           </View>
+        </View>
+      ) : (
+        <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+          <ToneCurveEditor
+            colors={colors}
+            curves={toneCurves}
+            onChange={onChangeToneCurves}
+            onInteractionChange={onInteractionChange}
+          />
         </View>
       )}
     </View>
@@ -443,28 +405,28 @@ type WheelHueRowProps = {
 function StepperRowIconlessHue({ colors, accent, hue, onStep }: WheelHueRowProps) {
   const rounded = Math.round(hue);
   return (
-    <View style={styles.stepperRow}>
-      <View style={styles.stepperHeader}>
-        <Text style={[styles.stepperLabel, { color: colors.foreground }]}>色相角</Text>
-        <Text style={[styles.stepperValue, { color: accent }]}>{rounded}°</Text>
+    <View style={gradingStyles.stepperRow}>
+      <View style={gradingStyles.stepperHeader}>
+        <Text style={[gradingStyles.stepperLabel, { color: colors.foreground }]}>色相角</Text>
+        <Text style={[gradingStyles.stepperValue, { color: accent }]}>{rounded}°</Text>
       </View>
-      <View style={styles.stepperControls}>
+      <View style={gradingStyles.stepperControls}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="色相角を下げる"
           onPress={() => onStep(-1)}
-          style={({ pressed }) => [styles.stepBtn, { borderColor: colors.border, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [gradingStyles.stepBtn, { borderColor: colors.border, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
         >
-          <Text style={[styles.stepGlyph, { color: colors.foreground }]}>−</Text>
+          <Text style={[gradingStyles.stepGlyph, { color: colors.foreground }]}>−</Text>
         </Pressable>
         <View style={[styles.huePreview, { borderColor: colors.border, backgroundColor: hueColor(hue) }]} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="色相角を上げる"
           onPress={() => onStep(1)}
-          style={({ pressed }) => [styles.stepBtn, { borderColor: colors.border, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [gradingStyles.stepBtn, { borderColor: colors.border, backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 }]}
         >
-          <Text style={[styles.stepGlyph, { color: colors.foreground }]}>+</Text>
+          <Text style={[gradingStyles.stepGlyph, { color: colors.foreground }]}>+</Text>
         </Pressable>
       </View>
     </View>
@@ -497,22 +459,6 @@ const styles = StyleSheet.create({
   },
   bandSwatch: { width: 16, height: 16, borderRadius: 8, borderWidth: 1 },
   activeDot: { width: 6, height: 6, borderRadius: 3 },
-  stepperRow: { gap: 4 },
-  stepperHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  stepperLabel: { fontSize: 13, fontWeight: "600" },
-  stepperValue: { fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  stepperControls: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stepBtn: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderRadius: 8,
-  },
-  stepGlyph: { fontSize: 18, fontWeight: "700" },
-  stepperTrack: { flex: 1, height: 6, borderRadius: 3, overflow: "hidden", position: "relative" },
-  stepperFill: { position: "absolute", top: 0, bottom: 0, borderRadius: 3 },
   zoneTabs: { flexDirection: "row", gap: 6 },
   zoneTab: {
     flex: 1,
@@ -533,17 +479,5 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   presetDot: { width: 12, height: 12, borderRadius: 6 },
-  wheelHueRow: {},
   huePreview: { flex: 1, height: 8, borderRadius: 4, borderWidth: 1 },
-  resetRow: { flexDirection: "row", gap: 8 },
-  resetButton: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-  },
-  resetText: { fontSize: 12, fontWeight: "700" },
 });

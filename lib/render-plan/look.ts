@@ -3,6 +3,7 @@ import { sanitizeColorWheels, sanitizeHslAdjustments } from "../engine/hsl-color
 import { presetLooks } from "../engine/looks";
 import { bakeLut } from "../engine/lut";
 import type { BakedLut, LutEffect } from "../engine/lut";
+import { sanitizeToneCurves } from "../engine/tone-curves";
 
 // Inputs come from persisted projects, so every value is treated as unknown.
 function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
@@ -54,9 +55,18 @@ function wheelsEffect(adjustments: unknown): LutEffect | null {
   return wheels ? { type: "wheels", wheels } : null;
 }
 
+function curvesEffect(adjustments: unknown): LutEffect | null {
+  if (adjustments === null || typeof adjustments !== "object") return null;
+  const curves = sanitizeToneCurves((adjustments as Record<string, unknown>).toneCurves);
+  return curves ? { type: "curves", curves } : null;
+}
+
 /** The project's colour controls baked into one table, preset first. Null when they would change no pixel. */
 export function bakeProjectLook(filter: unknown, adjustments: unknown): BakedLut | null {
-  const effects = [presetEffect(filter), colorEffect(adjustments), hslEffect(adjustments), wheelsEffect(adjustments)]
+  const effects = [
+    presetEffect(filter), colorEffect(adjustments), hslEffect(adjustments), wheelsEffect(adjustments),
+    curvesEffect(adjustments),
+  ]
     .filter((effect) => effect !== null);
   if (effects.length === 0) return null;
   const baked = bakeLut(effects);

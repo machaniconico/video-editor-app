@@ -14,6 +14,7 @@ import type {
   HslBandAdjustment,
   HslBandId,
 } from "./engine/hsl-color";
+import type { ToneCurveAdjustments } from "./engine/tone-curves";
 
 export { DEFAULT_CHROMA_KEY, type ChromaKeySettings } from "./chroma-key";
 export type { WordHighlightStyle } from "./text-animation";
@@ -25,6 +26,7 @@ export type {
   HslBandAdjustment,
   HslBandId,
 } from "./engine/hsl-color";
+export type { ToneCurveAdjustments, ToneCurveChannel, ToneCurvePoint } from "./engine/tone-curves";
 
 // Types
 
@@ -462,6 +464,8 @@ export interface ColorAdjustments {
   hsl?: HslAdjustments;
   /** 3-way colour wheels for shadows / midtones / highlights. */
   colorWheels?: ColorWheelAdjustments;
+  /** RGB master and per-channel tone curves. */
+  toneCurves?: ToneCurveAdjustments;
 }
 
 export const DEFAULT_COLOR_ADJUSTMENTS: ColorAdjustments = {

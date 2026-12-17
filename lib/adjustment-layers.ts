@@ -1,5 +1,6 @@
 import type { AdjustmentLayer, ColorAdjustments, ColorAdjustmentKey, VideoFilter } from "./editor-context";
 import { sanitizeColorWheels, sanitizeHslAdjustments } from "./engine/hsl-color";
+import { sanitizeToneCurves } from "./engine/tone-curves";
 import { MAX_TIMELINE_SECONDS } from "./timeline-seek";
 
 export type { AdjustmentLayer };
@@ -52,6 +53,9 @@ function exactFields(value: unknown, fields: object): boolean {
 // Structural equality for plain persisted data.
 function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((entry, index) => sameData(entry, b[index]));
+  }
   if (!isRecord(a) || !isRecord(b)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length &&
@@ -80,7 +84,7 @@ function normalizeSliders(value: unknown): ColorAdjustments {
   return color;
 }
 
-// HSL and wheels are optional: absent stays absent, and canonical input keeps its reference.
+// HSL, wheels and tone curves are optional: absent stays absent, and canonical input keeps its reference.
 function normalizeColor(value: unknown): ColorAdjustments {
   const color = normalizeSliders(value);
   if (!isRecord(value)) return color;
@@ -88,6 +92,8 @@ function normalizeColor(value: unknown): ColorAdjustments {
   if (hsl) color.hsl = sameData(value.hsl, hsl) ? value.hsl as typeof hsl : hsl;
   const wheels = sanitizeColorWheels(value.colorWheels);
   if (wheels) color.colorWheels = sameData(value.colorWheels, wheels) ? value.colorWheels as typeof wheels : wheels;
+  const curves = sanitizeToneCurves(value.toneCurves);
+  if (curves) color.toneCurves = sameData(value.toneCurves, curves) ? value.toneCurves as typeof curves : curves;
   return color;
 }
 
@@ -175,6 +181,7 @@ export function resolveAdjustmentAtTime(
   // Sanitizing copies, so the sums below never touch the caller's objects.
   const hsl = sanitizeHslAdjustments(base?.colorAdjustments?.hsl) ?? {};
   const colorWheels = sanitizeColorWheels(base?.colorAdjustments?.colorWheels) ?? {};
+  const toneCurves = sanitizeToneCurves(base?.colorAdjustments?.toneCurves) ?? {};
   const layerIds: string[] = [];
   if (Number.isFinite(time)) {
     for (const layer of sanitizeAdjustmentLayers(layers)) {
@@ -193,9 +200,10 @@ export function resolveAdjustmentAtTime(
         };
       }
       Object.assign(colorWheels, sanitizeColorWheels(layer.colorAdjustments.colorWheels));
+      Object.assign(toneCurves, sanitizeToneCurves(layer.colorAdjustments.toneCurves));
     }
   }
-  const colorAdjustments = normalizeColor({ ...sliders, hsl, colorWheels });
+  const colorAdjustments = normalizeColor({ ...sliders, hsl, colorWheels, toneCurves });
   return { filter: filter && { ...filter }, colorAdjustments, layerIds };
 }
 

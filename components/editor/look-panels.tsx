@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, TextInput, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
@@ -238,8 +238,16 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
     else delete updated.colorWheels;
     return updated;
   });
+  const setToneCurves = (next: ColorAdjustments["toneCurves"]) => setColorAdj((prev) => {
+    const updated = { ...prev };
+    if (next) updated.toneCurves = next;
+    else delete updated.toneCurves;
+    return updated;
+  });
+  // A held curve point or wheel handle must not scroll the panel.
+  const [gradingHeld, setGradingHeld] = useState(false);
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled" scrollEnabled={!gradingHeld}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>カラー調整</Text>
 
@@ -259,8 +267,11 @@ export function ColorPanel({ colors, styles, onApply, colorAdj, setColorAdj, upd
           colors={colors}
           hsl={colorAdj.hsl}
           colorWheels={colorAdj.colorWheels}
+          toneCurves={colorAdj.toneCurves}
           onChangeHsl={setHsl}
           onChangeColorWheels={setColorWheels}
+          onChangeToneCurves={setToneCurves}
+          onInteractionChange={setGradingHeld}
         />
 
         {/* Reset all */}
