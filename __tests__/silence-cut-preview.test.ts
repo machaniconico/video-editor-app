@@ -26,7 +26,7 @@ import { clipEndTime, splitTimelineClip } from "../lib/timeline-seek";
 // Host stand-ins so the panel can be rendered to static markup under Node.
 const element = vi.hoisted(() => ({ create: null as unknown as (...args: any[]) => any }));
 const host = vi.hoisted(() => (tag: string) =>
-  ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityState, style, fill }: Record<string, any>) => {
+  ({ children, testID, accessibilityRole, accessibilityLabel, accessibilityState, style, fill, disabled }: Record<string, any>) => {
     const resolved = typeof style === "function" ? style({ pressed: false }) : style;
     const flat = Object.assign({}, ...[resolved].flat(3).filter(Boolean));
     return element.create(tag, {
@@ -37,6 +37,7 @@ const host = vi.hoisted(() => (tag: string) =>
       "data-min-height": flat.minHeight,
       "data-min-width": flat.minWidth,
       "data-fill": fill,
+      disabled,
     }, children);
   });
 element.create = React.createElement;
@@ -244,15 +245,108 @@ describe("summarizeSilenceCut", () => {
   });
 });
 
+describe("silence cut speed ramp timing", () => {
+  const silence = [range(3, 5)];
+  const slowRamp: NonNullable<TimelineClip["speedRamp"]> = {
+    preset: "custom",
+    points: [{ position: 0, speed: 0.5 }, { position: 1, speed: 0.5 }],
+  };
+
+  const stateWithTracks = (tracks: TimelineTrack[]) => ({
+    tracks, textOverlays: [], stickers: [], markers: [], beatMarkers: [{ time: 4 }],
+  });
+
+  it("refuses a ramped target and reports its full ramped duration", () => {
+    const target = clip("target", {
+      trimStart: 1, trimEnd: 9, speed: 2, timelineOffset: 2,
+      speedRamp: { preset: "custom", points: [{ position: 0, speed: 1 }, { position: 1, speed: 2 }] },
+    });
+    const tracks = [track([target]), track([clip("linked")], "audio")];
+    const state = stateWithTracks(tracks);
+    const summary = summarizeSilenceCut(target, silence);
+    expect(summary).toMatchObject({
+      silenceCount: 0, totalRemovedSec: 0, removedSourceRanges: [], keepSourceRanges: [range(1, 9)],
+    });
+    expect(summary.originalDurationSec).toBeCloseTo(8 * Math.log(2), 10);
+    expect(summary.resultingDurationSec).toBe(summary.originalDurationSec);
+    const isolated = applySilenceCutToTracks(tracks, target.id, silence);
+    expect(isolated.removedCount).toBe(0);
+    expect(isolated.tracks).toBe(tracks);
+    const synced = applySyncedSilenceCut(state, target.id, silence);
+    expect(synced).toMatchObject({ removedCount: 0, createdClipCount: 0, removedTimelineRanges: [] });
+    expect(synced.tracks).toBe(tracks);
+    expect(synced.beatMarkers).toBe(state.beatMarkers);
+  });
+
+  it("treats a malformed ramp as constant speed for preview and both cuts", () => {
+    const target = clip("target", { speed: 2, speedRamp: { preset: "custom", points: [] } });
+    const tracks = [track([target])];
+    expect(summarizeSilenceCut(target, silence)).toEqual({
+      silenceCount: 1, originalDurationSec: 4, resultingDurationSec: 3, totalRemovedSec: 1,
+      removedSourceRanges: silence, keepSourceRanges: [range(0, 3), range(5, 8)],
+    });
+    const isolated = applySilenceCutToTracks(tracks, target.id, silence);
+    expect(isolated.removedCount).toBe(1);
+    expect(isolated.tracks[0].clips).toMatchObject([
+      { trimStart: 0, trimEnd: 3, timelineOffset: 0 },
+      { trimStart: 5, trimEnd: 8, timelineOffset: 1.5 },
+    ]);
+    const synced = applySyncedSilenceCut(stateWithTracks(tracks), target.id, silence);
+    expect(synced.tracks).toEqual(isolated.tracks);
+    expect(synced.removedTimelineRanges).toEqual([range(1.5, 2.5)]);
+  });
+
+  it.each([
+    { rampSpeed: 0.5, nextOffset: 15 },
+    { rampSpeed: 2, nextOffset: 10.5 },
+  ])("preserves follower gaps with a $rampSpeed× ramp", ({ rampSpeed, nextOffset }) => {
+    const speedRamp: TimelineClip["speedRamp"] = {
+      preset: "custom", points: [{ position: 0, speed: rampSpeed }, { position: 1, speed: rampSpeed }],
+    };
+    const target = clip("target");
+    const follower = clip("ramped", { timelineOffset: 9, trimEnd: 2, speedRamp });
+    const next = clip("next", { timelineOffset: nextOffset });
+    const result = applySilenceCutToTracks([track([target, follower, next])], target.id, silence);
+    expect(result.removedCount).toBe(1);
+    const [, , shifted, shiftedNext] = result.tracks[0].clips;
+    expect(shifted).toEqual({ ...follower, timelineOffset: 7 });
+    expect(shiftedNext.timelineOffset).toBe(nextOffset - 2);
+    expect(shiftedNext.timelineOffset - clipEndTime(shifted)).toBe(nextOffset - clipEndTime(follower));
+  });
+
+  it("rejects a follower overlap visible only with the ramped duration", () => {
+    const target = clip("target");
+    const follower = clip("ramped", { timelineOffset: 8, trimEnd: 2, speedRamp: slowRamp });
+    const clips = [target, follower, clip("overlapping", { timelineOffset: 11 })];
+    const tracks = [track(clips)];
+    expect(summarizeSilenceCut(target, silence, { trackClips: clips }).silenceCount).toBe(0);
+    expect(applySilenceCutToTracks(tracks, target.id, silence).tracks).toBe(tracks);
+  });
+
+  it("keeps a linked ramp intact and reserves its shifted end for the following clip", () => {
+    const ramped = clip("ramped", { timelineOffset: 5, trimEnd: 2, speedRamp: slowRamp });
+    const following = clip("following", { timelineOffset: 9 });
+    const state = stateWithTracks([track([clip("target")]), track([following, ramped], "audio")]);
+    const result = applySyncedSilenceCut(state, "target", [range(3, 7)]);
+    expect(result.removedTimelineRanges).toEqual([range(3, 7)]);
+    expect(result.createdClipCount).toBe(1);
+    expect(result.tracks[1].clips).toEqual([
+      { ...following, timelineOffset: 7 },
+      { ...ramped, timelineOffset: 3 },
+    ]);
+  });
+});
+
 describe("AudioToolsPanel silence cut controls", () => {
-  const markup: string = renderToStaticMarkup(React.createElement(AudioToolsPanel, {
+  const renderPanel = (silenceSource: TimelineClip): string => renderToStaticMarkup(React.createElement(AudioToolsPanel, {
     colors: colors as any,
     styles: { panelInner: {}, panelTitle: {}, subLabel: {}, miniChip: {}, effectRow: {}, applyBtn: {}, applyBtnText: {} },
     onApply: vi.fn(), beatMarkers: [], setBeatMarkers: vi.fn(), currentPlaybackTime: 0, voiceStatus: "idle",
     audioError: null, onToggleVoiceOver: vi.fn(), onExtractAudio: vi.fn(), updateSelectedClip: vi.fn(),
-    silenceSource: clip("target"), onAddDetectedBeats: vi.fn(), onCutSilence: vi.fn(),
+    silenceSource, onAddDetectedBeats: vi.fn(), onCutSilence: vi.fn(),
   }));
-  const button = (testID: string) => markup.match(new RegExp(`<button data-testid="${testID}"[^>]*>`))?.[0] ?? "";
+  const markup = renderPanel(clip("target"));
+  const button = (testID: string, panel = markup) => panel.match(new RegExp(`<button data-testid="${testID}"[^>]*>`))?.[0] ?? "";
 
   it.each([
     ["silence-min-dur-0.2", "最小無音長 0.2秒", false],
@@ -279,6 +373,19 @@ describe("AudioToolsPanel silence cut controls", () => {
     expect(markup).toContain("無音区間を自動カット");
     expect(markup).not.toContain("silence-preview-plot");
     expect(markup).not.toContain("silence-preview-summary");
+  });
+
+  it("disables silence preview and cut only for an active speed ramp", () => {
+    const valid = renderPanel(clip("target", {
+      speedRamp: { preset: "custom", points: [{ position: 0, speed: 0.5 }] },
+    }));
+    const invalid = renderPanel(clip("target", { speedRamp: { preset: "custom", points: [] } }));
+    const cutButton = /<button[^>]* disabled=""[^>]*><span[^>]*>無音区間を自動カット<\/span><\/button>/;
+    expect(button("silence-preview-btn", valid)).toContain('disabled=""');
+    expect(valid).toMatch(cutButton);
+    expect(valid).toContain("逆再生・可変速・静止フレームのクリップは解析できません。");
+    expect(button("silence-preview-btn", invalid)).not.toContain("disabled");
+    expect(invalid).not.toMatch(cutButton);
   });
 
   it("draws at most 96 bars with a coral band over each removed range", () => {

@@ -6,7 +6,7 @@ import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import type { ThemeColorPalette } from "@/constants/theme";
-import { detectBeatMarkers, detectSilenceIntervals, summarizeSilenceCut, type TimeRange } from "@/lib/audio-analysis";
+import { detectBeatMarkers, detectSilenceIntervals, hasUnsupportedSilenceTiming, summarizeSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { estimateBpmFromBeats } from "@/lib/beat-sync";
 import {
   AUDIO_EQ_BAND_HZ,
@@ -51,6 +51,7 @@ const SILENCE_PADDING_OPTIONS = [
 ] as const;
 const MIN_TOUCH_HEIGHT = Platform.OS === "android" ? 48 : 44;
 type AnalysisKind = "beat" | "preview" | "silence";
+const UNSUPPORTED_TIMING_MESSAGE = "逆再生・可変速・静止フレームのクリップは解析できません。";
 
 type AnalysisRequests = {
   generation: { current: number };
@@ -91,13 +92,10 @@ export async function runAnalysisRequest<T>(
   }
 }
 
-/** A preview waveform stays valid only while these fields of the target clip are unchanged. */
-function silenceSourceKey({ id, sourceUri, trimStart, trimEnd, speed }: TimelineClip): string {
-  return JSON.stringify([id, sourceUri, trimStart, trimEnd, speed]);
-}
-
-function hasUnsupportedTiming(clip: TimelineClip): boolean {
-  return Boolean(clip.isReversed || clip.speedCurve || clip.freezeFrameAt != null);
+/** A preview waveform stays valid while the target timing and cut eligibility are unchanged. */
+function silenceSourceKey(clip: TimelineClip): string {
+  const { id, sourceUri, trimStart, trimEnd, speed } = clip;
+  return JSON.stringify([id, sourceUri, trimStart, trimEnd, speed, hasUnsupportedSilenceTiming(clip)]);
 }
 
 /** Shared by the preview and the cut, so both always see the same silence inside the trim. */
@@ -608,14 +606,16 @@ export function AudioToolsPanel({
   }, []);
 
   const silenceKey = silenceSource ? silenceSourceKey(silenceSource) : null;
+  const unsupportedSilenceTiming = silenceSource ? hasUnsupportedSilenceTiming(silenceSource) : false;
   // A layout effect, so no pending load can settle between the target change and the invalidation.
   useLayoutEffect(() => {
+    setPreview(null);
     if (!invalidateSilenceRequest({ generation: analysisGenRef, inProgress: analysisInProgress })) return;
     setAnalyzing(null);
     setAnalysisStatus((previous) => ({ ...previous, preview: "", silence: "" }));
   }, [silenceKey]);
 
-  const previewWaveform = preview && preview.key === silenceKey && silenceSource && !hasUnsupportedTiming(silenceSource)
+  const previewWaveform = preview && preview.key === silenceKey && !unsupportedSilenceTiming
     ? preview.waveform
     : null;
   // Recomputed from the cached waveform, so changing a setting never decodes the audio again.
@@ -654,8 +654,8 @@ export function AudioToolsPanel({
       report(kind === "beat" ? "解析できる音声や動画がありません。" : "カットするクリップがありません。");
       return;
     }
-    if (hasUnsupportedTiming(source)) {
-      report("逆再生・可変速・静止フレームのクリップは解析できません。");
+    if (hasUnsupportedSilenceTiming(source)) {
+      report(UNSUPPORTED_TIMING_MESSAGE);
       return;
     }
 
@@ -712,22 +712,23 @@ export function AudioToolsPanel({
   const renderAnalysisAction = (kind: AnalysisKind, label: string, testID?: string) => {
     // The cut is the section's primary action: filled when it can run, outlined like the rest when not.
     const primary = kind === "silence";
-    const filled = primary && analyzing === null;
+    const disabled = analyzing !== null || (kind !== "beat" && unsupportedSilenceTiming);
+    const filled = primary && !disabled;
     return (
       <>
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          accessibilityState={{ disabled: analyzing !== null, busy: analyzing === kind }}
+          accessibilityState={{ disabled, busy: analyzing === kind }}
           aria-busy={analyzing === kind}
-          disabled={analyzing !== null}
+          disabled={disabled}
           onPress={() => void analyze(kind)}
           style={({ pressed }) => [
             styles.effectRow,
             {
               minHeight: MIN_TOUCH_HEIGHT,
               justifyContent: "center",
-              borderColor: analyzing || kind === "preview" ? colors.border : colors.primary,
+              borderColor: disabled || kind === "preview" ? colors.border : colors.primary,
               backgroundColor: filled ? colors.primary : pressed ? colors.border : colors.surface,
               opacity: filled && pressed ? 0.85 : 1,
             },
@@ -893,6 +894,9 @@ export function AudioToolsPanel({
           <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20 }}>
             {silenceSource ? `対象：${silenceSource.name}` : "対象クリップがありません"}
           </Text>
+          {unsupportedSilenceTiming && (
+            <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20 }}>{UNSUPPORTED_TIMING_MESSAGE}</Text>
+          )}
           <Text style={{ color: colors.foreground, fontSize: 13 }}>無音の検出感度</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
             {SILENCE_PRESETS.map((option) => (

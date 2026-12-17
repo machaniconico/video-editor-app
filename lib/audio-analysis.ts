@@ -2,6 +2,7 @@ import { sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
 import type { AudioWaveform } from "./audio-waveform";
 import type { BeatMarker, StickerOverlay, TextOverlay, TimelineClip, TimelineMarker, TimelineTrack } from "./editor-context";
 import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
+import { computeSpeedRampDuration, sanitizeSpeedRamp } from "./speed-ramp";
 import { sanitizeClipTiming } from "./timeline-seek";
 
 export type TimeRange = { start: number; end: number };
@@ -184,13 +185,18 @@ function subtractRanges(start: number, end: number, gaps: readonly TimeRange[]):
   return keep;
 }
 
-function endOnTimeline(clip: TimelineClip): number {
-  const timing = sanitizeClipTiming(clip);
-  return timing.timelineOffset + (timing.trimEnd - timing.trimStart) / timing.speed;
+function timelineDuration({ trimStart, trimEnd, speed, speedRamp }: ReturnType<typeof sanitizeClipTiming>): number {
+  const span = trimEnd - trimStart;
+  return speedRamp ? computeSpeedRampDuration(span, speedRamp) : span / speed;
 }
 
-function hasSpecialTiming(clip: TimelineClip): boolean {
-  return Boolean(clip.isReversed || clip.speedCurve || clip.freezeFrameAt != null);
+function endOnTimeline(timing: ReturnType<typeof sanitizeClipTiming>): number {
+  // Keep edit geometry uncapped so callers can detect overflow.
+  return timing.timelineOffset + timelineDuration(timing);
+}
+
+export function hasUnsupportedSilenceTiming(clip: TimelineClip): boolean {
+  return Boolean(clip.isReversed || clip.speedCurve || clip.freezeFrameAt != null || sanitizeSpeedRamp(clip.speedRamp));
 }
 
 function newSegmentId(usedIds: Set<string>, options: SilenceCutOptions, clipId: string, index: number): string {
@@ -207,16 +213,17 @@ function newSegmentId(usedIds: Set<string>, options: SilenceCutOptions, clipId: 
  * Track neighbors are not considered here; see shiftFollowers.
  */
 function planSilenceCut(clip: TimelineClip, silenceRanges: readonly TimeRange[], options: SilenceCutOptions) {
-  if (hasSpecialTiming(clip)) return undefined;
+  if (hasUnsupportedSilenceTiming(clip)) return undefined;
 
-  const { trimStart, trimEnd, speed, timelineOffset } = sanitizeClipTiming(clip);
+  const timing = sanitizeClipTiming(clip);
+  const { trimStart, trimEnd, speed, timelineOffset } = timing;
   const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
   const minSourceDuration = Math.max(minimum, minimum * speed);
   if (!Number.isFinite(minSourceDuration) || !meetsDuration(trimStart, trimEnd, minSourceDuration)) return undefined;
   const ranges = computeKeepRangesFromSilence(trimStart, trimEnd, silenceRanges, minSourceDuration);
   if (ranges.length === 0) return undefined;
 
-  const oldEnd = endOnTimeline(clip);
+  const oldEnd = endOnTimeline(timing);
   if (!Number.isFinite(oldEnd)) return undefined;
   // Use the complement of the final keep ranges, including any discarded audible slivers.
   const toTimeline = (time: number) => timelineOffset + (time - trimStart) / speed;
@@ -228,7 +235,7 @@ function planSilenceCut(clip: TimelineClip, silenceRanges: readonly TimeRange[],
   let newEnd = timelineOffset;
   const keep: (TimeRange & { timelineOffset: number })[] = [];
   for (const range of ranges) {
-    const end = endOnTimeline({ ...clip, trimStart: range.start, trimEnd: range.end, timelineOffset: newEnd, speed });
+    const end = endOnTimeline({ ...timing, trimStart: range.start, trimEnd: range.end, timelineOffset: newEnd });
     if (!Number.isFinite(end) || end <= newEnd) return undefined;
     keep.push({ ...range, timelineOffset: newEnd });
     newEnd = end;
@@ -252,8 +259,9 @@ function shiftFollowers(
   const ordered = trackClips.filter((clip) => clip !== target)
     .sort((a, b) => a.timelineOffset - b.timelineOffset);
   for (const clip of ordered) {
-    const start = sanitizeClipTiming(clip).timelineOffset;
-    const end = endOnTimeline(clip);
+    const timing = sanitizeClipTiming(clip);
+    const start = timing.timelineOffset;
+    const end = endOnTimeline(timing);
     const roundoff = Math.min(1e-9, 4 * Number.EPSILON * Math.max(start, previousOldEnd));
     if (end <= timelineOffset) continue;
     if (start < previousOldEnd - roundoff || !Number.isFinite(end)) return undefined;
@@ -261,7 +269,8 @@ function shiftFollowers(
     // Keep each follower's original gap, placing touching clips exactly end-to-start.
     const shifted = { ...clip, timelineOffset: previousNewEnd + Math.max(0, start - previousOldEnd) };
     previousOldEnd = end;
-    previousNewEnd = endOnTimeline(shifted);
+    previousNewEnd = endOnTimeline({ ...timing, timelineOffset: shifted.timelineOffset });
+    if (!Number.isFinite(previousNewEnd)) return undefined;
     moved.set(clip, shifted);
   }
   return moved;
@@ -277,8 +286,9 @@ export function summarizeSilenceCut(
   const { trackClips } = options;
   const target = trackClips?.find(({ id }) => id === clip.id) ?? clip;
   if (!plan || (trackClips && !shiftFollowers(trackClips, target, plan))) {
-    const { trimStart, trimEnd, speed } = sanitizeClipTiming(clip);
-    const duration = (trimEnd - trimStart) / speed;
+    const timing = sanitizeClipTiming(clip);
+    const { trimStart, trimEnd } = timing;
+    const duration = timelineDuration(timing);
     return {
       silenceCount: 0,
       originalDurationSec: duration,
@@ -393,10 +403,11 @@ function rippleTrack(
 ): TimelineTrack {
   const minimum = nonnegative(options.minClipDuration, DEFAULT_MIN_CLIP_DURATION);
   const pieces = track.clips.flatMap((clip) => {
-    const { trimStart, trimEnd, speed, timelineOffset: start } = sanitizeClipTiming(clip);
-    const end = endOnTimeline(clip);
+    const timing = sanitizeClipTiming(clip);
+    const { trimStart, trimEnd, speed, timelineOffset: start } = timing;
+    const end = endOnTimeline(timing);
     const overlapsCut = gaps.some((gap) => start < gap.end && end > gap.start);
-    if (!overlapsCut || hasSpecialTiming(clip)) {
+    if (!overlapsCut || hasUnsupportedSilenceTiming(clip)) {
       return [{ start, end, clip }];
     }
 
@@ -428,7 +439,7 @@ function rippleTrack(
     // Reserve space only for pieces that originally ended before this one.
     // This prevents new overlaps without pulling already-overlapping clips out of sync.
     while (nextEnd < byEnd.length && byEnd[nextEnd].end <= piece.start) {
-      precedingEnd = Math.max(precedingEnd, endOnTimeline(byEnd[nextEnd++].clip));
+      precedingEnd = Math.max(precedingEnd, endOnTimeline(sanitizeClipTiming(byEnd[nextEnd++].clip)));
     }
     const offset = Math.max(remapTimelineTime(piece.start, gaps), precedingEnd);
     if (offset !== piece.clip.timelineOffset) piece.clip = { ...piece.clip, timelineOffset: offset };
