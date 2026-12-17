@@ -2,6 +2,7 @@
  * Pure seek math between the timeline axis (output seconds) and the player's source axis.
  * trimStart / trimEnd are source seconds; timelineOffset and clip ends are timeline seconds.
  */
+import { sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
 import type { TimelineClip } from "./editor-context";
 import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
 import {
@@ -132,6 +133,10 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
     delete left.speedRamp;
     delete right.speedRamp;
   }
+  left.volumeKeyframes = sliceVolumeKeyframesForSubclip(clip.volumeKeyframes, 0, leftDuration);
+  right.volumeKeyframes = sliceVolumeKeyframesForSubclip(clip.volumeKeyframes, leftDuration, rightDuration);
+  if (!left.volumeKeyframes) delete left.volumeKeyframes;
+  if (!right.volumeKeyframes) delete right.volumeKeyframes;
   delete left.audioFadeOut;
   delete right.audioFadeIn;
   return [left, right];

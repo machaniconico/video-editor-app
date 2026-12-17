@@ -25,7 +25,12 @@ import {
 import { loadAudioWaveform } from "@/lib/audio-waveform";
 import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import type { TimelineClip, BeatMarker } from "@/lib/editor-context";
-import { sanitizeClipTiming } from "@/lib/timeline-seek";
+import {
+  evaluateVolumeAt, findVolumeKeyframeNear, MAX_VOLUME_KEYFRAMES, nudgeVolumeKeyframe, removeVolumeKeyframe,
+  sampleVolumeEnvelope, sanitizeVolumeKeyframes, upsertVolumeKeyframe, VOLUME_KEYFRAME_MAX, VOLUME_KEYFRAME_MIN,
+  VOLUME_KEYFRAME_STEP,
+} from "@/lib/audio-volume-keyframes";
+import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
 
 const SILENCE_PRESETS = [
   { label: "弱", threshold: 0.03 },
@@ -35,7 +40,7 @@ const SILENCE_PRESETS = [
 const MIN_TOUCH_HEIGHT = Platform.OS === "android" ? 48 : 44;
 type AnalysisKind = "beat" | "silence";
 
-type ClipAudioSettings = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "audioEq" | "autoDuck" | "autoDuckAmount">;
+type ClipAudioSettings = Pick<TimelineClip, "audioFadeIn" | "audioFadeOut" | "audioEq" | "volumeKeyframes" | "autoDuck" | "autoDuckAmount">;
 const EQ_PRESETS = [
   { id: "flat", label: "フラット" },
   { id: "voice", label: "声強調" },
@@ -111,7 +116,8 @@ function EqResponseGraph({ eq }: { eq: AudioEqSettings }) {
   );
 }
 
-function AudioSettingButton({ label, text, onPress, selected, disabled = false, style }: {
+function AudioSettingButton({ testID, label, text, onPress, selected, disabled = false, style }: {
+  testID?: string;
   label: string;
   text: string;
   onPress: () => void;
@@ -124,6 +130,7 @@ function AudioSettingButton({ label, text, onPress, selected, disabled = false, 
   const [hovered, setHovered] = useState(false);
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
@@ -193,7 +200,103 @@ function AudioStepper({ label, value, min, max, step, unit, onChange }: {
   );
 }
 
-function ClipAudioControls({ clip, onChange }: {
+const VOLUME_EASINGS = [
+  ["linear", "リニア"], ["ease-in", "イーズイン"],
+  ["ease-out", "イーズアウト"], ["ease-in-out", "イーズインアウト"],
+] as const;
+
+function VolumeEnvelopeControls({ clip, currentPlaybackTime, onChange }: {
+  clip: TimelineClip;
+  currentPlaybackTime: number;
+  onChange: (updates: ClipAudioSettings) => void;
+}) {
+  const colors = useColors();
+  const [width, setWidth] = useState(280);
+  const accent = readableAccentOn(colors.surface, colors.primary);
+  const secondary = readableAccentOn(colors.surface, colors.muted);
+  const keys = sanitizeVolumeKeyframes(clip.volumeKeyframes);
+  const count = keys?.length ?? 0;
+  const start = sanitizeClipTiming(clip).timelineOffset;
+  const duration = Math.max(0, clipEndTime(clip) - start);
+  const local = currentPlaybackTime - start;
+  const inside = duration > 0 && local >= 0 && local <= duration;
+  const time = Number.isFinite(local) ? Math.max(0, Math.min(duration, local)) : 0;
+  const nearby = inside ? keys?.[findVolumeKeyframeNear(keys, time)] : undefined;
+  const blocked = !inside || (!nearby && count >= MAX_VOLUME_KEYFRAMES);
+  const value = evaluateVolumeAt(keys, time);
+  const target = nearby?.volume ?? value;
+  const percent = (v: number) => `${Math.round(v * 100)}%`;
+  const db = value > 0 ? (20 * Math.log10(value)).toFixed(1) : "-∞";
+  const current = `現在 ${percent(target)}`;
+  const commit = (volumeKeyframes: TimelineClip["volumeKeyframes"]) => {
+    onChange({ volumeKeyframes });
+    lightImpact();
+  };
+
+  const height = 80;
+  const x = (fraction: number) => 6 + fraction * Math.max(0, width - 12);
+  const y = (fraction: number) => 6 + (1 - fraction) * (height - 12);
+  const curve = sampleVolumeEnvelope(keys, duration)
+    .map((point, i) => `${i ? "L" : "M"}${x(point.x)} ${y(point.y)}`).join(" ");
+  const visible = keys?.filter((key) => key.time <= duration) ?? [];
+  const values = [evaluateVolumeAt(keys, 0), ...visible.map((key) => key.volume), evaluateVolumeAt(keys, duration)];
+  const summary = `音量キーフレーム${count}件、最小${percent(Math.min(...values))}、最大${percent(Math.max(...values))}`;
+  return (
+    <View testID="vol-envelope" style={[clipStyles.section, { borderColor: colors.border }]}>
+      <View style={clipStyles.row}>
+        <Text accessibilityRole="header" style={[clipStyles.label, { color: colors.foreground }]}>音量キーフレーム</Text>
+        <Text testID="vol-kf-count" style={[clipStyles.value, { color: secondary }]}>{count} / {MAX_VOLUME_KEYFRAMES}</Text>
+      </View>
+      <View testID="vol-envelope-preview" accessible accessibilityRole="image" accessibilityLabel={summary}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        style={[clipStyles.graph, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+        <Svg width={width} height={height}>
+          <Line x1={0} x2={width} y1={y(0.5)} y2={y(0.5)} stroke={secondary} strokeDasharray="4 4" />
+          <Path d={curve} fill="none" stroke={accent} strokeWidth={2} strokeLinejoin="round" />
+          {inside && <Line x1={x(time / duration)} x2={x(time / duration)} y1={0} y2={height} stroke={colors.foreground} />}
+          {duration > 0 && visible.map((key) => (
+            <Circle key={key.time} cx={x(key.time / duration)} cy={y(key.volume / VOLUME_KEYFRAME_MAX)}
+              r={4} fill={key === nearby ? accent : colors.surface} stroke={accent} strokeWidth={2} />
+          ))}
+        </Svg>
+      </View>
+      <Text testID="vol-kf-value" accessibilityLiveRegion="polite" style={[clipStyles.value, { color: colors.foreground }]}>
+        {percent(value)} （{db} dB）
+      </Text>
+      {!inside && <Text style={{ color: secondary }}>再生ヘッドをクリップ上に移動してください</Text>}
+      <View style={clipStyles.choices}>
+        <AudioSettingButton testID="vol-kf-dec" text="−5%" label={`音量キーフレームを5%下げる、${current}`}
+          style={clipStyles.fill} disabled={blocked || target <= VOLUME_KEYFRAME_MIN}
+          onPress={() => commit(nudgeVolumeKeyframe(keys, time, -VOLUME_KEYFRAME_STEP))} />
+        <AudioSettingButton testID="vol-kf-add" text="追加" label={`音量キーフレームを追加、${current}`}
+          style={clipStyles.fill} disabled={blocked} onPress={() => commit(upsertVolumeKeyframe(keys, time))} />
+        <AudioSettingButton testID="vol-kf-inc" text="+5%" label={`音量キーフレームを5%上げる、${current}`}
+          style={clipStyles.fill} disabled={blocked || target >= VOLUME_KEYFRAME_MAX}
+          onPress={() => commit(nudgeVolumeKeyframe(keys, time, VOLUME_KEYFRAME_STEP))} />
+      </View>
+      <Text style={{ color: secondary, fontSize: 13 }}>この点までの変化</Text>
+      <View style={clipStyles.choices}>
+        {VOLUME_EASINGS.map(([easing, text]) => (
+          <AudioSettingButton key={easing} testID={`vol-kf-ease-${easing}`} text={text}
+            label={`音量の変化を${text}に設定、${current}`} selected={nearby?.easing === easing}
+            style={clipStyles.half} disabled={!nearby} onPress={() => commit(upsertVolumeKeyframe(keys, time, { easing }))} />
+        ))}
+      </View>
+      <View style={clipStyles.choices}>
+        <AudioSettingButton testID="vol-kf-remove" text="この点を削除" label={`音量キーフレームを削除、${current}`}
+          style={clipStyles.half} disabled={!nearby} onPress={() => commit(removeVolumeKeyframe(keys, time))} />
+        <AudioSettingButton testID="vol-kf-clear" text="全削除" label={`音量キーフレームを全削除、現在${count}件`}
+          style={clipStyles.half} disabled={!count} onPress={() => commit(undefined)} />
+      </View>
+      <Text style={{ color: secondary, fontSize: 13, lineHeight: 20 }}>
+        動画書き出しに反映されます(プレビュー音声・WAV 書き出しは未対応)
+      </Text>
+    </View>
+  );
+}
+
+function ClipAudioControls({ clip, currentPlaybackTime, onChange }: {
+  currentPlaybackTime: number;
   clip?: TimelineClip;
   onChange: (updates: ClipAudioSettings) => void;
 }) {
@@ -230,6 +333,7 @@ function ClipAudioControls({ clip, onChange }: {
         <AudioStepper label="フェードアウト" value={fade(clip.audioFadeOut)} min={0} max={5} step={0.5} unit="s"
           onChange={(audioFadeOut) => onChange({ audioFadeOut })} />
       </View>
+      <VolumeEnvelopeControls clip={clip} currentPlaybackTime={currentPlaybackTime} onChange={onChange} />
       <View style={[clipStyles.section, { borderColor: colors.border }]}>
         <Text accessibilityRole="header" style={labelStyle}>3バンドEQ</Text>
         <EqResponseGraph eq={eq} />
@@ -472,7 +576,7 @@ export function AudioToolsPanel({
     <ScrollView style={{ flex: 1 }} nestedScrollEnabled showsVerticalScrollIndicator={false}>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>音声ツール</Text>
-        <ClipAudioControls clip={selectedClip} onChange={updateSelectedClip} />
+        <ClipAudioControls clip={selectedClip} currentPlaybackTime={currentPlaybackTime} onChange={updateSelectedClip} />
 
         {/* Beat Markers */}
         <Text accessibilityRole="header" style={[styles.subLabel, { color: colors.foreground }]}>ビートマーカー</Text>

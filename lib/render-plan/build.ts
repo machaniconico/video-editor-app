@@ -1,3 +1,4 @@
+import { buildVolumeEnvelopeDuckPoints, sanitizeVolumeKeyframes, type VolumeKeyframe } from "../audio-volume-keyframes";
 import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
@@ -223,21 +224,13 @@ function attachAudioFx(
   }
 }
 
-type AudioDuckSource = Partial<Pick<TimelineClip, "autoDuck" | "autoDuckAmount">>;
-
 /** One clip's audible segments with its resolved ducking fields. */
 interface DuckGroup {
   segments: readonly AudioSegment[];
   autoDuck: unknown;
   amount: unknown;
-}
-
-function duckGroup(segments: readonly AudioSegment[], source: AudioDuckSource, fallback?: AudioDuckSource): DuckGroup {
-  return {
-    segments,
-    autoDuck: source.autoDuck ?? fallback?.autoDuck,
-    amount: source.autoDuckAmount ?? fallback?.autoDuckAmount,
-  };
+  envelope?: VolumeKeyframe[];
+  anchor: number;
 }
 
 // A group ducks when it is audible, opted in, and its amount is above zero.
@@ -248,13 +241,20 @@ function ducks(group: DuckGroup): boolean {
 
 // The finest knot count at which every segment of the group fits; the points go on the segments not left at 1.
 function attachAudioDuck(group: DuckGroup, speech: ReturnType<typeof normalizeDuckSpeech>): void {
-  if (!ducks(group) || speech.length === 0) return;
+  const automatic = speech.length > 0 && ducks(group);
+  if (!automatic && !group.envelope) return;
   const amount = normalizeDuckAmount(group.amount);
   for (const steps of DUCK_STEPS) {
-    const results = group.segments.map((segment) => buildDuckPoints(speech, amount, segment.start, segment.end, steps));
-    if (results.some((points) => points && points.length > MAX_DUCK_POINTS)) continue;
+    // Keep retries side-effect free until every segment fits the wire limit.
+    const results = group.segments.map(({ start, end }) => {
+      const points = automatic ? buildDuckPoints(speech, amount, start, end, steps) : undefined;
+      return (group.envelope && buildVolumeEnvelopeDuckPoints(group.envelope, group.anchor, start, end, points))
+        ?? { peak: 1, points };
+    });
+    if (results.some(({ points }) => points && points.length > MAX_DUCK_POINTS)) continue;
     group.segments.forEach((segment, index) => {
-      const points = results[index];
+      const { points, peak } = results[index];
+      if (group.envelope) segment.gain = Math.min(MAX_NATIVE_AUDIO_VOLUME, segment.gain * peak);
       if (points) segment.duck = { points };
     });
     return;
@@ -666,6 +666,18 @@ function compilePlan(
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const audioLayers: AudioLayer[] = [];
   const duckGroups: DuckGroup[] = [];
+  function collectAudioGroup(segments: AudioSegment[], clip?: TimelineClip, linked?: TimelineClip) {
+    attachAudioFx(segments, clip ?? {}, skip, linked);
+    if (skip.has(AUDIO_DUCK_FEATURE) || !segments.length || !(segments[0].gain > 0)) return;
+    const envelope = sanitizeVolumeKeyframes(clip?.volumeKeyframes) ?? sanitizeVolumeKeyframes(linked?.volumeKeyframes);
+    if (!readDuck && !envelope) return;
+    duckGroups.push({
+      segments, envelope,
+      anchor: clip ? Math.max(0, finite(clip.timelineOffset, 0)) : segments[0].start,
+      autoDuck: readDuck ? clip?.autoDuck ?? linked?.autoDuck : undefined,
+      amount: readDuck ? clip?.autoDuckAmount ?? linked?.autoDuckAmount : undefined,
+    });
+  }
 
   // The sound of one video layer's own clips, or of their linked clips on the first audio track.
   function clipAudioSegments(segments: readonly VideoSegment[], track: Track | undefined): AudioSegment[] {
@@ -675,8 +687,7 @@ function compilePlan(
     let group: { clip: TimelineClip | undefined; linked: TimelineClip | undefined; segments: AudioSegment[] } | undefined;
     const closeGroup = () => {
       if (group) {
-        attachAudioFx(group.segments, group.clip ?? {}, skip, group.linked);
-        if (readDuck) duckGroups.push(duckGroup(group.segments, group.clip ?? {}, group.linked));
+        collectAudioGroup(group.segments, group.clip, group.linked);
       }
       group = undefined;
     };
@@ -727,8 +738,7 @@ function compilePlan(
         pieces = segment ? [segment] : [];
       }
       if (pieces.length === 0) continue;
-      attachAudioFx(pieces, clip, skip);
-      if (readDuck) duckGroups.push(duckGroup(pieces, clip));
+      collectAudioGroup(pieces, clip);
 
       // A ramped clip's pieces stay together on the layer chosen for the first one.
       const layer = layers.find((segments) => segments[segments.length - 1].end <= pieces[0].start);
@@ -765,8 +775,8 @@ function compilePlan(
   }
 
   // Legacy `bgmTrack` and `voiceOvers` have no ducking fields, so they never form a group.
-  if (duckActive) {
-    const speech = normalizeDuckSpeech((options.duck as { speech?: unknown } | null)?.speech);
+  if (duckGroups.length) {
+    const speech = duckActive ? normalizeDuckSpeech((options.duck as { speech?: unknown } | null)?.speech) : [];
     for (const group of duckGroups) attachAudioDuck(group, speech);
   }
 

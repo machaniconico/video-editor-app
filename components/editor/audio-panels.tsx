@@ -2,6 +2,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { useVuMeterLevels, VuMeterBar } from "./vu-meter";
+import { createVuBallisticsState } from "@/lib/vu-meter";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { TimelineTrack, LoudnessTarget } from "@/lib/editor-context";
@@ -31,16 +33,19 @@ type AudioPanelProps = {
 
 type AudioMixerPanelProps = AudioPanelProps & {
   tracks: TimelineTrack[];
+  currentPlaybackTime?: number;
   setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
 };
 
-export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks }: AudioMixerPanelProps) {
+export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks, currentPlaybackTime }: AudioMixerPanelProps) {
+  const meters = useVuMeterLevels(tracks, currentPlaybackTime);
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
   const allTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>オーディオミキサー</Text>
+        <VuMeterBar testID="vu-meter-master" label="マスター（推定）" colors={colors} {...meters.master} />
 
         {allTracks.length === 0 && (
           <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 16 }}>音声トラックがありません</Text>
@@ -58,6 +63,9 @@ export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks }: 
                 <Text style={{ color: track.isSolo ? colors.warning : colors.muted, fontSize: 11, fontWeight: "700" }}>{track.isSolo ? "SOLO" : "S"}</Text>
               </Pressable>
             </View>
+
+            <VuMeterBar testID={`vu-meter-track-${track.id}`} label={track.label} colors={colors}
+              {...(meters.tracks[track.id] ?? createVuBallisticsState())} />
 
             {/* Volume fader */}
             <View style={styles.sliderRow}>

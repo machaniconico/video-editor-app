@@ -841,6 +841,7 @@ export interface TimelineClip {
   speed: number;
   /** Volume (0-1) */
   volume: number;
+  volumeKeyframes?: import("./audio-volume-keyframes").VolumeKeyframe[];
   /** Clip-local audio fades, in seconds. */
   audioFadeIn?: number;
   audioFadeOut?: number;

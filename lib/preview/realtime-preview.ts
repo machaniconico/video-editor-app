@@ -4,7 +4,7 @@
  */
 import type { VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
-import { PlanError, type RenderPlan } from "../render-plan";
+import { AUDIO_DUCK_FEATURE, PlanError, type RenderPlan } from "../render-plan";
 import { clampTimeUs, isAtEnd } from "./preview-session-math";
 
 // ---------------------------------------------------------------------------
@@ -72,17 +72,32 @@ export function buildRealtimePreviewPlan(
   project: VideoProject,
   deps: { buildPlan: BuildPlanFn; capabilities: readonly string[] },
 ): RealtimePreviewPlan {
+  function buildFailure(error: unknown): RealtimePreviewPlan {
+    const reason = error instanceof PlanError ? PLAN_ERROR_REASONS[error.code] : undefined;
+    return { ok: false, reason: reason ?? "build-error", missing: [] };
+  }
+
   let plan: RenderPlan;
   try {
     plan = deps.buildPlan(project, REALTIME_PREVIEW_SETTINGS, { omit: REALTIME_PREVIEW_OMIT });
   } catch (error) {
-    const reason = error instanceof PlanError ? PLAN_ERROR_REASONS[error.code] : undefined;
-    return { ok: false, reason: reason ?? "build-error", missing: [] };
+    return buildFailure(error);
   }
   try {
-    const requires = previewRequires(plan);
+    let requires = previewRequires(plan);
     const capabilities = new Set(stringList(deps.capabilities));
-    const missing = requires.filter((name) => !capabilities.has(name));
+    let missing = requires.filter((name) => !capabilities.has(name));
+    if (missing.length === 1 && missing[0] === AUDIO_DUCK_FEATURE) {
+      try {
+        plan = deps.buildPlan(project, REALTIME_PREVIEW_SETTINGS, {
+          omit: [...REALTIME_PREVIEW_OMIT, AUDIO_DUCK_FEATURE],
+        });
+      } catch (error) {
+        return buildFailure(error);
+      }
+      requires = previewRequires(plan);
+      missing = requires.filter((name) => !capabilities.has(name));
+    }
     if (missing.length > 0) return { ok: false, reason: "missing-features", missing };
     const planJson = JSON.stringify({ ...plan, texts: [] });
     return { ok: true, plan, planJson, durationSec: plan.output.durationSec, fps: plan.output.fps, requires };

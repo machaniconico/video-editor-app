@@ -1,3 +1,4 @@
+import { sanitizeVolumeKeyframes, sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
 import type { CompoundClipData, TimelineClip, TimelineTrack } from "./editor-context";
 import { sliceKeyframesForSubclip } from "./keyframe-split";
 import {
@@ -207,6 +208,14 @@ function expand(window: CompoundTimelineClip, used: Set<string>): TimelineClip[]
         ? { ...frame, time: Math.min(Number.MAX_VALUE, frame.time / window.speed) }
         : frame);
     } else next.keyframes = keyframes;
+    if (headCut || tailCut || window.speed !== 1) {
+      const envelope = headCut || tailCut
+        ? sliceVolumeKeyframesForSubclip(clip.volumeKeyframes, head, visibleEnd - visibleStart)
+        : sanitizeVolumeKeyframes(clip.volumeKeyframes);
+      if (!envelope) delete next.volumeKeyframes;
+      else next.volumeKeyframes = window.speed === 1 ? envelope
+        : envelope.map((key) => ({ ...key, time: key.time / window.speed }));
+    }
     if (headCut) delete next.transition;
     else if (isRecord(next.transition) && window.speed !== 1 && Number.isFinite(next.transition.duration)) {
       next.transition = { ...next.transition, duration: Math.min(Number.MAX_VALUE, next.transition.duration / window.speed) };

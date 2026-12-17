@@ -163,7 +163,7 @@ export function renderEditorToolPanel({
     case "sticker":
       return <StickerPanel {...apply} {...sticker} />;
     case "mixer":
-      return <AudioMixerPanel {...apply} tracks={tracks} setTracks={setTracks} />;
+      return <AudioMixerPanel {...apply} currentPlaybackTime={currentPlaybackTime} tracks={tracks} setTracks={setTracks} />;
     case "mask": {
       const track = clip && tracks.find((item) => item.clips.includes(clip));
       return <MaskPanel {...apply} clip={clip} selectedClipId={selectedClipId} updateSelectedClip={updateSelectedClip}
