@@ -1171,16 +1171,74 @@ async function runReverseCase(dir: Directory, native: KeyNative, name: string) {
   }
 }
 
-function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "reverse" }) {
+const proxyCases = [
+  { id: "PX-DV-01", name: "balanced", input: "av.mp4", resolution: 720, quality: "balanced" },
+  { id: "PX-DV-02", name: "fast", input: "av.mp4", resolution: 480, quality: "fast" },
+  { id: "PX-DV-03", name: "portrait", input: "rotated.mp4", resolution: 720, quality: "balanced" },
+  { id: "PX-DV-04", name: "silent", input: "silent.mp4", resolution: 720, quality: "balanced" },
+  { id: "PX-DV-05", name: "cancel", input: "long.mp4", resolution: 720, quality: "balanced" },
+] as const;
+
+async function runProxyCase(dir: Directory, native: KeyNative, name: string) {
+  const entry = proxyCases.find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`Unknown proxy DV case ${name}`);
+  const { transcodeProxy, proxyVersion } = native;
+  const log = keyLog(dir, name);
+  if (log.exists) log.delete();
+  if (proxyVersion !== 1 || !transcodeProxy) {
+    log.write(JSON.stringify({ proxyVersion, error: { code: "E_UNAVAILABLE", message: "proxyVersion 1 is unavailable" } }));
+    return;
+  }
+
+  const transcode = transcodeProxy.bind(native);
+  const runId = `proxy_dv_${name}_${Date.now()}`;
+  async function attempt(spec: (typeof proxyCases)[number], jobId: string) {
+    const source = new File(dir, spec.input);
+    const output = new File(Paths.cache, `${jobId}.mp4`);
+    const partial = new File(Paths.cache, `${jobId}.partial.mp4`);
+    let settled = false;
+    let cancelRequested = false;
+    let partialBytesAtCancel = 0;
+    let cancelError: ReturnType<typeof errorRecord> | undefined;
+    const pending = transcode(source.uri, output.uri, spec.resolution, spec.quality, jobId)
+      .then((result) => ({ result, error: undefined }), (error: unknown) => ({ result: undefined, error: errorRecord(error) }))
+      .finally(() => { settled = true; });
+    if (spec.name === "cancel") {
+      // Wait for the muxer to write media so cancellation exercises partial-file cleanup.
+      while (!settled && !(partialBytesAtCancel = partial.size ?? 0)) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      if (!settled) {
+        cancelRequested = true;
+        try { await native.cancel(jobId); } catch (error) { cancelError = errorRecord(error); }
+      }
+    }
+    const outcome = await pending;
+    return { ...outcome, jobId, output: output.name, outputExists: output.exists, partialExists: partial.exists,
+      cancelRequested, partialBytesAtCancel, cancelError };
+  }
+
+  const primary = await attempt(entry, runId);
+  const cancelledCleanly = primary.cancelRequested && primary.error?.code === "E_CANCELLED" && !primary.outputExists;
+  const completed = primary.result && primary.outputExists && primary.result.sizeBytes > 0;
+  const retry = entry.name === "cancel" && !primary.partialExists && !primary.cancelError && (cancelledCleanly || completed)
+    ? await attempt(proxyCases[0], `${runId}_retry`)
+    : undefined;
+  log.write(JSON.stringify({ id: entry.id, proxyVersion, primary, retry }, null, 2));
+}
+
+function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "reverse" | "proxy" }) {
   const native = NativeExport;
   const colors = useColors();
-  const { run: requestedCase } = useLocalSearchParams<{ run?: string }>();
+  const { run: requestedCase, fixture } = useLocalSearchParams<{ run?: string; fixture?: string }>();
   const lastRequested = useRef<string | undefined>(undefined);
   const [running, setRunning] = useState<string | null>(null);
   const [status, setStatus] = useState(planSet
     ? planSet === "reverse"
       ? "Documents/dv-reverse に逆再生検証フィクスチャを配置してください。"
-      : planSet === "adjust"
+      : planSet === "proxy"
+        ? "Documents/dv-proxy に av.mp4、rotated.mp4、silent.mp4、long.mp4 を配置してください。"
+        : planSet === "adjust"
         ? "Documents/dv-adjust に counter.mp4、tone_a.mp4、tone_b.mp4、short_video.mp4 を配置してください。"
         : `Documents/dv-${planSet} に ${planSet === "sticker" ? "white.mp4" : planSet === "audio-fx" ? "tones.mp4" : planSet === "audio-duck" ? "voice.mp4・bed.m4a・silent.mp4" : planSet === "chroma" ? "chroma.mp4" : planSet === "blur" ? "mask-quad.mp4" : planSet === "mask" ? "mask-quad.mp4・mask-base.mp4・chroma.mp4" : planSet === "blend" ? "blend-*.mp4" : planSet === "layer-multi" ? "layer-*.mp4 と chroma.mp4" : "quad.mp4"} を配置してください。`
     : "Documents/dv-key に white.mp4、quad.mp4、quad_short.mp4 を配置してください。");
@@ -1210,10 +1268,15 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     setRunning(name);
     setStatus(`${name} · 実行中…`);
     try {
-      const dir = planSet ? new Directory(Paths.document, `dv-${planSet}`) : keyDirectory();
+      let dir = planSet ? new Directory(Paths.document, `dv-${planSet}`) : keyDirectory();
+      if (planSet === "proxy" && typeof fixture === "string" && /^[a-z0-9]+$/.test(fixture)) {
+        dir = new Directory(dir, fixture);
+      }
       dir.create({ idempotent: true, intermediates: true });
       if (planSet === "reverse") {
         await runReverseCase(dir, native, name);
+      } else if (planSet === "proxy") {
+        await runProxyCase(dir, native, name);
       } else if (planSet) {
         await runPlanCase(dir, native, planSet, name);
       } else {
@@ -1239,7 +1302,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     }
   }
 
-  const vectors = planSet && planSet !== "reverse" ? planVectors[planSet] : keyVectors;
+  const vectors = planSet && planSet !== "reverse" && planSet !== "proxy" ? planVectors[planSet] : keyVectors;
   const title = {
     key: "透明度キーフレーム検証",
     transform: "変形キーフレーム検証",
@@ -1255,10 +1318,11 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
     blur: "ぼかし・モザイク書き出し検証",
     adjust: "調整レイヤー書き出し検証",
     reverse: "逆再生書き出し検証",
+    proxy: "プロキシ変換検証",
   }[planSet ?? "key"];
   const buttons = planSet === "reverse"
     ? [...(reverseVectors?.directCases ?? []), ...(reverseVectors?.exportCases ?? [])]
-    : [...vectors.cases, ...vectors.frameCases];
+    : planSet === "proxy" ? proxyCases : [...vectors.cases, ...vectors.frameCases];
   useEffect(() => {
     if (!native || !requestedCase || requestedCase === lastRequested.current || resumeFailed || (planSet && runningMeasurement)) return;
     if (buttons.some((entry) => entry.name === requestedCase)) {
@@ -1302,6 +1366,7 @@ function KeyVerifyScreen({ planSet }: { planSet?: keyof typeof planVectors | "re
 export default function DVExportScreen() {
   const { set } = useLocalSearchParams<{ set?: string }>();
   if (!__DEV__ || (Platform.OS !== "android" && Platform.OS !== "ios")) return null;
+  if (set === "proxy") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "trans-motion" || set === "transition-motion") return <KeyVerifyScreen key="trans-motion" planSet="trans-motion" />;
   if (set === "audio-fx" || set === "audio-duck" || set === "chroma" || set === "layer-multi" || set === "blend" || set === "mask") return <KeyVerifyScreen key={set} planSet={set} />;
   if (set === "adjust") return <KeyVerifyScreen key={set} planSet={set} />;
