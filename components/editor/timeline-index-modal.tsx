@@ -1,7 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { ThemeColorPalette } from "@/constants/theme";
 import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
@@ -36,7 +35,7 @@ export function TimelineIndexModal({ colors, tracks, textOverlays, markers, onCl
   };
   return (
     <Modal visible onRequestClose={onClose} supportedOrientations={["portrait", "landscape"]}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === "ios" ? 48 : 16, paddingBottom: 16 }} accessibilityViewIsModal onAccessibilityEscape={onClose}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.body}>
           <View style={s.line}>
             <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 18, fontWeight: "600", flex: 1 }}>タイムライン索引</Text>
@@ -102,7 +101,7 @@ export function TimelineIndexModal({ colors, tracks, textOverlays, markers, onCl
             )}
           />
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

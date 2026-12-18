@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/use-colors";
 import { readableAccentOn } from "@/lib/editor-layout";
 
@@ -33,14 +33,14 @@ export function MultiSelectBar({ count, onClear, onDone, onDelete, onShift, onMu
         {button("全解除", count ? onClear : undefined)}
         {button("完了", onDone, accent)}
       </View>
-      <ScrollView horizontal contentContainerStyle={s.row} style={{ flexGrow: 0 }}>
+      <View style={[s.row, { flexWrap: "wrap" }]}>
         {button("-0.5s", count ? () => onShift(-0.5) : undefined, colors.foreground, "0.5秒左へ移動")}
         {button("+0.5s", count ? () => onShift(0.5) : undefined, colors.foreground, "0.5秒右へ移動")}
         {button("ミュート", count ? onMute : undefined)}
         {button("属性ペースト", count ? onPaste : undefined)}
         {button("削除", count ? () => onDelete(false) : undefined, danger)}
         {button("リップル削除", count ? () => onDelete(true) : undefined, danger, "リップル削除、後続クリップを左に詰める")}
-      </ScrollView>
+      </View>
     </View>
   );
 }
