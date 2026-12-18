@@ -23,6 +23,7 @@ import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar"
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
 import { MissingMediaBanner } from "@/components/editor/missing-media-banner";
 import { buildRelinkSyncPayload, collectProjectMediaRefs, defaultCheckMediaExists, detectMissingMedia, pickReplacementMedia, type MediaRef } from "@/lib/media-relink";
+import { loadProxyState, resolvePlaybackUri, type ProxyState } from "@/lib/proxy-media";
 import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
@@ -258,8 +259,31 @@ export default function EditorScreen() {
     }, [])
   );
 
-  // Video player
-  const player = useVideoPlayer(project?.videoUri ?? "", (p) => {
+  // Only the two playback surfaces see these copies. Paused frames, edits and exports use originals.
+  const [proxies, setProxies] = useState<ProxyState | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    async function refresh() {
+      const { config, entries } = await loadProxyState();
+      const available: ProxyState["entries"] = Object.create(null);
+      if (config.enabled) {
+        for (const source of mediaUriKey.split("\n")) {
+          const entry = entries[source];
+          if (entry && await defaultCheckMediaExists(entry.proxyUri)) available[source] = entry;
+        }
+      }
+      if (active) setProxies(config.enabled && Object.keys(available).length > 0 ? { config, entries: available } : null);
+    }
+    void refresh().catch(() => { if (active) setProxies(null); });
+    return () => { active = false; };
+  }, [mediaUriKey]));
+  const playbackUri = useCallback((uri: string) => proxies
+    ? resolvePlaybackUri(uri, proxies.config, proxies.entries) : uri, [proxies]);
+  const previewTracks = useMemo(() => !proxies ? playbackTracks : playbackTracks.map(track =>
+    track.type !== "video" ? track : {
+      ...track, clips: track.clips.map(clip => ({ ...clip, sourceUri: playbackUri(clip.sourceUri) })),
+    }), [playbackTracks, playbackUri, proxies]);
+  const player = useVideoPlayer(playbackUri(project?.videoUri ?? ""), (p) => {
     p.loop = true;
     // Initial settings will be applied by useEffect after mount
   });
@@ -358,7 +382,13 @@ export default function EditorScreen() {
     [project, compareMode],
   );
   const previewProject = compareMode === "before" ? bypassedPreviewProject ?? project : project;
-  const realtime = useRealtimePreview(previewProject);
+  const playbackProject = useMemo(() => !proxies || !previewProject ? previewProject : {
+    ...previewProject,
+    videoUri: playbackUri(previewProject.videoUri),
+    tracks: previewTracks,
+    frameSlots: previewProject.frameSlots?.map(slot => ({ ...slot, videoUri: playbackUri(slot.videoUri) })),
+  }, [previewProject, playbackUri, previewTracks, proxies]);
+  const realtime = useRealtimePreview(playbackProject);
   const surfaceRouting = previewRouting(realtime.state, isPlaying);
   // The split view needs the expo VideoView (ungraded) under the graded paused frame, so it never
   // runs on the native surface: fall back to the expo path while comparing.
@@ -379,7 +409,7 @@ export default function EditorScreen() {
     transportMap, timing, timeUnreadable, seekToStart,
     seekToTimelineTime: seekFallback, stepFrame: stepFallback, togglePlay: toggleFallback,
   } = useEditorPlayback({
-    player, isPlaying, transport, project, tracks: playbackTracks,
+    player, isPlaying, transport, project: playbackProject, tracks: previewTracks,
     currentPlaybackTime, setCurrentPlaybackTime, suspended: nativePreview,
   });
   initializePreviewRef.current = () => {

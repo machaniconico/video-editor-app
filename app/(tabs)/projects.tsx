@@ -12,6 +12,7 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 
+import { MediaStorageModal } from "@/components/editor/media-storage-modal";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
@@ -30,6 +31,7 @@ export default function ProjectsScreen() {
   const colors = useColors();
   const router = useRouter();
   const { state, dispatch, loadProjects, removeProject, upsertProject } = useEditor();
+  const [storageOpen, setStorageOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
@@ -174,22 +176,39 @@ export default function ProjectsScreen() {
               {state.projects.length} 件
             </Text>
           </View>
-          <Pressable
-            onPress={() => void restoreFromJson()}
-            disabled={restoring}
-            accessibilityRole="button"
-            accessibilityLabel="バックアップ JSON からプロジェクトを復元"
-            accessibilityState={{ disabled: restoring, busy: restoring }}
-            style={({ pressed }) => [
-              styles.restoreBtn,
-              { borderColor: colors.border, backgroundColor: colors.surface },
-              pressed && { opacity: 0.6 },
-              restoring && { opacity: 0.5 },
-            ]}
-          >
-            <IconSymbol name="square.and.arrow.down" size={18} color={colors.primary} />
-            <Text style={[styles.restoreText, { color: colors.foreground }]}>JSON復元</Text>
-          </Pressable>
+          <View style={styles.actions}>
+            <Pressable
+              onPress={() => setStorageOpen(true)}
+              disabled={state.isLoading || restoring}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: state.isLoading || restoring }}
+              style={({ pressed }) => [
+                styles.restoreBtn,
+                { borderColor: colors.border, backgroundColor: colors.surface },
+                (pressed || state.isLoading || restoring) && { opacity: 0.5 },
+              ]}
+            >
+              <IconSymbol name="archivebox.fill" size={18} color={colors.primary} />
+              <Text style={[styles.restoreText, { color: colors.foreground }]}>ストレージ</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void restoreFromJson()}
+              disabled={restoring}
+              accessibilityRole="button"
+              accessibilityLabel="バックアップ JSON からプロジェクトを復元"
+              accessibilityState={{ disabled: restoring, busy: restoring }}
+              style={({ pressed }) => [
+                styles.restoreBtn,
+                { borderColor: colors.border, backgroundColor: colors.surface },
+                pressed && { opacity: 0.6 },
+                restoring && { opacity: 0.5 },
+              ]}
+            >
+              <IconSymbol name="square.and.arrow.down" size={18} color={colors.primary} />
+              <Text style={[styles.restoreText, { color: colors.foreground }]}>JSON復元</Text>
+            </Pressable>
+          </View>
+          {storageOpen && <MediaStorageModal onClose={() => setStorageOpen(false)} />}
         </View>
 
         {state.projects.length === 0 ? (
@@ -221,7 +240,9 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 20,
   },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   header: {
+    flexWrap: "wrap",
     paddingTop: 8,
     paddingBottom: 20,
     flexDirection: "row",
@@ -230,7 +251,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   headerTitle: {
-    flexShrink: 1,
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "baseline",
     gap: 12,
@@ -242,7 +263,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     borderRadius: 22,
     borderWidth: 1,
   },
