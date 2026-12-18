@@ -1,0 +1,129 @@
+import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { compoundSpeedRange } from "./compound-clips";
+import { clipTimelineDuration } from "./direct-keyframe-edit";
+import { sanitizeClipTiming } from "./timeline-seek";
+
+type Tracks = readonly TimelineTrack[];
+type Selection = ReadonlySet<string>;
+
+export function toggleClipSelection(selected: Selection, clipId: string): Set<string> {
+  const next = new Set(selected);
+  if (!next.delete(clipId)) next.add(clipId);
+  return next;
+}
+
+export function selectTrackClips(tracks: Tracks, trackId: string): Set<string> {
+  return new Set(tracks.find(track => track.id === trackId)?.clips.map(clip => clip.id));
+}
+
+// Half-open intervals exclude clips that only touch a boundary.
+export function selectClipsInTimeRange(tracks: Tracks, startSec: number, endSec: number): Set<string> {
+  const ids = new Set<string>();
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec >= endSec) return ids;
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      const start = sanitizeClipTiming(clip).timelineOffset;
+      const duration = clipTimelineDuration(clip);
+      if (duration > 0 && start < endSec && start + duration > startSec) ids.add(clip.id);
+    }
+  }
+  return ids;
+}
+
+export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {
+  const ids = new Set<string>();
+  for (const track of tracks) {
+    for (const clip of track.clips) if (selected.has(clip.id)) ids.add(clip.id);
+  }
+  return ids;
+}
+
+export function batchDeleteClips(tracks: Tracks, selected: Selection, options?: { ripple?: boolean }) {
+  let deletedCount = 0;
+  const result = tracks.map(track => {
+    const removed = track.clips.filter(clip => selected.has(clip.id));
+    if (!removed.length) return track;
+    deletedCount += removed.length;
+    const clips = track.clips.filter(clip => !selected.has(clip.id));
+    if (options?.ripple) {
+      // Source arrays need not be chronological. Sweep by start but retain layer order.
+      removed.sort((a, b) => a.timelineOffset - b.timelineOffset);
+      const indices = clips.map((_, i) => i).sort((a, b) => clips[a].timelineOffset - clips[b].timelineOffset);
+      let cursor = 0;
+      let shift = 0;
+      for (const index of indices) {
+        const clip = clips[index];
+        while (cursor < removed.length && removed[cursor].timelineOffset < clip.timelineOffset) {
+          shift += clipTimelineDuration(removed[cursor++]);
+        }
+        if (shift) clips[index] = { ...clip, timelineOffset: Math.max(0, clip.timelineOffset - shift) };
+      }
+    }
+    return { ...track, clips };
+  });
+  return { tracks: deletedCount ? result : tracks as TimelineTrack[], deletedCount };
+}
+
+function updateSelected(tracks: Tracks, selected: Selection, value: number,
+  edit: (clip: TimelineClip, track: TimelineTrack) => TimelineClip) {
+  let updatedCount = 0;
+  const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
+  if (!selected.size || !Number.isFinite(value)) return unchanged;
+  const result = tracks.map(track => {
+    const before = updatedCount;
+    const clips = track.clips.map(clip => {
+      if (!selected.has(clip.id)) return clip;
+      const next = edit(clip, track);
+      if (next !== clip) updatedCount++;
+      return next;
+    });
+    return updatedCount === before ? track : { ...track, clips };
+  });
+  return updatedCount ? { tracks: result, updatedCount } : unchanged;
+}
+
+export function batchShiftClips(tracks: Tracks, selected: Selection, deltaSec: number) {
+  if (!deltaSec) return { tracks: tracks as TimelineTrack[], movedCount: 0 };
+  const result = updateSelected(tracks, selected, deltaSec, clip => {
+    const timelineOffset = Math.max(0, clip.timelineOffset + deltaSec);
+    return timelineOffset === clip.timelineOffset ? clip : { ...clip, timelineOffset };
+  });
+  return { tracks: result.tracks, movedCount: result.updatedCount };
+}
+
+export function batchSetClipVolume(tracks: Tracks, selected: Selection, volume: number) {
+  const clamped = Math.min(2, Math.max(0, volume));
+  return updateSelected(tracks, selected, volume, clip =>
+    clip.volume === clamped ? clip : { ...clip, volume: clamped });
+}
+
+export function batchSetClipSpeed(tracks: Tracks, selected: Selection, speed: number) {
+  return updateSelected(tracks, selected, speed, (clip, track) => {
+    if (track.type !== "video") return clip;
+    const { min, max } = clip.compound ? compoundSpeedRange(clip) : { min: 0.25, max: 4 };
+    const clamped = Math.min(max, Math.max(min, speed));
+    if (clamped === clip.speed && !clip.speedRamp && !clip.speedCurve) return clip;
+    const next = { ...clip, speed: clamped };
+    delete next.speedRamp;
+    delete next.speedCurve;
+    return next;
+  });
+}
+
+// IDs are only unique within a track. Keep the UI selection scoped through dispatch.
+export type TrackSelection = ReadonlyMap<string, Selection>;
+
+export function applyTrackSelection(tracks: Tracks, selection: TrackSelection,
+  edit: (tracks: Tracks, ids: Selection) => { tracks: TimelineTrack[] } &
+    ({ updatedCount: number } | { deletedCount: number } | { movedCount: number })) {
+  let count = 0;
+  const result = tracks.map(track => {
+    const ids = selection.get(track.id);
+    if (!ids?.size) return track;
+    const result = edit([track], ids);
+    count += "deletedCount" in result ? result.deletedCount :
+      "movedCount" in result ? result.movedCount : result.updatedCount;
+    return result.tracks[0];
+  });
+  return { tracks: count ? result : tracks as TimelineTrack[], count };
+}

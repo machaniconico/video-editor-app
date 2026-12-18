@@ -22,11 +22,12 @@ type Props = {
   colors: ThemeColorPalette;
   copied: CopiedClipAttributes;
   track: TimelineTrack;
+  selectionCount?: number;
   onCancel: () => void;
   onApply: (categories: AttributeCategory[], others: boolean) => void;
 };
 
-export function PasteAttributesModal({ colors, copied, track, onCancel, onApply }: Props) {
+export function PasteAttributesModal({ colors, copied, track, selectionCount, onCancel, onApply }: Props) {
   const available = availableAttributeCategories(copied).filter((key) => supportsAttribute(track.type, key));
   const [selected, setSelected] = useState(available);
   const [others, setOthers] = useState(false);
@@ -78,10 +79,12 @@ export function PasteAttributesModal({ colors, copied, track, onCancel, onApply 
               setSelected((prev) => prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key])
             ))}
             <Text accessibilityRole="header" style={[ink, s.heading, { marginTop: 16, marginBottom: 4 }]}>適用対象</Text>
-            <View accessibilityRole="radiogroup" accessibilityLabel="適用対象">
+            {selectionCount !== undefined ? (
+              <Text style={ink}>選択中の{selectionCount}件（対応する属性のみ）</Text>
+            ) : <View accessibilityRole="radiogroup" accessibilityLabel="適用対象">
               {option("選択中のクリップ", !others, () => setOthers(false), true)}
               {option(`同トラックの他クリップすべて（${count}件）`, others, () => setOthers(true), true, !count)}
-            </View>
+            </View>}
           </ScrollView>
           <View style={[s.bar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: 12 }]}>
             <Pressable accessibilityRole="button" onPress={onCancel} style={[s.button, s.action]}>

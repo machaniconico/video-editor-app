@@ -1,0 +1,151 @@
+import { describe, expect, it, vi } from "vitest";
+import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
+import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
+import {
+  applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
+  pruneSelection, selectClipsInTimeRange, selectTrackClips, toggleClipSelection,
+} from "../lib/multi-select";
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async () => null, setItem: async () => undefined },
+}));
+
+function clip(id: string, timelineOffset = 0, extra: Partial<TimelineClip> = {}): TimelineClip {
+  return { id, name: id, sourceUri: "file://" + id, duration: 10, trimStart: 1, trimEnd: 5,
+    timelineOffset, speed: 1, volume: 1, ...extra };
+}
+
+function row(type: TimelineTrack["type"], ...clips: TimelineClip[]): TimelineTrack {
+  return { type, clips, id: type, label: type, color: "#fff", volume: 1, isMuted: false, isSolo: false };
+}
+
+const ids = (...values: string[]) => new Set(values);
+const points = [{ position: 0, speed: 2 }, { position: 1, speed: 2 }];
+const ramp = clip("a", 1, { speedRamp: { preset: "custom", points } });
+const tracks = [row("video", ramp, clip("b", 3)), row("audio", clip("c", 2)), row("bgm", clip("d", 7))];
+
+describe("clip selection", () => {
+  it("toggles on a copy, selects one track and prunes missing IDs", () => {
+    const original = selectTrackClips(tracks, "video");
+    expect(original).toEqual(ids("a", "b"));
+    expect(selectTrackClips(tracks, "missing")).toEqual(ids());
+    const next = toggleClipSelection(original, "a");
+    expect(toggleClipSelection(next, "c")).toEqual(ids("b", "c"));
+    expect(next).toEqual(ids("b"));
+    expect(original).toEqual(ids("a", "b"));
+    expect(pruneSelection(tracks, ids("b", "c", "gone"))).toEqual(ids("b", "c"));
+    expect(pruneSelection([], original)).toEqual(ids());
+  });
+
+  it("uses visible half-open spans across tracks including ramps, trims and speed", () => {
+    expect(selectClipsInTimeRange(tracks, 1, 2)).toEqual(ids("a"));
+    expect(selectClipsInTimeRange(tracks, 3, 7)).toEqual(ids("b", "c"));
+    expect(selectClipsInTimeRange(tracks, 2.9, 3.1)).toEqual(ids("a", "b", "c"));
+    const short = row("video", clip("fast", 1, { speed: 4 }), clip("empty", 3, { trimEnd: 1 }));
+    expect(selectClipsInTimeRange([short], 2, 4)).toEqual(ids());
+  });
+
+  it.each([[1, 1], [4, 2], [NaN, 3], [0, Infinity], [-Infinity, 1]])("rejects %s to %s", (a, b) => {
+    expect(selectClipsInTimeRange(tracks, a, b)).toEqual(ids());
+  });
+});
+
+describe("batch edits", () => {
+  it.each([ids(), ids("gone")])("preserves references for no targets %s", selected => {
+    expect(batchDeleteClips(tracks, selected, { ripple: true }).tracks).toBe(tracks);
+    expect(batchShiftClips(tracks, selected, 1).tracks).toBe(tracks);
+    expect(batchSetClipVolume(tracks, selected, 0).tracks).toBe(tracks);
+    expect(batchSetClipSpeed(tracks, selected, 2).tracks).toBe(tracks);
+  });
+
+  it("deletes without shifting or copying unaffected clips", () => {
+    const result = batchDeleteClips(tracks, ids("a", "d"));
+    expect(result.deletedCount).toBe(2);
+    expect(result.tracks[0].clips[0]).toBe(tracks[0].clips[1]);
+    expect(result.tracks[1]).toBe(tracks[1]);
+    expect(result.tracks[2].clips).toEqual([]);
+    expect(tracks[0].clips[0]).toBe(ramp);
+  });
+
+  it("sums earlier durations per track regardless of array order and clamps overlaps", () => {
+    const video = row("video", clip("end", 12), clip("early"), clip("fast", 6, { speed: 4 }), ramp, clip("mid", 4));
+    const audio = row("audio", clip("later", 2), clip("drop", 1), clip("same", 1));
+    const result = batchDeleteClips([video, audio], ids("fast", "a", "drop"), { ripple: true });
+    expect(result.deletedCount).toBe(3);
+    expect(result.tracks.map(track => track.clips.map(c => c.timelineOffset))).toEqual([[9, 0, 2], [0, 1]]);
+    expect(video.clips[0].timelineOffset).toBe(12);
+    expect(result.tracks[0].clips[1]).toBe(video.clips[1]);
+  });
+
+  it.each([Infinity, -Infinity, NaN])("ignores nonfinite %s", value => {
+    expect(batchShiftClips(tracks, ids("a"), value).tracks).toBe(tracks);
+    expect(batchSetClipVolume(tracks, ids("a"), value).tracks).toBe(tracks);
+    expect(batchSetClipSpeed(tracks, ids("a"), value).tracks).toBe(tracks);
+  });
+
+  it("moves independently, counts actual changes and clamps at zero", () => {
+    expect(batchShiftClips(tracks, ids("a"), 0).tracks).toBe(tracks);
+    const result = batchShiftClips(tracks, ids("a", "c"), -1.5);
+    expect(result.movedCount).toBe(2);
+    expect(result.tracks[0].clips[0].timelineOffset).toBe(0);
+    expect(result.tracks[1].clips[0].timelineOffset).toBe(0.5);
+    expect(batchShiftClips(result.tracks, ids("a"), -1).tracks).toBe(result.tracks);
+    expect(ramp.timelineOffset).toBe(1);
+  });
+
+  it.each([[-1, 0], [0.5, 0.5], [3, 2]])("sets volume %s across media", (value, expected) => {
+    const result = batchSetClipVolume(tracks, ids("b", "c", "d"), value);
+    expect(result.updatedCount).toBe(3);
+    expect(result.tracks.map(track => track.clips.at(-1)?.volume)).toEqual([expected, expected, expected]);
+    expect(batchSetClipVolume(result.tracks, ids("b"), expected).tracks).toBe(result.tracks);
+  });
+
+  it.each([[-1, 0.25, 0.5], [10, 4, 2]])("limits constant speed %s and protects audio", (value, normal, nested) => {
+    const group = clip("g", 0, { speedCurve: { name: "custom", points }, speedRamp: ramp.speedRamp,
+      compound: { label: "group", clips: [clip("slow", 0, { speed: 0.125 }), clip("fast", 0, { speed: 8 })] } });
+    const result = batchSetClipSpeed([row("video", ramp, group), ...tracks.slice(1)], ids("a", "g", "c", "d"), value);
+    expect(result.updatedCount).toBe(2);
+    expect(result.tracks[0].clips.map(c => c.speed)).toEqual([normal, nested]);
+    expect(result.tracks[0].clips[1]).not.toHaveProperty("speedRamp");
+    expect(result.tracks[0].clips[1]).not.toHaveProperty("speedCurve");
+    expect(group.speedRamp).toBeDefined();
+    expect(result.tracks[1]).toBe(tracks[1]);
+    expect(result.tracks[2]).toBe(tracks[2]);
+  });
+
+  it("scopes paste to selected tracks even when IDs repeat", () => {
+    const rows = [row("video", clip("x")), row("audio", clip("x")), row("bgm", clip("y"))];
+    const copied = copyClipAttributes(clip("source", 0, { volume: 0, isFlippedH: true }));
+    const result = applyTrackSelection(rows, new Map([["video", ids("x")], ["bgm", ids("y")]]),
+      (subset, selected) => pasteAttributesToTracks(subset, selected, copied, ["audio", "transform"]));
+    expect(result.count).toBe(2);
+    expect(result.tracks[0].clips[0].isFlippedH).toBe(true);
+    expect(result.tracks[1]).toBe(rows[1]);
+    expect(result.tracks[2].clips[0].volume).toBe(0);
+    expect(result.tracks[2].clips[0].isFlippedH).toBeUndefined();
+  });
+
+  it("undoes one entire command at a time even after a recent edit", () => {
+    const project: VideoProject = {
+      id: "p", title: "t", videoUri: "file://a", thumbnailUri: null, duration: 15,
+      createdAt: "", updatedAt: "", trimStart: 2, trimEnd: 6, filter: null, textOverlay: null,
+      textOverlays: [], bgmTrack: null, speed: 1, frameLayout: "single", frameSlots: [], tracks,
+    };
+    const state: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, isLoading: false, activePanel: "none",
+      past: [], future: [], historyRevision: 0, openRevision: 0, projectsRevision: 0, lastSyncAt: null,
+    };
+    const selection = new Map([["video", ids("a", "b")], ["audio", ids("c")]]);
+    const shifted = editorReducer({ ...state, lastSyncAt: Date.now() }, { type: "UPDATE_TRACKS",
+      updater: prev => applyTrackSelection(prev, selection, (subset, selected) => batchShiftClips(subset, selected, 0.5)).tracks });
+    expect(shifted.past).toHaveLength(1);
+    expect(shifted.currentProject?.tracks?.[1].clips[0].timelineOffset).toBe(2.5);
+    const deleted = editorReducer(shifted, { type: "UPDATE_TRACKS",
+      updater: prev => applyTrackSelection(prev, selection, batchDeleteClips).tracks });
+    expect(deleted.past).toHaveLength(2);
+    const restored = editorReducer(deleted, { type: "UNDO" });
+    expect(restored.currentProject?.tracks).toEqual(shifted.currentProject?.tracks);
+    expect(editorReducer(restored, { type: "UNDO" }).currentProject?.tracks).toEqual(tracks);
+    expect(editorReducer(restored, { type: "REDO" }).currentProject?.tracks).toEqual(deleted.currentProject?.tracks);
+  });
+});

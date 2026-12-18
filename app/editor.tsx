@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { AccessibilityInfo, Alert, AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -14,6 +14,10 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
+import {
+  applyTrackSelection, batchDeleteClips, batchSetClipVolume, batchShiftClips,
+  pruneSelection, toggleClipSelection, type TrackSelection,
+} from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
 import { EditorPreview } from "@/components/editor/editor-preview";
@@ -176,8 +180,8 @@ export default function EditorScreen() {
   const projectTracks = project?.tracks;
   const sanitizedProjectTracks = useMemo(() => projectTracks && sanitizeCompoundClips(projectTracks), [projectTracks]);
   const tracks = sanitizedProjectTracks ?? initial?.tracks ?? EMPTY_TRACKS;
-  const setTracks = useCallback<Dispatch<SetStateAction<TimelineTrack[]>>>((updater) => {
-    dispatch({ type: "UPDATE_TRACKS", updater, fallbackTracks: derivedRef.current?.state.tracks, at: Date.now() });
+  const setTracks = useCallback((updater: SetStateAction<TimelineTrack[]>, history?: "separate") => {
+    dispatch({ type: "UPDATE_TRACKS", updater, fallbackTracks: derivedRef.current?.state.tracks, at: history === "separate" ? undefined : Date.now() });
   }, [dispatch]);
   const [adjustmentLayers, setAdjustmentLayers] = useState(initial?.adjustmentLayers);
   const playbackTracks = useMemo(() => flattenCompoundClips(tracks), [tracks]);
@@ -189,6 +193,24 @@ export default function EditorScreen() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [copiedAttributes, setCopiedAttributes] = useState<CopiedClipAttributes | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [selection, setSelection] = useState<TrackSelection | null>(null);
+  useEffect(() => {
+    setSelection(null);
+    setPasteOpen(false);
+  }, [state.openRevision]);
+  useEffect(() => {
+    setSelection(previous => {
+      if (!previous) return null;
+      const next = new Map<string, Set<string>>();
+      for (const track of tracks) {
+        const ids = previous.get(track.id);
+        if (!ids) continue;
+        const live = pruneSelection([track], ids);
+        if (live.size) next.set(track.id, live);
+      }
+      return next;
+    });
+  }, [tracks]);
   const { message, showToast, dismissToast } = useToast();
   useEffect(() => {
     if (message && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message.text);
@@ -491,8 +513,8 @@ export default function EditorScreen() {
   const { height: viewportHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const hasClipBar = useMemo(
-    () => !!selectedClipId && tracks.some((track) => track.clips.some((clip) => clip.id === selectedClipId)),
-    [tracks, selectedClipId],
+    () => !!selection || (!!selectedClipId && tracks.some((track) => track.clips.some((clip) => clip.id === selectedClipId))),
+    [tracks, selectedClipId, selection],
   );
   const budgetInput = { viewportHeight, safeAreaVertical: insets.top + insets.bottom, hasClipBar };
   const budget = computePortraitLayoutBudget({ ...budgetInput, hasActivePanel: activePanel !== "none" });
@@ -1197,21 +1219,42 @@ export default function EditorScreen() {
 
   const clipTrack = tracks.find((track) => track.clips.some((clip) => clip.id === selectedClipId));
   const maskClip = clipTrack?.clips.find((clip) => clip.id === selectedClipId);
+  const selectedTracks = selection ? tracks.filter(track => selection.get(track.id)?.size) : [];
+  const count = selectedTracks.reduce((sum, track) => sum + (selection?.get(track.id)?.size ?? 0), 0);
+  // Video supports every category. The paste helper filters unsupported fields per destination.
+  const pasteTrack = selection ? selectedTracks.find(track => track.type === "video") ?? selectedTracks[0] : clipTrack;
+  function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string) {
+    if (!selection) return;
+    const result = applyTrackSelection(tracks, selection, edit);
+    if (!result.count) {
+      showToast("変更できるクリップがありません");
+      return;
+    }
+    // A discrete command must not coalesce with adjacent edits or rapid repeat taps.
+    setTracks(prev => prev === tracks ? result.tracks : applyTrackSelection(prev, selection, edit).tracks, "separate");
+    showToast(`${result.count}件のクリップを${action}しました`, "success");
+  }
   const attributeFeedback = (
     <>
       <View accessibilityLiveRegion="polite" pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 9999 }}>
         <FeedbackToast message={message} onDismiss={dismissToast} />
       </View>
-      {pasteOpen && copiedAttributes && clipTrack && maskClip && (
+      {pasteOpen && copiedAttributes && pasteTrack && (
         <PasteAttributesModal
           colors={colors}
           copied={copiedAttributes}
-          track={clipTrack}
+          track={pasteTrack}
+          selectionCount={selection ? count : undefined}
           onCancel={() => setPasteOpen(false)}
           onApply={(categories, others) => {
+            setPasteOpen(false);
+            if (selection) {
+              commitBatch((rows, ids) => pasteAttributesToTracks(rows, ids, copiedAttributes, categories), "属性変更");
+              return;
+            }
+            if (!clipTrack || !maskClip) return;
             const ids = others ? clipTrack.clips.filter((clip) => clip.id !== maskClip.id).map((clip) => clip.id) : [maskClip.id];
             const result = pasteAttributesToTracks(tracks, new Set(ids), copiedAttributes, categories);
-            setPasteOpen(false);
             if (!result.updatedCount) return;
             setTracks(result.tracks);
             showToast(`${result.updatedCount} 件のクリップに属性を適用しました`, "success");
@@ -1328,6 +1371,28 @@ export default function EditorScreen() {
       projectVideoUri={project.videoUri}
       onSlipCommit={commitSlip}
       onSlideCommit={commitSlide}
+      onStartMultiSelect={() => {
+        selectClip(null, tracks, null);
+        setPasteOpen(false);
+        setSelection(new Map());
+      }}
+      multiSelect={selection ? {
+        count, selection,
+        toggle: (trackId, clipId) => setSelection(previous => {
+          if (!previous) return null;
+          const next = new Map(previous);
+          const ids = toggleClipSelection(next.get(trackId) ?? new Set(), clipId);
+          if (ids.size) next.set(trackId, ids);
+          else next.delete(trackId);
+          return next;
+        }),
+        onDone: () => setSelection(null),
+        onClear: () => setSelection(new Map()),
+        onDelete: ripple => commitBatch((rows, ids) => batchDeleteClips(rows, ids, { ripple }), ripple ? "リップル削除" : "削除"),
+        onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
+        onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
+        onPaste: copiedAttributes ? () => setPasteOpen(true) : undefined,
+      } : undefined}
       onNestCommit={commitNest}
       onUnnestCommit={commitUnnest}
       onTracksChange={(newTracks) => {

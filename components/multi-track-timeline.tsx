@@ -20,6 +20,9 @@ import * as Haptics from "expo-haptics";
 import Svg, { Line as SvgLine, Polygon as SvgPolygon } from "react-native-svg";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
+import { MultiSelectBar, type MultiSelectBarProps } from "@/components/editor/multi-select-bar";
+import type { TrackSelection } from "@/lib/multi-select";
+import { readableTextOn } from "@/lib/editor-layout";
 import { useColors } from "@/hooks/use-colors";
 import { compoundSpeedRange, isCompoundClip, nestClips, nestRangeIds, nestRejectionMessage, unnestClip } from "@/lib/compound-clips";
 import { pickedVideoDuration } from "@/lib/media-duration";
@@ -108,6 +111,11 @@ import {
 } from "@/lib/timeline-ruler";
 
 interface MultiTrackTimelineProps {
+  onStartMultiSelect?: () => void;
+  multiSelect?: MultiSelectBarProps & {
+    selection: TrackSelection;
+    toggle: (trackId: string, clipId: string) => void;
+  };
   tracks: TimelineTrack[];
   totalDuration: number;
   onTracksChange: (tracks: TimelineTrack[]) => void;
@@ -475,6 +483,8 @@ export function MultiTrackTimeline({
   projectVideoUri = "",
   onSlipCommit,
   onSlideCommit,
+  onStartMultiSelect,
+  multiSelect,
   onNestCommit,
   onUnnestCommit,
 }: MultiTrackTimelineProps) {
@@ -1843,14 +1853,15 @@ export function MultiTrackTimeline({
 
   const renderClip = (track: TimelineTrack, clip: TimelineClip) => {
     // Clip IDs can repeat across tracks.
-    const isSelected = bodyTrimMode
+    const isSelected = multiSelect ? !!multiSelect.selection.get(track.id)?.has(clip.id) : bodyTrimMode
       ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
       : selectedClipId === clip.id;
     const compound = isCompoundClip(clip) ? clip.compound : undefined;
     const inNestTrack = nestDraft?.trackId === track.id;
     const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
     const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
-    const ClipBody = nestDraft ? Pressable : View;
+    const picking = !!(multiSelect || nestDraft);
+    const ClipBody = picking ? Pressable : View;
     const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
     const rippleMode = ripple?.session.trackId === track.id && ripple.session.clipId === clip.id
@@ -1922,7 +1933,7 @@ export function MultiTrackTimeline({
       visualDuration,
     );
     // Handles sit on the clip body's top edge, clear of the trim handles, and only on a selected, whole clip.
-    const showFadeHandles = isSelected && !compound && !nestDraft && trimMode === "normal" && !isDragging
+    const showFadeHandles = isSelected && !compound && !picking && trimMode === "normal" && !isDragging
       && !span.endClipped && clipWidth >= FADE_HANDLE_MIN_CLIP_WIDTH && visualDuration > 0;
     const fadeBodyWidth = Math.max(0, clipWidth - HANDLE_HIT_SLOP * 2);
     const fadeHandleHit = Math.min(FADE_HANDLE_HIT, Math.max(12, fadeBodyWidth / 2));
@@ -1995,7 +2006,7 @@ export function MultiTrackTimeline({
           st.clipOuter,
           {
             left: clipLeft,
-            width: Math.max(clipWidth, (compound ? 44 : 30) + HANDLE_HIT_SLOP * 2),
+            width: multiSelect ? Math.max(44, clipWidth) : Math.max(clipWidth, (compound ? 44 : 30) + HANDLE_HIT_SLOP * 2),
           },
           isSlideTarget && { zIndex: 100 },
           isDragMove && {
@@ -2006,7 +2017,7 @@ export function MultiTrackTimeline({
         ]}
       >
         {/* Left trim handle - large hit area */}
-        {!nestDraft && <TrimHandle
+        {!picking && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { left: 0 },
@@ -2079,12 +2090,20 @@ export function MultiTrackTimeline({
               borderColor: isSelected ? track.color : `${track.color}60`,
             },
             (isDragMove || isSlideTarget) && { borderColor: track.color, borderWidth: 2 },
-            nestDraft && { marginLeft: 0, marginRight: 0 },
-            inNestRange && { borderColor: colors.foreground, borderWidth: 2 },
+            picking && { marginLeft: 0, marginRight: 0 },
+            multiSelect && isSelected && clipWidth >= 65 && { paddingLeft: 26 },
+            (inNestRange || (multiSelect && isSelected)) && { borderColor: colors.foreground, borderWidth: 2 },
             bodyTrimMode && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
             slipBlocked && st.slipBlockedClip,
           ]}
-          {...(nestDraft ? {
+          {...(multiSelect ? {
+            testID: `clip-select-${track.id}-${clip.id}`,
+            onPress: () => multiSelect.toggle(track.id, clip.id),
+            accessible: true,
+            accessibilityRole: "button" as const,
+            accessibilityLabel: track.label + "、" + clip.name,
+            accessibilityState: { selected: isSelected },
+          } : nestDraft ? {
             onPress: () => setNestDraft({ ...nestDraft, ids: nestRangeIds(track, nestDraft.anchorId, clip.id) }),
             disabled: !inNestTrack,
             focusable: inNestTrack,
@@ -2115,13 +2134,13 @@ export function MultiTrackTimeline({
             },
             onResponderTerminate: onMoveEnd,
           })}
-          {...(nestDraft || compound ? {
+          {...(!multiSelect && (nestDraft || compound) ? {
             testID: `clip-select-${track.id}-${clip.id}`,
             accessibilityLabel: selectionLabel,
             accessibilityRole: "button" as const,
             accessibilityState: nestDraft ? { disabled: !inNestTrack, selected: inNestRange } : { selected: isSelected },
           } : {})}
-          {...(Platform.OS === "web" && compound && !nestDraft ? {
+          {...(Platform.OS === "web" && compound && !picking ? {
             tabIndex: 0 as const,
             onKeyDown: (event: { nativeEvent: { key: string }; preventDefault: () => void }) => {
               if (event.nativeEvent.key !== "Enter" && event.nativeEvent.key !== " ") return;
@@ -2233,6 +2252,11 @@ export function MultiTrackTimeline({
               ))}
             </View>
           )}
+          {multiSelect && isSelected && (
+            <View pointerEvents="none" style={{ position: "absolute", left: 2, top: 2, backgroundColor: colors.foreground, borderRadius: 10 }}>
+              <IconSymbol name="checkmark" size={20} color={readableTextOn(colors.foreground)} />
+            </View>
+          )}
         </ClipBody>
 
         {/* Audio fade handles: drag along the top edge; one commit on release */}
@@ -2240,7 +2264,7 @@ export function MultiTrackTimeline({
         {showFadeHandles && renderFadeHandle("out", fadeOutHandleX)}
 
         {/* Right trim handle - large hit area */}
-        {!nestDraft && showRightHandle && <TrimHandle
+        {!picking && showRightHandle && <TrimHandle
           style={[
             st.trimHandleHitArea,
             { right: 0 },
@@ -2463,6 +2487,18 @@ export function MultiTrackTimeline({
       <View style={[st.header, { borderBottomColor: colors.border }]}>
         <View style={st.headerTitleRow}>
           <Text style={[st.headerTitle, { color: colors.foreground }]}>タイムライン</Text>
+          {onStartMultiSelect && (
+            <Pressable accessibilityRole="button" accessibilityLabel="複数選択"
+              disabled={!!nestDraft} accessibilityState={{ disabled: !!nestDraft, selected: !!multiSelect }}
+              onPress={() => {
+                if (multiSelect) return multiSelect.onDone();
+                changeTrimMode("normal");
+                onStartMultiSelect();
+              }}
+              style={({ pressed }) => [st.multiButton, { borderColor: multiSelect ? colors.foreground : colors.border, opacity: nestDraft || pressed ? 0.5 : 1 }]}>
+              <Text style={{ color: colors.foreground, fontWeight: "600" }}>複数選択</Text>
+            </Pressable>
+          )}
           {/* Only when the project runs past the platform layout limit */}
           {extent.truncated && (
             <Text
@@ -2476,7 +2512,7 @@ export function MultiTrackTimeline({
         </View>
         <View style={st.headerActions}>
           {/* Landscape has the width but not the height for a separate row */}
-          {isLandscape && renderTrimModeSwitch()}
+          {isLandscape && !multiSelect && renderTrimModeSwitch()}
           <Pressable
             onPress={toggleSnap}
             accessibilityRole="switch"
@@ -2521,7 +2557,7 @@ export function MultiTrackTimeline({
         </View>
       </View>
 
-      {(!isLandscape || slipMode) && (
+      {multiSelect ? <MultiSelectBar {...multiSelect} /> : (!isLandscape || slipMode) && (
         <View style={[st.modeRow, { borderBottomColor: colors.border }]}>
           {!isLandscape && renderTrimModeSwitch()}
           {slipMode && renderSlipControls()}
@@ -2870,7 +2906,7 @@ export function MultiTrackTimeline({
       )}
 
       {/* Selected clip controls */}
-      {!nestDraft && selectedClipId && (() => {
+      {!multiSelect && !nestDraft && selectedClipId && (() => {
         let selectedTrack: TimelineTrack | undefined;
         let selectedClip: TimelineClip | undefined;
         if (bodyTrimMode) {
@@ -3103,11 +3139,15 @@ const st = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 0.5,
   },
+  multiButton: {
+    minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: "center", borderRadius: 6, borderWidth: 1,
+  },
   headerTitle: {
     fontSize: 14,
     fontWeight: "700",
   },
   headerTitleRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
