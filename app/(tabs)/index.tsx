@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useState, useRef } from "react";
+import { useEffect, useCallback, useState } from "react";
 import {
   Text,
   View,
@@ -147,6 +147,17 @@ export default function HomeScreen() {
     [dispatch, router]
   );
 
+  const executeDelete = useCallback(
+    async (project: VideoProject) => {
+      if (Platform.OS !== "web") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      dispatch({ type: "DELETE_PROJECT", payload: project.id });
+      await removeProject(project.id);
+    },
+    [dispatch, removeProject]
+  );
+
   const confirmDelete = useCallback(
     (project: VideoProject) => {
       if (Platform.OS === "web") {
@@ -169,18 +180,7 @@ export default function HomeScreen() {
         );
       }
     },
-    []
-  );
-
-  const executeDelete = useCallback(
-    async (project: VideoProject) => {
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-      dispatch({ type: "DELETE_PROJECT", payload: project.id });
-      await removeProject(project.id);
-    },
-    [dispatch, removeProject]
+    [executeDelete]
   );
 
   const handleWebDeleteConfirm = useCallback(async () => {

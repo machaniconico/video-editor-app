@@ -5,10 +5,8 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
   withDelay,
-  runOnJS,
 } from "react-native-reanimated";
 import { IconSymbol } from "@/components/ui/icon-symbol";
-import { useColors } from "@/hooks/use-colors";
 
 export type ToastType = "success" | "info" | "warning" | "error";
 
@@ -26,7 +24,6 @@ interface FeedbackToastProps {
 }
 
 export function FeedbackToast({ message, onDismiss, duration = 2000 }: FeedbackToastProps) {
-  const colors = useColors();
   const translateY = useSharedValue(-80);
   const opacity = useSharedValue(0);
 

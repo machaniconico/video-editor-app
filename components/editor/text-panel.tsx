@@ -751,7 +751,6 @@ export function TextPanel({
                   onMoveShouldSetResponder={() => true}
                   onResponderMove={(evt) => {
                     const touch = evt.nativeEvent;
-                    const parent = evt.nativeEvent.locationX;
                     // Use pageX relative approach
                     const newX = Math.max(0, Math.min(100, selectedOverlay.x + (touch.locationX - 10) * 0.5));
                     updateSelectedText({ x: Math.round(newX * 10) / 10 });

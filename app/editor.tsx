@@ -182,6 +182,7 @@ export default function EditorScreen() {
   const trimStart = panelClip.trimStart ?? project?.trimStart ?? 0;
   const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const selectedClipIdRef = useRef(selectedClipId);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [, setSelectedTransition] = useState<TransitionType>("none");
   const [transitionDuration, setTransitionDuration] = useState(0.5);
@@ -221,7 +222,7 @@ export default function EditorScreen() {
   const baselineWithTracks = useCallback((current: TimelineTrack[]): SyncFields | null =>
     syncBaseline.current && { ...syncBaseline.current, tracks: current }, []);
   useEffect(() => {
-    if (!project) return;
+    if (!latestProject.current) return;
     const local = pickSyncFields({ tracks, textOverlays, stickers, beatMarkers, markers, adjustmentLayers });
     const payload = buildSyncPayload(local, baselineWithTracks(tracks));
     if (!payload) return;
@@ -325,11 +326,16 @@ export default function EditorScreen() {
     };
   }, [player]);
 
+  // Read the committed selection when restoring without triggering a restore on selection changes.
+  useEffect(() => {
+    selectedClipIdRef.current = selectedClipId;
+  }, [selectedClipId]);
+
   // (Re-)derive all local mirrors from the project when it is opened and after undo/redo, so a
   // later edit never sends stale local values back over the restored snapshot.
   useEffect(() => {
     const d = derivedRef.current?.state;
-    if (!project || !d) return;
+    if (!latestProject.current || !d) return;
     setSelectedFilter(d.selectedFilter);
     setFilterIntensity(d.filterIntensity);
     setSelectedCustomLutData(d.selectedCustomLutData);
@@ -350,7 +356,7 @@ export default function EditorScreen() {
     setBeatMarkers(d.beatMarkers);
     setMarkers(d.markers);
     setLoudnessTarget(d.loudnessTarget);
-    const tp = transitionPanelState(d.tracks, selectedClipId);
+    const tp = transitionPanelState(d.tracks, selectedClipIdRef.current);
     setSelectedTransition(tp.type);
     setTransitionDuration(tp.duration);
     syncBaseline.current = pickSyncFields(d);
@@ -752,7 +758,7 @@ export default function EditorScreen() {
       }),
     };
     setTracks((prev) => applySlip(prev, command, videoUri));
-  }, [player, project?.videoUri, getWebVideoElement, setTracks]);
+  }, [player, project?.videoUri, getWebVideoElement, setTracks, activeVideoClipIdRef, slipSeekRef]);
 
   const commitSlide = useCallback((command: SlideCommand) => {
     const current = latestLocal.current;

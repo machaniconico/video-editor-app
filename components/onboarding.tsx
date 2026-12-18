@@ -11,7 +11,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withTiming,
   withSpring,
 } from "react-native-reanimated";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -72,18 +71,18 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     setCurrentStep(step);
   }, [screenWidth, translateX]);
 
+  const handleComplete = useCallback(async () => {
+    await AsyncStorage.setItem(ONBOARDING_KEY, "true");
+    onComplete();
+  }, [onComplete]);
+
   const handleNext = useCallback(() => {
     if (currentStep < STEPS.length - 1) {
       goToStep(currentStep + 1);
     } else {
       handleComplete();
     }
-  }, [currentStep, goToStep]);
-
-  const handleComplete = useCallback(async () => {
-    await AsyncStorage.setItem(ONBOARDING_KEY, "true");
-    onComplete();
-  }, [onComplete]);
+  }, [currentStep, goToStep, handleComplete]);
 
   const step = STEPS[currentStep];
 
