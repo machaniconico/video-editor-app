@@ -1,8 +1,14 @@
 import { describe, it, expect } from "vitest";
+import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
 import type { TimelineMarker } from "../lib/editor-context";
 import {
   appendMarker,
   describeFlag,
+  filterMarkersByColor,
+  findAdjacentMarker,
+  formatYouTubeChapters,
+  markerSnapTimes,
+  updateMarker,
   layoutRulerMarkers,
   projectMarkers,
   removeMarker,
@@ -184,5 +190,108 @@ describe("removeMarker", () => {
     expect(removeMarker(after, stored[0], 0)).toBe(after);
     const replaced = frozen([mk("d", 10)]);
     expect(removeMarker(replaced, stored[0], 0)).toBe(replaced);
+  });
+});
+
+describe("findAdjacentMarker", () => {
+  const stored = frozen([mk("next", 1.06), mk("left", 0.95), mk("here", 1), mk("right", 1.05), mk("prev", 0.94)]);
+
+  it("excludes both epsilon boundaries and keeps the stored reference and index", () => {
+    expect(findAdjacentMarker(stored, 1, "prev")?.source).toBe(stored[4]);
+    expect(findAdjacentMarker(stored, 1, "next")?.index).toBe(0);
+    expect(findAdjacentMarker(stored, 1, "prev", 0)?.label).toBe("left");
+    expect(findAdjacentMarker(stored, 1, "next", 0)?.label).toBe("right");
+  });
+
+  it("uses zero for non-finite playheads and never wraps around", () => {
+    for (const time of [NaN, Infinity, -Infinity]) {
+      expect(findAdjacentMarker(stored, time, "next")?.label).toBe("prev");
+      expect(findAdjacentMarker(stored, time, "prev")).toBeNull();
+    }
+    expect(findAdjacentMarker(stored, 1.06, "next")).toBeNull();
+    expect(findAdjacentMarker([null, { time: -1 }], 3, "prev")).toBeNull();
+    expect(findAdjacentMarker(undefined, 0, "next")).toBeNull();
+  });
+});
+
+describe("updateMarker", () => {
+  it("updates just the indexed occurrence without mutating the original", () => {
+    const source = mk("x", 2);
+    const stored = frozen([source, mk("x", 2), source]);
+    const next = updateMarker(stored, source, 2, { label: "new", color: "#fff" });
+    expect(next[0]).toBe(source);
+    expect(next[1]).toBe(stored[1]);
+    expect(next[2]).toEqual({ ...source, label: "new", color: "#fff" });
+    expect(source.label).toBe("x");
+  });
+
+  it("follows shifted references, ignores stale rows and preserves color on invalid input", () => {
+    const stored = frozen([mk("x", 2)]);
+    expect(updateMarker(stored, { ...stored[0] }, 0, { color: "red" })).toBe(stored);
+    expect(updateMarker(stored, stored[0], 3, { label: "", color: "bad" })).toEqual([{ ...stored[0], label: "" }]);
+    expect(updateMarker(stored, stored[0], 0, { color: "blue" })[0].label).toBe("x");
+  });
+});
+
+describe("filterMarkersByColor", () => {
+  it("preserves order and references and handles all or absent colors", () => {
+    const views = projectMarkers([mk("b", 2), { ...mk("red", 0), color: "red" }, mk("a", 1)]);
+    expect(filterMarkersByColor(views, null)).toEqual(views);
+    const blue = filterMarkersByColor(views, "#007AFF");
+    expect(blue.map((view) => view.label)).toEqual(["a", "b"]);
+    expect(blue[0]).toBe(views[1]);
+    expect(filterMarkersByColor(views, "green")).toEqual([]);
+  });
+});
+
+describe("markerSnapTimes", () => {
+  it("supplies move and both trim gestures with the same marker anchor", () => {
+    const anchors = collectSnapAnchors([], "track", "clip", 0, [8, ...markerSnapTimes([mk("cue", 2)], 10)]);
+    const clip = {
+      id: "clip", name: "clip", sourceUri: "file:///clip.mp4", duration: 10,
+      timelineOffset: 0, trimStart: 0, trimEnd: 4, speed: 1, volume: 1,
+    };
+    const gesture = { clip, anchors, pixelsPerSecond: 30 };
+    expect(snapClipGesture({ ...gesture, mode: "move", dx: 59 })).toEqual({ timelineOffset: 2 });
+    expect(snapClipGesture({ ...gesture, mode: "trim-left", dx: 59 })).toEqual({ timelineOffset: 2, trimStart: 2 });
+    expect(snapClipGesture({ ...gesture, mode: "trim-right", dx: -59 })).toEqual({ trimEnd: 2 });
+  });
+
+  it("deduplicates exact seconds only, sorts, and includes the upper bound", () => {
+    const markers = [2, NaN, -1, 1.1, 0, 1.2, 1.1, Infinity, "2"].map((time) => ({ time }));
+    expect(markerSnapTimes(markers)).toEqual([0, 1.1, 1.2, 2]);
+    expect(markerSnapTimes(markers, 1.2)).toEqual([0, 1.1, 1.2]);
+    expect(markerSnapTimes(markers, 0)).toEqual([0]);
+    expect(markerSnapTimes(null)).toEqual([]);
+  });
+});
+
+describe("formatYouTubeChapters", () => {
+  it("floors seconds, sanitizes labels, and formats the hour boundary", () => {
+    const markers = frozen([mk("end", 3661.9), mk("intro", 0.2), mk("hour", 3600),
+      mk("before", 3599.99), mk("x", 62.7, "  A\r\nB\tC\u0000D\u2028E  ")]);
+    expect(formatYouTubeChapters(markers)).toEqual({
+      text: "0:00 intro\n01:02 A B C D E\n59:59 before\n1:00:00 hour\n1:01:01 end",
+      count: 5, warnings: [],
+    });
+  });
+
+  it("keeps the earliest entry in each second and reports discarded duplicates", () => {
+    const result = formatYouTubeChapters([mk("later", 10.9), mk("first", 10), mk("tie", 10)], { includeStartChapter: true });
+    expect(result.text).toBe("0:00 イントロ\n00:10 first");
+    expect(result.count).toBe(2);
+    expect(result.warnings).toHaveLength(2);
+    expect(result.warnings[0]).toContain("00:10");
+  });
+
+  it("supports custom and omitted start chapters and never creates a phantom empty export", () => {
+    const markers = [mk("part", 120, "\t ")];
+    expect(formatYouTubeChapters(markers, { includeStartChapter: true, defaultStartLabel: "開始\n映像" }).text)
+      .toBe("0:00 開始 映像\n02:00 メモなし");
+    const result = formatYouTubeChapters(markers, { includeStartChapter: false });
+    expect(result.text).toBe("02:00 メモなし");
+    expect(result.count).toBe(1);
+    expect(result.warnings[0]).toContain("0:00");
+    expect(formatYouTubeChapters([null, { time: -1 }])).toEqual({ text: "", count: 0, warnings: [] });
   });
 });

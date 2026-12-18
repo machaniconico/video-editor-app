@@ -57,7 +57,8 @@ type EditorToolPanelProps = {
   adjustment: PanelOptions<typeof AdjustmentLayersPanel>;
   sticker: PanelOptions<typeof StickerPanel>;
   audio: Omit<PanelOptions<typeof AudioToolsPanel>, "selectedClip" | "updateSelectedClip" | "silenceTrackClips" | "onTracksChange"> & { revision: string };
-  markers: PanelOptions<typeof MarkersPanel>;
+  onSeek?: (time: number) => void;
+  markers: Omit<PanelOptions<typeof MarkersPanel>, "onSeek">;
   loudness: PanelOptions<typeof LoudnessPanel>;
   template: PanelOptions<typeof TemplatePanel>;
 };
@@ -66,7 +67,7 @@ type EditorToolPanelProps = {
 // with the timeline, which must see the sorted order on its very next render.
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
-  project, trackingRevision,
+  project, trackingRevision, onSeek,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
@@ -114,7 +115,7 @@ export function renderEditorToolPanel({
     case "frame":
       return <FramePanel {...apply} {...frame} formatTime={formatTime} />;
     case "markers":
-      return <MarkersPanel {...apply} {...markers} currentPlaybackTime={currentPlaybackTime} />;
+      return <MarkersPanel {...apply} {...markers} onSeek={onSeek} currentPlaybackTime={currentPlaybackTime} />;
     case "audio-tools": {
       const { revision, ...audioProps } = audio;
       return (

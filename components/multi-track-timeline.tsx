@@ -34,7 +34,7 @@ import {
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
 import { extractBeatSnapAnchors } from "@/lib/beat-sync";
-import { describeFlag, layoutRulerMarkers, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
+import { describeFlag, layoutRulerMarkers, markerSnapTimes, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
 import {
@@ -126,7 +126,7 @@ interface MultiTrackTimelineProps {
   selectedTextId?: string | null;
   /** Callback when user drags the playhead to seek */
   onSeek?: (time: number) => void;
-  /** Timeline markers, shown read-only under the ruler */
+  /** Timeline markers for ruler navigation and clip snapping */
   markers?: TimelineMarker[];
   /** Beat markers shown as subtle ticks on the ruler and used for snapping */
   beatMarkers?: BeatMarker[];
@@ -195,7 +195,7 @@ const SLIP_BLOCK_MESSAGES: Record<SlipBlockReason, string> = {
   "linked-audio": "映像の音量用です。映像側をスリップしてください",
 };
 const TRACKS_MAX_HEIGHT = 290;
-const MARKER_ROW_HEIGHT = 18;
+const MARKER_ROW_HEIGHT = 46;
 const MARKER_LANE_PADDING = 2;
 const MARKER_TICK_STRIP_HEIGHT = 5; // exact times of summarized markers, below the flags
 const BEAT_RULER_COLOR = "#F59E0B";
@@ -575,8 +575,12 @@ export function MultiTrackTimeline({
   ppsRef.current = pixelsPerSecond;
 
   const beatAnchors = useMemo(() => extractBeatSnapAnchors(beatMarkers), [beatMarkers]);
+  const extraAnchors = useMemo(
+    () => [...beatAnchors, ...markerSnapTimes(markers, extent.maxTime)],
+    [beatAnchors, markers, extent.maxTime],
+  );
   const captureSnapAnchors = (trackId: string, clipId: string) =>
-    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime, beatAnchors) : null;
+    snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime, extraAnchors) : null;
 
   const updateSnap = useCallback((dx: number) => {
     const { mode, originalClip, snapAnchors } = dragRef.current;
@@ -2594,42 +2598,44 @@ export function MultiTrackTimeline({
             </View>
           </View>
 
-          {/* Markers: display only, so scroll / seek / trim gestures pass through */}
           {markerFlags.length > 0 && (
             <View
               testID="timeline-marker-lane"
               style={[st.markerLane, { height: markerLaneHeight, borderBottomColor: colors.border }]}
-              pointerEvents="none"
+              pointerEvents={onSeek ? "box-none" : "none"}
             >
               {markerFlags.map((flag) => {
                 const grouped = flag.markers.length > 1;
-                // A summary stands for several colors, so it is drawn in neutral ones
                 const accent = grouped ? colors.foreground : flag.markers[0].color;
                 const text = describeFlag(flag);
                 return (
-                  <View
+                  <Pressable
                     key={flag.markers[0].index}
                     testID={grouped ? "timeline-marker-group" : "timeline-marker"}
-                    style={[st.markerAnchor, { left: flag.x, top: MARKER_LANE_PADDING + flag.row * MARKER_ROW_HEIGHT }]}
+                    disabled={!onSeek}
+                    onPress={() => onSeek?.(flag.markers[0].time)}
+                    accessibilityRole={onSeek ? "button" : "image"}
+                    accessibilityLabel={text.accessibilityLabel}
+                    accessibilityHint={onSeek ? "この旗の先頭のマーカーに移動" : undefined}
+                    style={({ pressed }) => [
+                      st.markerFlag,
+                      flag.flipped ? st.markerFlagLeftward : st.markerFlagRightward,
+                      {
+                        left: flag.flipped ? flag.x - MARKER_FLAG_WIDTH : flag.x,
+                        top: MARKER_LANE_PADDING + flag.row * MARKER_ROW_HEIGHT,
+                        backgroundColor: colors.background, borderColor: accent, opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
                   >
-                    <View
-                      accessible
-                      accessibilityRole="image"
-                      accessibilityLabel={text.accessibilityLabel}
-                      style={[
-                        st.markerFlag,
-                        flag.flipped ? st.markerFlagLeftward : st.markerFlagRightward,
-                        { backgroundColor: colors.background, borderColor: accent },
-                      ]}
-                    >
-                      <View style={[st.markerSwatch, { backgroundColor: accent, borderColor: colors.foreground }]} />
+                    <View style={[st.markerSwatch, { backgroundColor: accent, borderColor: colors.foreground }]} />
+                    <View style={{ flex: 1 }}>
                       <Text style={[st.markerLabel, { color: colors.foreground }]} numberOfLines={1}>
                         {text.title}
                       </Text>
-                      <Text style={[st.markerTime, { color: colors.muted }]}>{text.time}</Text>
+                      <Text style={[st.markerTime, { color: colors.muted }]} numberOfLines={1}>{text.time}</Text>
                     </View>
-                    <View style={[st.markerPole, { backgroundColor: accent }]} />
-                  </View>
+                    <View style={[st.markerPole, flag.flipped ? { right: -1 } : { left: -1 }, { backgroundColor: accent }]} />
+                  </Pressable>
                 );
               })}
               {markerTicks.map((m) => (
@@ -3293,23 +3299,15 @@ const st = StyleSheet.create({
     position: "relative",
     borderBottomWidth: 0.5,
   },
-  // Zero-width anchor at the marker's exact time; the flag hangs to one side of it
-  markerAnchor: {
-    position: "absolute",
-    width: 0,
-    height: MARKER_ROW_HEIGHT - 2,
-  },
   markerPole: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    left: -1,
     width: 2,
   },
   markerFlag: {
     position: "absolute",
-    top: 0,
-    bottom: 0,
+    height: MARKER_ROW_HEIGHT - 2,
     width: MARKER_FLAG_WIDTH,
     flexDirection: "row",
     alignItems: "center",
@@ -3318,12 +3316,10 @@ const st = StyleSheet.create({
     borderWidth: 1,
   },
   markerFlagRightward: {
-    left: 0,
     borderTopRightRadius: 8,
     borderBottomRightRadius: 8,
   },
   markerFlagLeftward: {
-    right: 0,
     borderTopLeftRadius: 8,
     borderBottomLeftRadius: 8,
   },
@@ -3339,12 +3335,11 @@ const st = StyleSheet.create({
     transform: [{ rotate: "45deg" }],
   },
   markerLabel: {
-    flex: 1,
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: "600",
   },
   markerTime: {
-    fontSize: 8,
+    fontSize: 11,
     fontWeight: "500",
   },
   trackRow: {

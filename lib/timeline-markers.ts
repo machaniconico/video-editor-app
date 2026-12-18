@@ -127,3 +127,89 @@ export function removeMarker(current: TimelineMarker[], source: TimelineMarker, 
   if (at === -1) return current;
   return [...current.slice(0, at), ...current.slice(at + 1)];
 }
+
+export function findAdjacentMarker(
+  markers: unknown,
+  currentTime: number,
+  direction: "prev" | "next",
+  epsilon = 0.05,
+): MarkerView | null {
+  const time = Number.isFinite(currentTime) ? currentTime : 0;
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : 0.05;
+  const views = projectMarkers(markers);
+  if (direction === "next") return views.find((view) => view.time > time + margin) ?? null;
+  for (let i = views.length - 1; i >= 0; i--) {
+    if (views[i].time < time - margin) return views[i];
+  }
+  return null;
+}
+
+export function updateMarker(
+  current: TimelineMarker[],
+  source: TimelineMarker,
+  index: number,
+  patch: { label?: string; color?: string },
+): TimelineMarker[] {
+  if (!Array.isArray(current)) return current;
+  const at = current[index] === source ? index : current.indexOf(source);
+  if (at === -1) return current;
+  const label = typeof patch.label === "string" ? patch.label : source.label;
+  const color = typeof patch.color === "string" && COLOR_PATTERN.test(patch.color) ? patch.color : source.color;
+  if (label === source.label && color === source.color) return current;
+  const next = current.slice();
+  next[at] = { ...source, label, color };
+  return next;
+}
+
+export function filterMarkersByColor(views: MarkerView[], color: string | null): MarkerView[] {
+  return color === null ? views : views.filter((view) => view.color === color);
+}
+
+export function markerSnapTimes(markers: unknown, maxTime = Infinity): number[] {
+  const times = new Set<number>();
+  for (const { time } of projectMarkers(markers)) {
+    if (time > maxTime) break;
+    times.add(time);
+  }
+  return [...times];
+}
+
+function chapterTime(seconds: number): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const prefix = hours ? `${hours}:${pad(minutes)}` : seconds === 0 ? "0" : pad(minutes);
+  return `${prefix}:${pad(seconds % 60)}`;
+}
+
+function chapterLabel(label: string): string {
+  return label.replace(/[\p{Cc}\s]+/gu, " ").trim();
+}
+
+export function formatYouTubeChapters(
+  markers: unknown,
+  { includeStartChapter = true, defaultStartLabel = "イントロ" }: {
+    includeStartChapter?: boolean;
+    defaultStartLabel?: string;
+  } = {},
+): { text: string; count: number; warnings: string[] } {
+  const views = projectMarkers(markers);
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  if (views.length && views[0].time >= 1) {
+    if (includeStartChapter) lines.push(`0:00 ${chapterLabel(defaultStartLabel) || "イントロ"}`);
+    else warnings.push("最初のチャプターが 0:00 から始まっていません。");
+  }
+  let previous = -1;
+  for (const view of views) {
+    const second = Math.floor(view.time);
+    const stamp = chapterTime(second);
+    if (second === previous) {
+      warnings.push(`${stamp} のマーカーが重複したため、最初のメモだけを使用しました。`);
+      continue;
+    }
+    lines.push(`${stamp} ${chapterLabel(view.label) || FALLBACK_LABEL}`);
+    previous = second;
+  }
+  return { text: lines.join("\n"), count: lines.length, warnings };
+}
