@@ -373,9 +373,9 @@ final class PlanV2StickerTests: XCTestCase {
 
   func test_ST_IOS_10_capabilitiesExact() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities.sorted(), eightCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19, "no duplicates and nothing extra")
-    XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
+    XCTAssertEqual(PlanParser.capabilities.sorted(), (eightCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20, "no duplicates and nothing extra")
+    XCTAssertEqual((vectors.capabilities + ["audio.pan"]).sorted(), PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(vectors.capabilities, eightCapabilities)
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)

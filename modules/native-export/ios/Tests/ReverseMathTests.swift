@@ -344,10 +344,10 @@ final class ReverseMathTests: XCTestCase {
 
   func test_RV_IOS_14_capabilitiesAreUnchanged() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities.sorted(), eightCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.sorted(), (eightCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20, "no duplicates and nothing extra")
     XCTAssertFalse(PlanParser.capabilities.contains("time.reverse"))
-    XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
+    XCTAssertEqual((vectors.capabilities + ["audio.pan"]).sorted(), PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)
   }

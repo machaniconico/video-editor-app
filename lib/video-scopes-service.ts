@@ -3,7 +3,7 @@ import type { ColorAdjustments, VideoProject } from "./editor-context";
 import { decodeU8RgbBase64ToCubeLut, sampleCubeLut } from "./engine/cube-lut";
 import { decodePngToRgba } from "./png-decode";
 import { frameIndexAt, PREVIEW_SETTINGS } from "./preview/paused-frame";
-import { AUDIO_DUCK_FEATURE, AUDIO_FEATURES, buildRenderPlan, checkPlanSupport, omitReverse, PlanError } from "./render-plan";
+import { AUDIO_PAN_FEATURE, AUDIO_DUCK_FEATURE, AUDIO_FEATURES, buildRenderPlan, checkPlanSupport, omitReverse, PlanError } from "./render-plan";
 import { bakeProjectLook } from "./render-plan/look";
 import { resolveOutputSize } from "./render-plan/size";
 import { computeVideoScopes, type VideoScopesResult } from "./video-scopes";
@@ -40,7 +40,7 @@ async function sampleNative(project: VideoProject, timeSec: number, signal?: Abo
   const customWidth = 2 * Math.round((full.width * ANALYSIS_MAX_SIDE) / Math.max(full.width, full.height) / 2);
   const built = buildRenderPlan(project, { ...PREVIEW_SETTINGS, customWidth }, { omit: omitReverse([]) });
   // A still frame carries no audio, so it must not require the audio features.
-  const audio: readonly string[] = [AUDIO_DUCK_FEATURE, ...AUDIO_FEATURES];
+  const audio: readonly string[] = [AUDIO_PAN_FEATURE, AUDIO_DUCK_FEATURE, ...AUDIO_FEATURES];
   const plan = { ...built, requires: built.requires?.filter((feature) => !audio.includes(feature)), audioLayers: [] };
   if (checkPlanSupport(plan, Array.isArray(native.capabilities) ? native.capabilities : []).length) {
     return failure("unsupported");

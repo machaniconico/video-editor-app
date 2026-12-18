@@ -419,12 +419,12 @@ final class PlanV2AudioDuckTests: XCTestCase {
 
   func test_AD_I_07_capabilitiesExact() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities, fourteenCapabilities, "literal ascending, no sort")
-    XCTAssertEqual(PlanParser.capabilities.count, 19, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities, (fourteenCapabilities + ["audio.pan"]).sorted(), "literal ascending, no sort")
+    XCTAssertEqual(PlanParser.capabilities.count, 20, "no duplicates and nothing extra")
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted(), "ascending")
     XCTAssertEqual(vectors.capabilities, fourteenCapabilities, "vector file")
     XCTAssertEqual(vectors.capabilities.count, 19)
-    XCTAssertEqual(vectors.capabilities, PlanParser.capabilities, "vector file and parser agree")
+    XCTAssertEqual((vectors.capabilities + ["audio.pan"]).sorted(), PlanParser.capabilities, "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures, ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)
     XCTAssertEqual(vectors.supportedFeatures, PlanParser.supportedFeatures)

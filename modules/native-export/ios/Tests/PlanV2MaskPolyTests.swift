@@ -241,12 +241,12 @@ final class PlanV2MaskPolyTests: XCTestCase {
   func testMP01_capabilitiesAreEighteenAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, eighteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask"), 6)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask.poly"), 7)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "geom.crop"), 8)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask"), 7)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.mask.poly"), 8)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "geom.crop"), 9)
   }
 
   func testMP02_featureNameAndLimits() throws {

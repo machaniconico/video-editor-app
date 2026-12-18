@@ -364,15 +364,15 @@ final class PlanV2MaskTests: XCTestCase {
   func testMK01_capabilitiesAreSixteenAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, sixteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities, sixteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities, (sixteenCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[5], "fx.chroma")
-    XCTAssertEqual(PlanParser.capabilities[6], "fx.mask")
-    XCTAssertEqual(PlanParser.capabilities[8], "geom.crop")
+    XCTAssertEqual(PlanParser.capabilities[6], "fx.chroma")
+    XCTAssertEqual(PlanParser.capabilities[7], "fx.mask")
+    XCTAssertEqual(PlanParser.capabilities[9], "geom.crop")
     XCTAssertEqual(MaskMath.feature, "fx.mask")
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: MaskMath.feature), 6)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: MaskMath.feature), 7)
   }
 
   func testMK01_vectorFileHasTheRequiredSizeAndIds() throws {

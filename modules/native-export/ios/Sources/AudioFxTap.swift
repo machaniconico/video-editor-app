@@ -1,7 +1,7 @@
 import AVFoundation
 import MediaToolbox
 
-// audio.eq and audio.duck on one composition track copy: a PreEffects MTAudioProcessingTap driven by a fixed table of
+// audio.eq, audio.duck and audio.pan on one composition track copy: a PreEffects MTAudioProcessingTap driven by a fixed table of
 // the segments inserted into that track (SPEC 7.2, configuration T). The table is immutable after
 // creation. The duck gain follows the EQ here (audio-duck SPEC 8.2); the fade is a volume ramp and never passes
 // through here.
@@ -11,7 +11,8 @@ import MediaToolbox
 // was retained. The created tap itself is ARC-managed (the SDK annotates the out parameter as retained). Coefficients and state are allocated in prepare; process neither allocates, locks nor logs.
 final class AudioFxTap {
   let entries: [AudioFxMath.TapEntry]
-  // The duck points of each entry (empty without a duck), fixed at creation so process only reads them.
+  // Precompute channel gains and envelopes outside the render callback.
+  private let gains: [(left: Double, right: Double)?]
   private let ducks: [[DuckPoint]]
 
   // Set by prepare (unsupported format) or process (no usable time range) on the tap's render thread and read
@@ -29,6 +30,7 @@ final class AudioFxTap {
 
   init(entries: [AudioFxMath.TapEntry]) {
     self.entries = entries
+    gains = entries.map { $0.pan.flatMap(AudioFxMath.panGains) }
     ducks = entries.map { $0.duck?.points ?? [] }
     failureFlag = .allocate(capacity: 1)
     failureFlag.initialize(to: 0)
@@ -70,7 +72,8 @@ final class AudioFxTap {
   }
 
   fileprivate func prepare(_ description: AudioStreamBasicDescription) {
-    guard let detected = AudioFxTap.supportedFormat(description) else {
+    guard let detected = AudioFxTap.supportedFormat(description),
+          description.mChannelsPerFrame == 2 || !entries.contains(where: { $0.pan != nil }) else {
       format = nil
       markFailed()
       return
@@ -144,6 +147,11 @@ final class AudioFxTap {
     let durationSec = range.duration.seconds
     let list = UnsafeMutableAudioBufferListPointer(buffers)
     let bytes = format == .float32 ? 4 : 2
+    if channels == 2 && (list.count < (interleaved ? 1 : 2) || list.contains(where: { $0.mData == nil })),
+       entries.contains(where: { $0.pan != nil }) {
+      markFailed()
+      return
+    }
     var frame = 0
     while frame < count {
       // Group consecutive frames that fall in the same entry (or in none).
@@ -156,7 +164,7 @@ final class AudioFxTap {
         if !carries { state.reset() }
         current = index
       }
-      if let index, entries[index].eq != nil || entries[index].duck != nil {
+      if let index, entries[index].eq != nil || entries[index].duck != nil || gains[index] != nil {
         let table = biquads[index]
         let duck = ducks[index]
         let span = end - frame
@@ -169,7 +177,8 @@ final class AudioFxTap {
             for channel in 0..<channels {
               AudioFxMath.process(base, format: format, frames: span, stride: channels, offset: channel,
                                   channel: channel, biquads: table, state: &state,
-                                  duck: duck, firstTime: firstTime, timeStep: timeStep)
+                                  duck: duck, firstTime: firstTime, timeStep: timeStep,
+                                  panGain: channel == 0 ? gains[index]?.left : gains[index]?.right)
             }
           }
         } else {
@@ -177,7 +186,8 @@ final class AudioFxTap {
             guard let data = list[channel].mData else { continue }
             AudioFxMath.process(data.advanced(by: frame * bytes), format: format, frames: span, stride: 1, offset: 0,
                                 channel: channel, biquads: table, state: &state,
-                                duck: duck, firstTime: firstTime, timeStep: timeStep)
+                                duck: duck, firstTime: firstTime, timeStep: timeStep,
+                                panGain: channel == 0 ? gains[index]?.left : gains[index]?.right)
           }
         }
       }

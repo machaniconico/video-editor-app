@@ -5,6 +5,8 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -102,5 +104,105 @@ class AudioFxProcessorChunkTest {
     assertEquals(1, frames)
     assertEquals(4, input.position())
     assertEquals(2, input.remaining())
+  }
+
+  // --- audio.pan (SPEC AP-A-15, AP-A-16) ---
+
+  private fun panProcessor(pan: Double?, eq: AudioEq? = voice, fadeIn: AudioFade? = fade) =
+    AudioFxProcessor(Segment("x", 0.0, 1.0, 0.0, 1.0, 1.0, eq = eq, fade = fadeIn, pan = pan), AudioFxRun(), startsRun = true)
+
+  private fun panConfigured(format: AudioProcessor.AudioFormat, pan: Double?, eq: AudioEq? = voice, fadeIn: AudioFade? = fade) =
+    panProcessor(pan, eq, fadeIn).also { it.configure(format); it.flush() }
+
+  private val stereoFloat = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+
+  private fun floatStereoBytes(frames: Int): ByteArray {
+    val buffer = ByteBuffer.allocate(frames * 8).order(ByteOrder.nativeOrder())
+    for (i in 0 until frames) {
+      buffer.putFloat((0.8 * Math.sin(2 * Math.PI * 440 * i / 48000)).toFloat())
+      buffer.putFloat((0.6 * Math.cos(2 * Math.PI * 97 * i / 48000) - 0.1).toFloat())
+    }
+    return buffer.array()
+  }
+
+  private fun feedInSizes(p: AudioFxProcessor, data: ByteArray, sizes: List<Int>): ByteArray {
+    assertEquals("the split covers the data", data.size, sizes.sum())
+    var at = 0
+    var out = ByteArray(0)
+    for (size in sizes) {
+      out += feed(p, data.copyOfRange(at, at + size))
+      at += size
+    }
+    return out
+  }
+
+  @Test fun AP_A_15_splitInsideAFrameWithPanMatchesWhole() {
+    // 16 bit stereo: 40 bytes = 10 frames of 4 bytes. Float stereo: 40 frames of 8 bytes = 320 bytes.
+    val data16 = ByteArray(40) { (it * 37 + 11).toByte() }
+    val dataFloat = floatStereoBytes(40)
+    val splits16 = listOf(listOf(1, 1, 1, 1, 36), listOf(3, 5, 7, 11, 14), listOf(2, 2, 2, 34), listOf(39, 1), listOf(6, 34))
+    val splitsFloat = listOf(listOf(1, 7, 8, 304), listOf(3, 5, 7, 11, 14, 280), listOf(319, 1), listOf(4, 4, 4, 4, 304), listOf(12, 308))
+    for (pan in listOf(0.5, -0.37, 1.0)) {
+      for ((eq, fadeIn) in listOf<Pair<AudioEq?, AudioFade?>>(voice to fade, null to null)) {
+        val whole16 = feed(panConfigured(stereo16, pan, eq, fadeIn), data16)
+        assertEquals(40, whole16.size)
+        for (sizes in splits16) {
+          assertArrayEquals("16 bit pan=$pan eq=${eq != null} split $sizes", whole16, feedInSizes(panConfigured(stereo16, pan, eq, fadeIn), data16, sizes))
+        }
+        val wholeFloat = feed(panConfigured(stereoFloat, pan, eq, fadeIn), dataFloat)
+        assertEquals(320, wholeFloat.size)
+        for (sizes in splitsFloat) {
+          assertArrayEquals(
+            "float pan=$pan eq=${eq != null} split $sizes", wholeFloat, feedInSizes(panConfigured(stereoFloat, pan, eq, fadeIn), dataFloat, sizes)
+          )
+        }
+      }
+    }
+
+    // The pan really is applied by the processor: full left silences the right channel of the 16 bit stream, in whole and in pieces.
+    val left = feed(panConfigured(stereo16, -1.0, null, null), data16)
+    val leftSplit = feedInSizes(panConfigured(stereo16, -1.0, null, null), data16, listOf(3, 5, 7, 11, 14))
+    assertArrayEquals(left, leftSplit)
+    for (frame in 0 until 10) {
+      assertEquals("right sample of frame $frame", 0, left[frame * 4 + 2].toInt())
+      assertEquals("right sample of frame $frame", 0, left[frame * 4 + 3].toInt())
+    }
+    assertTrue("the left channel is not silent", left.indices.any { it % 4 < 2 && left[it].toInt() != 0 })
+    // And it differs from the same stream without a pan.
+    val unpanned = feed(panConfigured(stereo16, null, null, null), data16)
+    assertTrue("pan changes the output", !unpanned.contentEquals(left))
+  }
+
+  @Test fun AP_A_16_panWithMonoFormatIsUnhandled() {
+    val monoFormats = listOf(
+      AudioProcessor.AudioFormat(48000, 1, C.ENCODING_PCM_16BIT),
+      AudioProcessor.AudioFormat(44100, 1, C.ENCODING_PCM_FLOAT)
+    )
+    for (format in monoFormats) {
+      try {
+        panProcessor(0.5).configure(format)
+        fail("encoding ${format.encoding}: expected UnhandledAudioFormatException")
+      } catch (expected: AudioProcessor.UnhandledAudioFormatException) {
+        // A pan never passes a one channel stream through.
+      }
+      try {
+        panProcessor(-1.0, null, null).configure(format)
+        fail("encoding ${format.encoding} (pan only): expected UnhandledAudioFormatException")
+      } catch (expected: AudioProcessor.UnhandledAudioFormatException) {
+        // As above.
+      }
+      // Without a pan the same mono format stays fine.
+      panProcessor(null).configure(format)
+    }
+    // More than two channels are refused as well.
+    try {
+      panProcessor(0.5).configure(AudioProcessor.AudioFormat(48000, 3, C.ENCODING_PCM_16BIT))
+      fail("3 channels: expected UnhandledAudioFormatException")
+    } catch (expected: AudioProcessor.UnhandledAudioFormatException) {
+      // As above.
+    }
+    // Two channels configure.
+    panProcessor(0.5).configure(stereo16)
+    panProcessor(0.5).configure(stereoFloat)
   }
 }

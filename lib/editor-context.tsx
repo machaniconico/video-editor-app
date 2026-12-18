@@ -894,6 +894,8 @@ export interface TimelineTrack {
   isSolo: boolean;
   /** Track volume (0-1) */
   volume: number;
+  /** Stereo balance, omitted at center. */
+  pan?: number;
   /** Track color for UI */
   color: string;
   /** Is the video track hidden? (video tracks only) */

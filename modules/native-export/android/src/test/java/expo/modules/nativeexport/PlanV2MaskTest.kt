@@ -142,13 +142,13 @@ class PlanV2MaskTest {
   @Test fun `MK-01 capabilities are sixteen names in ascending order and match the vectors`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(sixteenCapabilities, vectorCapabilities)
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(sixteenCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals((sixteenCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("fx.chroma", PlanParser.capabilities[5])
-    assertEquals("fx.mask", PlanParser.capabilities[6])
-    assertEquals("geom.crop", PlanParser.capabilities[8])
+    assertEquals("fx.chroma", PlanParser.capabilities[6])
+    assertEquals("fx.mask", PlanParser.capabilities[7])
+    assertEquals("geom.crop", PlanParser.capabilities[9])
   }
 
   @Test fun `MK-01 the vector file has the required size and ids`() {
@@ -672,7 +672,7 @@ class PlanV2MaskTest {
   @Test fun `MK-A-01 the feature name is fx mask at index 5 of the capabilities`() {
     assertEquals("fx.mask", MaskMath.FEATURE)
     assertTrue(PlanParser.capabilities.contains(MaskMath.FEATURE))
-    assertEquals(6, PlanParser.capabilities.indexOf(MaskMath.FEATURE))
+    assertEquals(7, PlanParser.capabilities.indexOf(MaskMath.FEATURE))
   }
 
   // --- MK-A-02 fromWire -------------------------------------------------------------------------------

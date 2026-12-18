@@ -147,11 +147,11 @@ float maskCoverage(vec2 uv, vec4 box, vec3 opt) {
   @Test fun `KM-01 capabilities are seventeen ascending names with key mask at index 8`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(seventeenCapabilities, vectorCapabilities)
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals(10, PlanParser.capabilities.indexOf("key.mask"))
-    assertEquals(11, PlanParser.capabilities.indexOf("key.opacity"))
+    assertEquals(11, PlanParser.capabilities.indexOf("key.mask"))
+    assertEquals(12, PlanParser.capabilities.indexOf("key.opacity"))
   }
 
   @Test fun `KM-02 feature name and keyframe limit`() {

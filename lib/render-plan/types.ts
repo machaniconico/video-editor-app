@@ -8,7 +8,7 @@ export type RGBA = [number, number, number, number];
 /** Capabilities a plan can require from the native exporter. The union grows with each slice. */
 /** The 11 separable blend modes a plan can carry. "normal" is the absence of `blend`. */
 export type BlendModeWire = Exclude<BlendMode, "normal">;
-export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "fx.blend" | "fx.blur" | "fx.chroma" | "fx.mask" | "fx.mask.poly" | "geom.crop" | "geom.flip" | "key.mask" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
+export type Feature = "audio.duck" | "audio.eq" | "audio.fade" | "audio.pan" | "fx.blend" | "fx.blur" | "fx.chroma" | "fx.mask" | "fx.mask.poly" | "geom.crop" | "geom.flip" | "key.mask" | "key.opacity" | "key.transform" | "layer.multi" | "look.lut33" | "overlay.sticker" | "time.freeze" | "trans.fade" | "trans.motion";
 export type KeyEase = "linear" | "ease-in" | "ease-out" | "ease-in-out";
 export interface OpacityKey {
   prop: "opacity";
@@ -144,6 +144,7 @@ export interface AudioLayer {
   id: string;
   kind: "clip" | "audio" | "bgm" | "voiceOver";
   segments: AudioSegment[];
+  pan?: number;
 }
 
 export interface AudioSegment {

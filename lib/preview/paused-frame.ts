@@ -1,6 +1,6 @@
 import type { VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
-import { AUDIO_DUCK_FEATURE, AUDIO_FEATURES, checkPlanSupport, PlanError, type RenderPlan } from "../render-plan";
+import { AUDIO_PAN_FEATURE, AUDIO_DUCK_FEATURE, AUDIO_FEATURES, checkPlanSupport, PlanError, type RenderPlan } from "../render-plan";
 
 export const PREVIEW_SETTINGS = { quality: "low", fps: 30, codec: "h264" } as const;
 export const PREVIEW_OMIT = ["geom.crop", "geom.flip", "look.lut33", "overlay.sticker"] as const;
@@ -176,7 +176,7 @@ export function createPausedFramePreview(deps: PausedFrameDeps) {
         cached = undefined;
         const built = deps.buildPlan(project, PREVIEW_SETTINGS, { omit: includeLook ? PREVIEW_OMIT_WITH_LOOK : PREVIEW_OMIT });
         // The frame is sent without audio, so it must not require the audio features.
-        const audio: readonly string[] = [AUDIO_DUCK_FEATURE, ...AUDIO_FEATURES];
+        const audio: readonly string[] = [AUDIO_PAN_FEATURE, AUDIO_DUCK_FEATURE, ...AUDIO_FEATURES];
         const plan = built.requires?.some((feature) => audio.includes(feature))
           ? { ...built, requires: built.requires.filter((feature) => !audio.includes(feature)) }
           : built;

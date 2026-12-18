@@ -218,11 +218,11 @@ final class PlanV2MaskKeyframeTests: XCTestCase {
   func testKM01_capabilitiesAreSeventeenAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, seventeenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.mask"), 10)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.opacity"), 11)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.mask"), 11)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "key.opacity"), 12)
   }
 
   func testKM02_featureNameAndLimit() throws {

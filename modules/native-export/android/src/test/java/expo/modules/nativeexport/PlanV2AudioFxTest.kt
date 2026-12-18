@@ -279,8 +279,8 @@ class PlanV2AudioFxTest {
   }
 
   @Test fun AF_AND_09_capabilitiesExact() {
-    assertEquals("literal ascending, no sort", elevenCapabilities, PlanParser.capabilities)
-    assertEquals("no duplicates and nothing extra", 19, PlanParser.capabilities.size)
+    assertEquals("literal ascending, no sort", (elevenCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals("no duplicates and nothing extra", 20, PlanParser.capabilities.size)
     assertEquals("vector file", elevenCapabilities, root.getAsJsonArray("capabilities").map { it.asString })
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures)
     assertEquals(2, PlanParser.supportedFeatures.size)

@@ -12,6 +12,11 @@ import kotlin.math.sqrt
 internal object AudioFxMath {
   val features: List<String> = listOf("audio.eq", "audio.fade")
 
+  const val PAN_FEATURE = "audio.pan"
+
+  fun panGains(pan: Double): DoubleArray? =
+    if (pan in -1.0..1.0) doubleArrayOf(sqrt(1 - pan), sqrt(1 + pan)) else null
+
   const val DUCK_FEATURE = "audio.duck"
   const val MAX_DUCK_POINTS = 8192
 
@@ -122,7 +127,7 @@ internal object AudioFxMath {
   }
 
   // Duck SPEC 8.3: a segment gets an AudioFxProcessor when it carries any audio effect.
-  fun needsProcessor(segment: Segment): Boolean = segment.eq != null || segment.fade != null || segment.duck != null
+  fun needsProcessor(segment: Segment): Boolean = segment.eq != null || segment.fade != null || segment.duck != null || segment.pan != null
 
   // SPEC 4.4. Primitive comparisons, so -0.0 equals 0.0.
   fun continuesRun(previous: Segment?, current: Segment): Boolean {
@@ -146,8 +151,10 @@ internal object AudioFxMath {
   fun process(
     input: ByteBuffer, output: ByteBuffer, float: Boolean, channels: Int, sampleRate: Int,
     firstFrame: Long, segmentStart: Double, biquads: List<Biquad?>?, fade: AudioFade?, state: EqState,
-    duck: AudioDuck? = null
+    duck: AudioDuck? = null, pan: Double? = null
   ): Int {
+    require(pan == null || channels == 2)
+    val gains = pan?.let { requireNotNull(panGains(it)) }
     val bytesPerSample = if (float) 4 else 2
     val frames = input.remaining() / (bytesPerSample * channels)
     for (frame in 0 until frames) {
@@ -162,6 +169,10 @@ internal object AudioFxMath {
         var value = if (float) input.getFloat() else (input.getShort().toDouble() / 32768).toFloat()
         if (biquads != null) value = equalizeSample(value, channel, biquads, state)
         if (gain != null) value = (value.toDouble() * gain).toFloat()
+        if (gains != null) {
+          val sample = if (value.isFinite()) value.toDouble() else 0.0
+          value = (sample * gains[channel]).coerceIn(-MAX_FLOAT, MAX_FLOAT).toFloat() + 0f
+        }
         if (float) output.putFloat(value) else output.putShort(pcm16(value.toDouble()))
       }
     }

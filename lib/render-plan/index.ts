@@ -68,6 +68,7 @@ export {
   duckPointGain,
   audioDuckProcess,
 } from "./audio-duck";
+export { AUDIO_PAN_FEATURE, audioPanGains, audioPanProcess } from "./audio-pan";
 export type { DuckInput, DuckRange, DuckSource } from "./audio-duck";
 export type {
   AudioDuck,

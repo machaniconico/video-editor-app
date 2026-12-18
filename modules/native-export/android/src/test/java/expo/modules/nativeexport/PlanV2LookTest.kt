@@ -254,12 +254,12 @@ class PlanV2LookTest {
   }
 
   @Test fun capabilities_exact() {
-    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
-    assertEquals("no duplicates and nothing extra", 19, PlanParser.capabilities.size)
+    assertEquals(listOf("audio.duck", "audio.eq", "audio.fade", "audio.pan", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"), PlanParser.capabilities.sorted())
+    assertEquals("no duplicates and nothing extra", 20, PlanParser.capabilities.size)
     // The geometry lock stays exactly as it was.
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())
     assertEquals(2, PlanParser.supportedFeatures.size)
-    assertEquals("vector file and parser agree", root.get("capabilities").strings(), PlanParser.capabilities.sorted())
+    assertEquals("vector file and parser agree", (root.get("capabilities").strings() + "audio.pan").sorted(), PlanParser.capabilities.sorted())
     for (name in listOf("look.lut", "look.sharpness", "look.vignette", "adjustment")) {
       assertTrue("forbidden capability $name", name !in PlanParser.capabilities)
     }

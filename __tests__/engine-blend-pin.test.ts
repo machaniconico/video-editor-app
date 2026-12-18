@@ -128,7 +128,8 @@ describe("baseline-plan.ts の omit 配列 (BL-J-41)", () => {
   it('BL-J-41 lib/engine/baseline-plan.ts のソースの include 側 omit 配列が "fx.blend" を含み、audio.fade の次に並ぶ', () => {
     const omit = includeSideOmit(sourceOf());
     expect(omit).toContain("fx.blend");
-    expect(omit.indexOf("fx.blend")).toBe(omit.indexOf("audio.fade") + 1);
+    // audio.pan(AP-J-50)は audio.fade の直後に入るので、あるときは fx.blend がその 1 つ後ろになる
+    expect(omit.indexOf("fx.blend")).toBe(omit.indexOf("audio.fade") + 1 + (omit.includes("audio.pan") ? 1 : 0));
     expect(omit.indexOf("fx.chroma")).toBe(omit.indexOf("fx.blend") + 2);
   });
 

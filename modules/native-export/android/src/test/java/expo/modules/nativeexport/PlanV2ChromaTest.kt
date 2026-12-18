@@ -141,11 +141,11 @@ class PlanV2ChromaTest {
 
   @Test fun `CK-01 capabilities are twelve names in ascending order and match the vectors`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(twelveCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals((twelveCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("fx.chroma", PlanParser.capabilities[5])
+    assertEquals("fx.chroma", PlanParser.capabilities[6])
   }
 
   @Test fun `CK-01 the vector file has the required size and ids`() {

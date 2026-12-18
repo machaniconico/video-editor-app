@@ -298,13 +298,13 @@ final class PlanV2LookTests: XCTestCase {
 
   func test_capabilities_exact() throws {
     XCTAssertEqual(PlanParser.capabilities.sorted(),
-                   ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"])
-    XCTAssertEqual(PlanParser.capabilities.count, 19, "no duplicates and nothing extra")
+                   ["audio.duck", "audio.eq", "audio.fade", "audio.pan", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"])
+    XCTAssertEqual(PlanParser.capabilities.count, 20, "no duplicates and nothing extra")
     // The geometry lock stays exactly as it was.
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)
     let root = try loadVectors()
-    XCTAssertEqual((root["capabilities"] as? [String]) ?? [], PlanParser.capabilities.sorted(), "vector file and parser agree")
+    XCTAssertEqual((((root["capabilities"] as? [String]) ?? []) + ["audio.pan"]).sorted(), PlanParser.capabilities.sorted(), "vector file and parser agree")
     for name in ["look.lut", "look.sharpness", "look.vignette", "adjustment"] {
       XCTAssertFalse(PlanParser.capabilities.contains(name), "forbidden capability \(name)")
     }

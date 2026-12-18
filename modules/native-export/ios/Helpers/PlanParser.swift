@@ -70,6 +70,7 @@ struct Segment: Equatable {
   var masks: [SegmentMask]? = nil
   var polyMasks: [PolyMask]? = nil
   var blur: SegmentBlur? = nil
+  var pan: Double? = nil
 }
 
 // Three-band equalizer gains in dB, each in [-12, 12], not all zero.
@@ -176,7 +177,7 @@ enum PlanParser {
   static let supportedFeatures = ["geom.crop", "geom.flip"]
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   static let capabilities = [
-    "audio.duck", "audio.eq", "audio.fade", "fx.blend", BlurMath.feature, "fx.chroma", MaskMath.feature, MaskPolyMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
+    "audio.duck", "audio.eq", "audio.fade", AudioFxMath.panFeature, "fx.blend", BlurMath.feature, "fx.chroma", MaskMath.feature, MaskPolyMath.feature, "geom.crop", "geom.flip", MaskMath.keyFeature, "key.opacity",
     "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   ]
 
@@ -239,6 +240,7 @@ enum PlanParser {
     let audio = try objects(root["audioLayers"]).map { try segments($0, audio: true, v2: v2) }
     // `requires` must name exactly the features the plan uses.
     var used = Set<String>()
+    if audio.contains(where: { $0.contains { $0.pan != nil } }) { used.insert(AudioFxMath.panFeature) }
     if audio.contains(where: { $0.contains { $0.duck != nil } }) { used.insert(AudioFxMath.duckFeature) }
     if audio.contains(where: { $0.contains { $0.eq != nil } }) { used.insert("audio.eq") }
     if audio.contains(where: { $0.contains { $0.fade != nil } }) { used.insert("audio.fade") }
@@ -718,7 +720,14 @@ enum PlanParser {
     overlay: Bool = false
   ) throws -> [Segment] {
     var previousEnd = 0.0
-    return try objects(layer["segments"]).enumerated().map { index, segment in
+    let items = try objects(layer["segments"])
+    var pan: Double?
+    if v2, audio, layer.keys.contains("pan") {
+      let value = try number(layer["pan"])
+      guard !items.isEmpty, value != 0, abs(value) <= 1 else { throw invalid }
+      pan = value
+    }
+    return try items.enumerated().map { index, segment in
       // geom is for video segments of a v2 plan only. Key presence counts, even for null.
       var geom: Geom?
       if segment.keys.contains("geom") {
@@ -820,7 +829,7 @@ enum PlanParser {
       return Segment(uri: uri, start: start, end: end, sourceIn: sourceIn, sourceOut: sourceOut,
                      speed: speed, gain: gain, geom: geom, look: look, opacity: opacity, freezeAt: freezeAt,
                      transform: transform, transitionIn: transition, eq: eq, fade: fade, chroma: chroma,
-                     duck: duck, blend: blend, masks: masks, polyMasks: polyMasks, blur: blur)
+                     duck: duck, blend: blend, masks: masks, polyMasks: polyMasks, blur: blur, pan: pan)
     }
   }
 

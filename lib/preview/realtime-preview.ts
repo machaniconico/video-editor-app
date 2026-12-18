@@ -4,7 +4,7 @@
  */
 import type { VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
-import { AUDIO_DUCK_FEATURE, PlanError, type RenderPlan } from "../render-plan";
+import { AUDIO_PAN_FEATURE, AUDIO_DUCK_FEATURE, PlanError, type RenderPlan } from "../render-plan";
 import { clampTimeUs, isAtEnd } from "./preview-session-math";
 
 // ---------------------------------------------------------------------------
@@ -87,10 +87,10 @@ export function buildRealtimePreviewPlan(
     let requires = previewRequires(plan);
     const capabilities = new Set(stringList(deps.capabilities));
     let missing = requires.filter((name) => !capabilities.has(name));
-    if (missing.length === 1 && missing[0] === AUDIO_DUCK_FEATURE) {
+    if (missing.length && missing.every((name) => name === AUDIO_DUCK_FEATURE || name === AUDIO_PAN_FEATURE)) {
       try {
         plan = deps.buildPlan(project, REALTIME_PREVIEW_SETTINGS, {
-          omit: [...REALTIME_PREVIEW_OMIT, AUDIO_DUCK_FEATURE],
+          omit: [...REALTIME_PREVIEW_OMIT, ...missing],
         });
       } catch (error) {
         return buildFailure(error);

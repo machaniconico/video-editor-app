@@ -24,7 +24,27 @@ export function snapMixerValue(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export const TRACK_PAN_MIN = -1;
+export const TRACK_PAN_MAX = 1;
+export const TRACK_PAN_STEP = 0.1;
+
+export function normalizeTrackPan(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return snapMixerValue(Math.min(TRACK_PAN_MAX, Math.max(TRACK_PAN_MIN, value))) || 0;
+}
+
+export function panToLabel(value: unknown): string {
+  const pan = normalizeTrackPan(value);
+  return pan === 0 ? "C" : (pan < 0 ? "L" : "R") + Math.round(Math.abs(pan) * 100);
+}
+
+export function panToSpokenLabel(value: unknown): string {
+  const pan = normalizeTrackPan(value);
+  return pan === 0 ? "中央" : (pan < 0 ? "左" : "右") + Math.round(Math.abs(pan) * 100) + "%";
+}
+
 export interface TrackMixerPatch {
+  pan?: number;
   volume?: number;
   isMuted?: boolean;
   isSolo?: boolean;
@@ -51,7 +71,13 @@ export function updateTrackMixer(
   if (patch.volume !== undefined) next.volume = snapMixerValue(clampTrackVolume(patch.volume));
   if (patch.isMuted !== undefined) next.isMuted = patch.isMuted;
   if (patch.isSolo !== undefined) next.isSolo = patch.isSolo;
-  const changed = next.volume !== track.volume
+  if ("pan" in patch) {
+    const pan = normalizeTrackPan(patch.pan);
+    if (pan) next.pan = pan;
+    else delete next.pan;
+  }
+  const changed = normalizeTrackPan(next.pan) !== normalizeTrackPan(track.pan)
+    || next.volume !== track.volume
     || next.isMuted !== track.isMuted
     || next.isSolo !== track.isSolo;
   if (!changed) return tracks;
@@ -60,7 +86,7 @@ export function updateTrackMixer(
 
 /** Whether the track differs from the mixer's neutral state (100%, not muted, not solo). */
 export function isTrackMixerModified(track: TimelineTrack): boolean {
-  return track.volume !== 1 || track.isMuted || track.isSolo;
+  return normalizeTrackPan(track.pan) !== 0 || track.volume !== 1 || track.isMuted || track.isSolo;
 }
 
 /** Resets every mixer track to 100%, unmuted, not solo. Same array when already neutral. */
@@ -69,7 +95,9 @@ export function resetAllTrackMixers(tracks: TimelineTrack[]): TimelineTrack[] {
   const next = tracks.map((track) => {
     if (!isMixerTrack(track) || !isTrackMixerModified(track)) return track;
     changed = true;
-    return { ...track, volume: 1, isMuted: false, isSolo: false };
+    const reset = { ...track, volume: 1, isMuted: false, isSolo: false };
+    delete reset.pan;
+    return reset;
   });
   return changed ? next : tracks;
 }

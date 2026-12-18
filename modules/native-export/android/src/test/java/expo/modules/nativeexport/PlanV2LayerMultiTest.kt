@@ -146,13 +146,13 @@ class PlanV2LayerMultiTest {
 
   @Test fun `LM-01 capabilities are thirteen names in ascending order and match the vectors`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(thirteenCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals((thirteenCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("layer.multi", PlanParser.capabilities[13])
-    assertEquals("key.transform", PlanParser.capabilities[12])
-    assertEquals("look.lut33", PlanParser.capabilities[14])
+    assertEquals("layer.multi", PlanParser.capabilities[14])
+    assertEquals("key.transform", PlanParser.capabilities[13])
+    assertEquals("look.lut33", PlanParser.capabilities[15])
     assertEquals("layer.multi", LayerMath.FEATURE)
     assertEquals(4, LayerMath.MAX_LAYERS)
     assertEquals(root.get("maxLayers").asInt, LayerMath.MAX_LAYERS)

@@ -4,6 +4,12 @@ import * as Haptics from "expo-haptics";
 
 import type { ThemeColorPalette } from "@/constants/theme";
 import {
+  TRACK_PAN_MAX,
+  TRACK_PAN_MIN,
+  TRACK_PAN_STEP,
+  normalizeTrackPan,
+  panToLabel,
+  panToSpokenLabel,
   TRACK_VOLUME_MAX,
   TRACK_VOLUME_MIN,
   TRACK_VOLUME_STEP,
@@ -73,10 +79,17 @@ const TrackStrip = memo(function TrackStrip({ colors, track, audible, onPatch }:
   onPatch: (trackId: string, patch: TrackMixerPatch) => void;
 }) {
   const volume = clampTrackVolume(track.volume);
+  const pan = normalizeTrackPan(track.pan);
+  const spoken = panToSpokenLabel(pan);
   const dbLabel = audible ? volumeToDbLabel(volume) : "-∞ dB";
   const accent = readableAccentOn(colors.surface, colors.primary);
   const volumeFill = (volume / TRACK_VOLUME_MAX) * 100;
   const set = (patch: TrackMixerPatch) => { onPatch(track.id, patch); lightImpact(); };
+
+  const movePan = (step: number) => {
+    const next = normalizeTrackPan(pan + step);
+    if (next !== pan) set({ pan: next });
+  };
 
   return (
     <View
@@ -120,6 +133,48 @@ const TrackStrip = memo(function TrackStrip({ colors, track, audible, onPatch }:
         <Text testID={`mixer-volume-${track.id}`} style={[styles.value, { color: colors.foreground }]}>
           {Math.round(volume * 100)}%
         </Text>
+      </View>
+
+      <View style={styles.row}>
+        <Text style={[styles.rowLabel, { color: colors.foreground }]}>パン</Text>
+        <MixerButton colors={colors} text="L" label={`${track.label}のパンを左へ10%、現在${spoken}`}
+          testID={`mixer-pan-left-${track.id}`} disabled={pan <= TRACK_PAN_MIN}
+          onPress={() => movePan(-TRACK_PAN_STEP)} />
+        <View
+          testID={`mixer-pan-bar-${track.id}`}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${track.label}のパン`}
+          accessibilityValue={{ min: -100, max: 100, now: Math.round(pan * 100), text: spoken }}
+          accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === "increment") movePan(TRACK_PAN_STEP);
+            if (nativeEvent.actionName === "decrement") movePan(-TRACK_PAN_STEP);
+          }}
+          style={styles.panControl}
+        >
+          <View style={[styles.panRail, { backgroundColor: colors.border }]}>
+            <View style={{
+              left: `${50 + Math.min(0, pan) * 50}%`, width: `${Math.abs(pan) * 50}%`,
+              height: BAR_HEIGHT, backgroundColor: accent,
+            }} />
+          </View>
+          <View style={[styles.centerTick, { backgroundColor: colors.foreground }]} />
+        </View>
+        <MixerButton colors={colors} text="R" label={`${track.label}のパンを右へ10%、現在${spoken}`}
+          testID={`mixer-pan-right-${track.id}`} disabled={pan >= TRACK_PAN_MAX}
+          onPress={() => movePan(TRACK_PAN_STEP)} />
+        <Pressable
+          testID={`mixer-pan-${track.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${track.label}のパンを中央に戻す、現在${spoken}`}
+          accessibilityState={{ disabled: pan === 0 }}
+          disabled={pan === 0}
+          onPress={() => set({ pan: 0 })}
+          style={({ pressed }) => [styles.panReset, pressed && { backgroundColor: colors.border }]}
+        >
+          <Text style={[styles.value, { color: colors.foreground }]}>{panToLabel(pan)}</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -192,6 +247,10 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   bar: { flex: 1, minWidth: 40, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, overflow: "hidden" },
+  panControl: { flex: 1, minWidth: TOUCH, height: TOUCH, justifyContent: "center" },
+  panRail: { height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, overflow: "hidden" },
+  centerTick: { position: "absolute", left: "50%", marginLeft: -1, width: 2, height: BAR_HEIGHT + 6 },
+  panReset: { minHeight: TOUCH, justifyContent: "center", borderRadius: 8 },
   value: { width: 48, textAlign: "center", fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },
   reset: {
     minHeight: TOUCH, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center",

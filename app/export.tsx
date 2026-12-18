@@ -51,6 +51,7 @@ const FEATURE_LABELS: Record<string, string> = {
   "audio.duck": "自動ダッキング",
   "audio.eq": "音声イコライザー",
   "audio.fade": "音声フェード",
+  "audio.pan": "ステレオパン",
   "fx.blend": "ブレンドモード",
   "fx.blur": "ぼかし・モザイク",
   "fx.chroma": "クロマキー（背景透過）",

@@ -204,11 +204,11 @@ final class PlanV2ChromaTests: XCTestCase {
 
   func testCK01_capabilitiesAreTwelveAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities, twelveCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities, (twelveCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[5], "fx.chroma")
+    XCTAssertEqual(PlanParser.capabilities[6], "fx.chroma")
     XCTAssertEqual(ChromaKeyMath.feature, "fx.chroma")
     XCTAssertTrue(PlanParser.capabilities.contains(ChromaKeyMath.feature))
   }

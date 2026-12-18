@@ -317,8 +317,8 @@ class PlanV2AudioDuckTest {
   }
 
   @Test fun AD_A_07_capabilitiesExact() {
-    assertEquals("literal ascending, no sort", fourteenCapabilities, PlanParser.capabilities)
-    assertEquals("no duplicates and nothing extra", 19, PlanParser.capabilities.size)
+    assertEquals("literal ascending, no sort", (fourteenCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals("no duplicates and nothing extra", 20, PlanParser.capabilities.size)
     assertEquals("ascending", PlanParser.capabilities.sorted(), PlanParser.capabilities)
     assertEquals("vector file", fourteenCapabilities, root.getAsJsonArray("capabilities").map { it.asString })
     assertEquals(19, root.getAsJsonArray("capabilities").size())

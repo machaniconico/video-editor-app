@@ -315,12 +315,12 @@ final class PlanV2BlurTests: XCTestCase {
   func testBL01_capabilitiesAreNineteenAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
     XCTAssertEqual(vectors.capabilities, nineteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.blend"), 3)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.blur"), 4)
-    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.chroma"), 5)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.blend"), 4)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.blur"), 5)
+    XCTAssertEqual(PlanParser.capabilities.firstIndex(of: "fx.chroma"), 6)
   }
 
   func testBL02_featureNameAndConstants() throws {

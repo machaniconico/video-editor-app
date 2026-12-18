@@ -237,13 +237,13 @@ class PlanV2TransformTest {
 
   @Test fun KT_AND_10_capabilitiesExact() {
     assertEquals(
-      listOf("audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"),
+      listOf("audio.duck", "audio.eq", "audio.fade", "audio.pan", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"),
       PlanParser.capabilities.sorted()
     )
-    assertEquals("no duplicates and nothing extra", 19, PlanParser.capabilities.size)
+    assertEquals("no duplicates and nothing extra", 20, PlanParser.capabilities.size)
     assertEquals(
       "vector file and parser agree",
-      root.getAsJsonArray("capabilities").map { it.asString },
+      (root.getAsJsonArray("capabilities").map { it.asString } + "audio.pan").sorted(),
       PlanParser.capabilities.sorted()
     )
     assertEquals(listOf("geom.crop", "geom.flip"), PlanParser.supportedFeatures.sorted())

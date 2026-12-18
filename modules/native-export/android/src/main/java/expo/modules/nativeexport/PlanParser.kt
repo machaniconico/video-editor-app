@@ -52,7 +52,8 @@ internal data class Segment(
   val blend: LayerBlend? = null,
   val masks: List<SegmentMask>? = null,
   val polyMasks: List<PolyMask>? = null,
-  val blur: SegmentBlur? = null
+  val blur: SegmentBlur? = null,
+  val pan: Double? = null
 )
 
 internal data class Outline(val color: Int, val width: Float)
@@ -87,7 +88,7 @@ internal object PlanParser {
   val supportedFeatures: List<String> = listOf("geom.crop", "geom.flip")
   // Every plan feature this build renders. The module exposes this list as its `capabilities` constant.
   val capabilities: List<String> = listOf(
-    "audio.duck", "audio.eq", "audio.fade", BlendMath.FEATURE, BlurMath.FEATURE, "fx.chroma", MaskMath.FEATURE, MaskPolyMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
+    "audio.duck", "audio.eq", "audio.fade", AudioFxMath.PAN_FEATURE, BlendMath.FEATURE, BlurMath.FEATURE, "fx.chroma", MaskMath.FEATURE, MaskPolyMath.FEATURE, "geom.crop", "geom.flip", MaskMath.KEY_FEATURE, "key.opacity", "key.transform", LayerMath.FEATURE,
     "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"
   )
 
@@ -170,6 +171,7 @@ internal object PlanParser {
         if (video.any { segment -> segment.transitionIn?.let { TransitionMotionMath.isMotion(it.type) } == true }) add("trans.motion")
         if (audio.any { layer -> layer.any { it.eq != null } }) add("audio.eq")
         if (audio.any { layer -> layer.any { it.fade != null } }) add("audio.fade")
+        if (audio.any { layer -> layer.any { it.pan != null } }) add(AudioFxMath.PAN_FEATURE)
         if (audio.any { layer -> layer.any { it.duck != null } }) add(AudioFxMath.DUCK_FEATURE)
       }
       if (requires != used) throw invalid()
@@ -343,7 +345,11 @@ internal object PlanParser {
 
   private fun JsonObject.segments(audio: Boolean = false, v2: Boolean = false, overlay: Boolean = false): List<Segment> {
     var previousEnd = 0.0
-    return objects("segments").map { segment ->
+    val items = objects("segments")
+    val pan = if (v2 && audio && has("pan")) {
+      number("pan").also { require(items.isNotEmpty() && it in -1.0..1.0 && it != 0.0) }
+    } else null
+    return items.map { segment ->
       // geom is for video segments of a v2 plan only. Key presence counts, even for null.
       val geom = if (segment.has("geom")) {
         if (!v2 || audio) throw invalid()
@@ -429,7 +435,7 @@ internal object PlanParser {
         parseDuck(segment.get("duck"), start, end)
       } else null
       previousEnd = end
-      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks?.first, masks?.second, blur)
+      Segment(uri, start, end, sourceIn, sourceOut, speed, gain, geom, look, opacity, freezeAt, transform, transition, eq, fade, chroma, duck, blend, masks?.first, masks?.second, blur, pan)
     }
   }
 

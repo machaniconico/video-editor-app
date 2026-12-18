@@ -5,7 +5,14 @@ import Foundation
 // no division is replaced by a multiplication with the reciprocal.
 enum AudioFxMath {
   static let features = ["audio.eq", "audio.fade"]
-  // audio.duck is a separate feature (SPEC audio-duck D6); `features` stays at two names.
+  // Ducking and pan are negotiated separately from EQ and fade.
+  static let panFeature = "audio.pan"
+
+  static func panGains(_ pan: Double) -> (left: Double, right: Double)? {
+    guard pan.isFinite, abs(pan) <= 1 else { return nil }
+    return (sqrt(1 - pan), sqrt(1 + pan))
+  }
+
   static let duckFeature = "audio.duck"
   static let maxDuckPoints = 8192
 
@@ -60,6 +67,7 @@ enum AudioFxMath {
     let eq: AudioEq?
     let continues: Bool
     var duck: AudioDuck? = nil
+    var pan: Double? = nil
   }
 
   private static let frequencies: [String: Double] = ["low": 200, "mid": 1000, "high": 6000]
@@ -164,56 +172,61 @@ enum AudioFxMath {
     return min(1, max(0, g))
   }
 
-  // Whether a track needs the tap: one entry with an `eq` or a `duck` is enough.
+  // Whether a track needs the tap: one entry with EQ, ducking or pan is enough.
   static func needsTap(_ entries: [TapEntry]) -> Bool {
-    entries.contains { $0.eq != nil || $0.duck != nil }
+    entries.contains { $0.eq != nil || $0.duck != nil || $0.pan != nil }
   }
 
-  // EQ (when a band is active), then the duck gain of the frame time (SPEC audio-duck 4.6). Frame i sits at
-  // `firstTime + Double(i) * timeStep`. A gain of 1 leaves the value bit for bit. Never touches `state` without an EQ.
+  // EQ, then the duck gain rounded to Float, then independent stereo pan. Frame i sits at
+  // `firstTime + Double(i) * timeStep`. Never touches `state` without an EQ.
   @inline(__always)
-  private static func eqDuck(_ sample: Float, frame: Int, channel: Int, equalizes: Bool, biquads: [Biquad?],
-                             state: inout EqState, duck: [DuckPoint], firstTime: Double, timeStep: Double) -> Float {
-    let value = equalizes ? cascade(sample, channel: channel, biquads: biquads, state: &state) : sample
-    guard !duck.isEmpty else { return value }
-    let gain = duckGain(duck, at: firstTime + Double(frame) * timeStep)
-    return gain == 1 ? value : Float(Double(value) * gain)
+  private static func processSample(_ sample: Float, frame: Int, channel: Int, equalizes: Bool, biquads: [Biquad?],
+                             state: inout EqState, duck: [DuckPoint], firstTime: Double, timeStep: Double, panGain: Double?) -> Float {
+    var value = equalizes ? cascade(sample, channel: channel, biquads: biquads, state: &state) : sample
+    if !duck.isEmpty {
+      let gain = duckGain(duck, at: firstTime + Double(frame) * timeStep)
+      if gain != 1 { value = Float(Double(value) * gain) }
+    }
+    guard let panGain else { return value }
+    let panned = (value.isFinite ? Double(value) : 0) * panGain
+    let output = Float(min(max(panned, -floatMax), floatMax))
+    return output == 0 ? 0 : output
   }
 
   // One channel in place, carrying `state`.
   static func process(_ samples: inout [Float], channel: Int, biquads: [Biquad?], state: inout EqState,
-                      duck: [DuckPoint], firstTime: Double, timeStep: Double) {
+                      duck: [DuckPoint], firstTime: Double, timeStep: Double, panGain: Double? = nil) {
     let equalizes = channel >= 0 && channel < state.channels && biquads.contains(where: { $0 != nil })
-    guard equalizes || !duck.isEmpty else { return }
+    guard equalizes || !duck.isEmpty || panGain != nil else { return }
     for index in samples.indices {
-      samples[index] = eqDuck(samples[index], frame: index, channel: channel, equalizes: equalizes, biquads: biquads,
-                              state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep)
+      samples[index] = processSample(samples[index], frame: index, channel: channel, equalizes: equalizes, biquads: biquads,
+                              state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep, panGain: panGain)
     }
   }
 
-  // The buffer layout of the pointer `equalize`. Int16 is quantised once, after the duck. With `duck` empty this
+  // The buffer layout of the pointer `equalize`. Int16 is quantised once, after pan. Without duck or pan this
   // is the pointer `equalize`. No allocation: safe on the real-time thread.
   static func process(_ buffer: UnsafeMutableRawPointer, format: SampleFormat, frames: Int, stride: Int, offset: Int,
                       channel: Int, biquads: [Biquad?], state: inout EqState,
-                      duck: [DuckPoint], firstTime: Double, timeStep: Double) {
+                      duck: [DuckPoint], firstTime: Double, timeStep: Double, panGain: Double? = nil) {
     let equalizes = channel >= 0 && channel < state.channels && biquads.contains(where: { $0 != nil })
-    guard frames > 0, equalizes || !duck.isEmpty else { return }
+    guard frames > 0, equalizes || !duck.isEmpty || panGain != nil else { return }
     switch format {
     case .float32:
       let samples = buffer.assumingMemoryBound(to: Float.self)
       for frame in 0..<frames {
         let index = offset + frame * stride
-        samples[index] = eqDuck(samples[index], frame: frame, channel: channel, equalizes: equalizes, biquads: biquads,
-                                state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep)
+        samples[index] = processSample(samples[index], frame: frame, channel: channel, equalizes: equalizes, biquads: biquads,
+                                state: &state, duck: duck, firstTime: firstTime, timeStep: timeStep, panGain: panGain)
       }
     case .int16:
       let samples = buffer.assumingMemoryBound(to: Int16.self)
       for frame in 0..<frames {
         let index = offset + frame * stride
         let input = Float(Double(samples[index]) / 32768)
-        samples[index] = pcm16(Double(eqDuck(input, frame: frame, channel: channel, equalizes: equalizes,
+        samples[index] = pcm16(Double(processSample(input, frame: frame, channel: channel, equalizes: equalizes,
                                              biquads: biquads, state: &state, duck: duck, firstTime: firstTime,
-                                             timeStep: timeStep)))
+                                             timeStep: timeStep, panGain: panGain)))
       }
     }
   }

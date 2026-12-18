@@ -221,21 +221,22 @@ struct MediaComposition: @unchecked Sendable {
     guard let scratch else {
       return MediaComposition(asset: asset, video: video, audio: audio, duration: duration)
     }
+    try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+    let stereo = StereoPanSource(scratch: scratch)
     var mix: [AVAudioMixInputParameters] = []
     var taps: [AudioFxTap] = []
     for layer in audioLayers {
       let audible = layer.filter { $0.gain > 0 && tracks[$0.uri]?.audio != nil }
       if audible.isEmpty { continue }
-      mix.append(try await audioTrack(audible, assets: tracks, in: asset, offset: 0, taps: &taps))
+      mix.append(try await audioTrack(audible, assets: tracks, in: asset, stereo: stereo, offset: 0, taps: &taps))
       // AudioMix volumes are capped at unity. A second copy adds the remaining gain for 1 < gain <= 2.
       let boosted = audible.filter { $0.gain > 1 }
       if !boosted.isEmpty {
-        mix.append(try await audioTrack(boosted, assets: tracks, in: asset, offset: 1, taps: &taps))
+        mix.append(try await audioTrack(boosted, assets: tracks, in: asset, stereo: stereo, offset: 1, taps: &taps))
       }
     }
     // The bed supplies actual PCM across the entire timeline, including gaps and video-only inputs.
     try Task.checkCancellation()
-    try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
     let bed = scratch.appendingPathComponent("silence.caf")
     switch audioMode {
     case .export:
@@ -331,9 +332,9 @@ struct MediaComposition: @unchecked Sendable {
     return track
   }
 
-  // A segment without `fade` keeps the single setVolume, and a track without any `eq` or `duck` gets no tap.
+  // A segment without `fade` keeps the single setVolume, and a track without EQ, ducking or pan gets no tap.
   private static func audioTrack(_ segments: [Segment], assets: [String: Tracks], in composition: AVMutableComposition,
-                                 offset: Float, taps: inout [AudioFxTap]) async throws -> AVAudioMixInputParameters {
+                                 stereo: StereoPanSource, offset: Float, taps: inout [AudioFxTap]) async throws -> AVAudioMixInputParameters {
     let target = try track(in: composition, type: .audio)
     let parameters = AVMutableAudioMixInputParameters(track: target)
     parameters.audioTimePitchAlgorithm = .spectral
@@ -342,7 +343,7 @@ struct MediaComposition: @unchecked Sendable {
     for segment in segments {
       try Task.checkCancellation()
       guard let source = assets[segment.uri]?.audio else { throw missingInput(segment.uri) }
-      guard let inserted = try await insert(segment, from: source, into: target) else { continue }
+      guard let inserted = try await insert(segment, from: source, into: target, stereo: segment.pan == nil ? nil : stereo) else { continue }
       let volume = min(1, segment.gain - offset)
       if let fade = segment.fade {
         setFade(fade, volume: volume, over: inserted, on: parameters)
@@ -356,7 +357,7 @@ struct MediaComposition: @unchecked Sendable {
                        speed: segment.speed, gain: segment.gain, eq: segment.eq, fade: segment.fade)
       entries.append(AudioFxMath.TapEntry(startUs: inserted.outputStartUs, endUs: endUs, eq: segment.eq,
                                           continues: AudioFxMath.continuesRun(previous: previous, current: placed),
-                                          duck: segment.duck))
+                                          duck: segment.duck, pan: segment.pan))
       previous = placed
     }
     if AudioFxMath.needsTap(entries) {
@@ -390,7 +391,7 @@ struct MediaComposition: @unchecked Sendable {
 
   // Returns the inserted mapping, or nil for a skipped or rounded-empty span.
   private static func insert(_ segment: Segment, from source: AVAssetTrack,
-                             into target: AVMutableCompositionTrack) async throws -> TimeMap.InsertRange? {
+                             into target: AVMutableCompositionTrack, stereo: StereoPanSource? = nil) async throws -> TimeMap.InsertRange? {
     do {
       let (startUs, endUs) = microsecondBounds(try await source.load(.timeRange))
       guard let range = try TimeMap.insertRange(segment, availableStartUs: startUs, availableEndUs: endUs) else {
@@ -399,9 +400,15 @@ struct MediaComposition: @unchecked Sendable {
       let sourceRange = CMTimeRange(start: CMTime(value: range.sourceInUs, timescale: 1_000_000),
                                     end: CMTime(value: range.sourceOutUs, timescale: 1_000_000))
       let output = outputRange(range)
-      try target.insertTimeRange(sourceRange, of: source, at: output.start)
-      target.scaleTimeRange(CMTimeRange(start: output.start, duration: sourceRange.duration), toDuration: output.duration)
+      let converted = try await stereo?.upmixIfMono(source, range: sourceRange)
+      let inputRange = converted == nil ? sourceRange : CMTimeRange(start: .zero, duration: sourceRange.duration)
+      try target.insertTimeRange(inputRange, of: converted ?? source, at: output.start)
+      target.scaleTimeRange(CMTimeRange(start: output.start, duration: inputRange.duration), toDuration: output.duration)
       return range
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as ExportFailure {
+      throw error
     } catch {
       throw missingInput(segment.uri)
     }

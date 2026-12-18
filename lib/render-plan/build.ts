@@ -5,6 +5,8 @@ import type { ExportSettings } from "../export-service";
 import { computeSpeedRampDuration, mapTimelineToSourceTime, sanitizeSpeedRamp } from "../speed-ramp";
 import type { SpeedRamp } from "../speed-ramp";
 import { MAX_PLAN_LUTS, compileAdjustmentLooks } from "./adjustment";
+import { normalizeTrackPan } from "../audio-mixer";
+import { AUDIO_PAN_FEATURE } from "./audio-pan";
 import { normalizeAudioEq, normalizeAudioFade } from "./audio-fx";
 import {
   AUDIO_DUCK_FEATURE,
@@ -144,7 +146,7 @@ function cropSide(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(Math.max(value, 0), 45) / 100 : 0;
 }
 
-const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
+const FEATURES: readonly Feature[] = ["audio.duck", "audio.eq", "audio.fade", "audio.pan", "fx.blend", "fx.blur", "fx.chroma", "fx.mask", "fx.mask.poly", "geom.crop", "geom.flip", "key.mask", "key.opacity", "key.transform", "layer.multi", "look.lut33", "overlay.sticker", "time.freeze", "trans.fade", "trans.motion"];
 
 function omitted(options: BuildOptions | undefined): ReadonlySet<Feature> {
   const omit = options?.omit;
@@ -665,6 +667,13 @@ function compilePlan(
   }
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const audioLayers: AudioLayer[] = [];
+  const trackPan = (track?: Track) => skip.has(AUDIO_PAN_FEATURE) ? 0 : normalizeTrackPan(track?.pan);
+  function addAudioLayer(id: string, kind: AudioLayer["kind"], segments: AudioSegment[], pan: number) {
+    if (!segments.length) return;
+    const layer: AudioLayer = { id, kind, segments };
+    if (pan) layer.pan = pan;
+    audioLayers.push(layer);
+  }
   const duckGroups: DuckGroup[] = [];
   function collectAudioGroup(segments: AudioSegment[], clip?: TimelineClip, linked?: TimelineClip) {
     attachAudioFx(segments, clip ?? {}, skip, linked);
@@ -680,7 +689,10 @@ function compilePlan(
   }
 
   // The sound of one video layer's own clips, or of their linked clips on the first audio track.
-  function clipAudioSegments(segments: readonly VideoSegment[], track: Track | undefined): AudioSegment[] {
+  function addClipAudio(id: string, segments: readonly VideoSegment[], track: Track | undefined) {
+    const ownPan = trackPan(track);
+    const linkedPan = trackPan(mainAudioTrack);
+    const linkedAudio: AudioSegment[] = [];
     const clipAudioActive = track ? activeTracks.includes(track) : !hasSolo;
     const clipAudio: AudioSegment[] = [];
     // Consecutive segments of one clip (the pieces of a ramp) form one effect group.
@@ -709,14 +721,15 @@ function compilePlan(
         group = { clip, linked: linkedClip && mainAudioTrack ? linkedClip : undefined, segments: [] };
       }
       group.segments.push(...audio);
-      clipAudio.push(...audio);
+      if (linkedClip && linkedPan !== ownPan) linkedAudio.push(...audio);
+      else clipAudio.push(...audio);
     }
     closeGroup();
-    return clipAudio;
+    addAudioLayer(id, "clip", clipAudio, ownPan);
+    addAudioLayer(clipAudio.length ? `${id}#linked` : id, "clip", linkedAudio, linkedPan);
   }
   for (const layer of layers) {
-    const segments = clipAudioSegments(layer.segments, layer.track);
-    if (segments.length > 0) audioLayers.push({ id: layer.id, kind: "clip", segments });
+    addClipAudio(layer.id, layer.segments, layer.track);
   }
 
   for (const track of activeTracks) {
@@ -750,7 +763,7 @@ function compilePlan(
     }
     for (const [index, segments] of layers.entries()) {
       const id = index === 0 ? track.id : `${track.id}#${index}`;
-      audioLayers.push({ id, kind: track.type, segments });
+      addAudioLayer(id, track.type, segments, trackPan(track));
     }
   }
 
@@ -788,6 +801,11 @@ function compilePlan(
         segment.gain = Math.min(MAX_NATIVE_AUDIO_VOLUME, Math.max(0, segment.gain * loudnessGain));
       }
     }
+  }
+
+  // Duck and loudness may have silenced the entire layer.
+  for (const layer of audioLayers) {
+    if (layer.pan && !layer.segments.some((segment) => segment.gain > 0)) delete layer.pan;
   }
 
   // Legacy projects have no clips to read.
@@ -869,6 +887,7 @@ function compilePlan(
   if (audioSegments.some((segment) => segment.duck)) requires.push(AUDIO_DUCK_FEATURE);
   if (audioSegments.some((segment) => segment.eq)) requires.push("audio.eq");
   if (audioSegments.some((segment) => segment.fade)) requires.push("audio.fade");
+  if (audioLayers.some((layer) => layer.pan !== undefined)) requires.push(AUDIO_PAN_FEATURE);
   if (videoSegments.some((segment) => segment.blend)) requires.push(BLEND_FEATURE);
   if (videoSegments.some((segment) => segment.blur)) requires.push(BLUR_FEATURE);
   if (videoSegments.some((segment) => segment.chroma)) requires.push(CHROMA_FEATURE);

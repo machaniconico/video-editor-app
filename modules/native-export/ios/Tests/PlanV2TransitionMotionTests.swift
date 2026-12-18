@@ -412,10 +412,10 @@ final class PlanV2TransitionMotionTests: XCTestCase {
 
   func test_TM_IOS_09_capabilitiesExact() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities.sorted(), nineCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19, "no duplicates and nothing extra")
+    XCTAssertEqual(PlanParser.capabilities.sorted(), (nineCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20, "no duplicates and nothing extra")
     XCTAssertEqual(vectors.capabilities, nineCapabilities, "vector file")
-    XCTAssertEqual(vectors.capabilities, PlanParser.capabilities.sorted(), "vector file and parser agree")
+    XCTAssertEqual((vectors.capabilities + ["audio.pan"]).sorted(), PlanParser.capabilities.sorted(), "vector file and parser agree")
     XCTAssertEqual(PlanParser.supportedFeatures.sorted(), ["geom.crop", "geom.flip"])
     XCTAssertEqual(PlanParser.supportedFeatures.count, 2)
     XCTAssertEqual(vectors.supportedFeatures, PlanParser.supportedFeatures.sorted())

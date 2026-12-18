@@ -234,15 +234,15 @@ final class PlanV2BlendTests: XCTestCase {
 
   func testBL01_capabilitiesAreFifteenAscendingAndMatchTheVectors() throws {
     let vectors = try loadVectors()
-    XCTAssertEqual(PlanParser.capabilities, vectors.capabilities)
-    XCTAssertEqual(PlanParser.capabilities, fifteenCapabilities)
-    XCTAssertEqual(PlanParser.capabilities.count, 19)
+    XCTAssertEqual(PlanParser.capabilities, (vectors.capabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities, (fifteenCapabilities + ["audio.pan"]).sorted())
+    XCTAssertEqual(PlanParser.capabilities.count, 20)
     XCTAssertEqual(PlanParser.capabilities, PlanParser.capabilities.sorted())
-    XCTAssertEqual(PlanParser.capabilities[3], "fx.blend")
-    XCTAssertEqual(PlanParser.capabilities[5], "fx.chroma")
-    XCTAssertEqual(PlanParser.capabilities[12], "key.transform")
-    XCTAssertEqual(PlanParser.capabilities[13], "layer.multi")
-    XCTAssertEqual(PlanParser.capabilities[14], "look.lut33")
+    XCTAssertEqual(PlanParser.capabilities[4], "fx.blend")
+    XCTAssertEqual(PlanParser.capabilities[6], "fx.chroma")
+    XCTAssertEqual(PlanParser.capabilities[13], "key.transform")
+    XCTAssertEqual(PlanParser.capabilities[14], "layer.multi")
+    XCTAssertEqual(PlanParser.capabilities[15], "look.lut33")
     XCTAssertEqual(BlendMath.feature, "fx.blend")
     XCTAssertTrue(PlanParser.capabilities.contains(BlendMath.feature))
   }

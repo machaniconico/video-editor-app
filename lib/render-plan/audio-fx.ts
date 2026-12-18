@@ -9,7 +9,7 @@ export type AudioEqBand = "low" | "mid" | "high";
 export interface AudioEqState { z: Float64Array }
 
 const BANDS: readonly AudioEqBand[] = ["low", "mid", "high"];
-const FLOAT_MAX = 3.4028234663852886e38;
+export const FLOAT_MAX = 3.4028234663852886e38;
 
 function bandDb(value: unknown): number {
   const db = typeof value === "number" && !Number.isNaN(value) ? value : 0;
@@ -93,7 +93,7 @@ export function createAudioEqState(): AudioEqState {
  */
 export function audioEqProcess(
   samples: Float32Array, sampleRate: number, eq: AudioEq, state: AudioEqState = createAudioEqState(),
-): Float32Array {
+): Float32Array<ArrayBuffer> {
   const output = samples.slice();
   if (typeof sampleRate !== "number" || !Number.isFinite(sampleRate) || !(sampleRate > 0)) return output;
   const dbs = [bandDb(eq.lowDb), bandDb(eq.midDb), bandDb(eq.highDb)];

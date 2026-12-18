@@ -5,6 +5,7 @@ import {
   type ColorAdjustments,
   type VideoProject,
 } from "./editor-context";
+import { normalizeTrackPan } from "./audio-mixer";
 import { sanitizeAdjustmentLayers } from "./adjustment-layers";
 import { newProjectId } from "./autosave";
 import { downloadExportBlob, exportFilename } from "./export-interchange";
@@ -168,7 +169,11 @@ function sanitizeTrackList(tracks: unknown[], depth: number): { tracks: Rec[]; d
     dropped += inner.dropped;
     // Track volume is rendered/mixed numerically; fall back to unity gain when missing or invalid.
     const volume = isFiniteNumber(track.volume) && track.volume >= 0 ? track.volume : 1;
-    out.push({ ...track, volume, clips: inner.clips });
+    const clean: Rec = { ...track, volume, clips: inner.clips };
+    const pan = normalizeTrackPan(track.pan);
+    if (pan) clean.pan = pan;
+    else delete clean.pan;
+    out.push(clean);
   }
   return { tracks: out, droppedTracks, dropped };
 }

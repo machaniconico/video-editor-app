@@ -132,15 +132,15 @@ class PlanV2BlendTest {
 
   @Test fun `BL-01 capabilities are fifteen names in ascending order and match the vectors`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(fifteenCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals((fifteenCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals("fx.blend", PlanParser.capabilities[3])
-    assertEquals("fx.chroma", PlanParser.capabilities[5])
-    assertEquals("key.transform", PlanParser.capabilities[12])
-    assertEquals("layer.multi", PlanParser.capabilities[13])
-    assertEquals("look.lut33", PlanParser.capabilities[14])
+    assertEquals("fx.blend", PlanParser.capabilities[4])
+    assertEquals("fx.chroma", PlanParser.capabilities[6])
+    assertEquals("key.transform", PlanParser.capabilities[13])
+    assertEquals("layer.multi", PlanParser.capabilities[14])
+    assertEquals("look.lut33", PlanParser.capabilities[15])
   }
 
   @Test fun `BL-01 the vector file has the required size and ids`() {
@@ -564,7 +564,7 @@ class PlanV2BlendTest {
   @Test fun `BL-A-01 the feature name is fx blend and the build supports it`() {
     assertEquals("fx.blend", BlendMath.FEATURE)
     assertTrue(PlanParser.capabilities.contains(BlendMath.FEATURE))
-    assertEquals(3, PlanParser.capabilities.indexOf(BlendMath.FEATURE))
+    assertEquals(4, PlanParser.capabilities.indexOf(BlendMath.FEATURE))
   }
 
   // --- BL-A-02 fromWire -------------------------------------------------------------------------------

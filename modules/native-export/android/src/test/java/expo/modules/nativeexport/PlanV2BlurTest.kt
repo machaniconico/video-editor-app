@@ -140,14 +140,14 @@ class PlanV2BlurTest {
   @Test fun `BL-01 export and preview capabilities both include fx blur`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(nineteenCapabilities, vectorCapabilities)
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals(3, PlanParser.capabilities.indexOf("fx.blend"))
-    assertEquals(4, PlanParser.capabilities.indexOf("fx.blur"))
-    assertEquals(5, PlanParser.capabilities.indexOf("fx.chroma"))
+    assertEquals(4, PlanParser.capabilities.indexOf("fx.blend"))
+    assertEquals(5, PlanParser.capabilities.indexOf("fx.blur"))
+    assertEquals(6, PlanParser.capabilities.indexOf("fx.chroma"))
     val previewCapabilities = PreviewSessionMath.PREVIEW_CAPABILITIES
-    val excluded = setOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi")
+    val excluded = setOf("preview.speed", "time.freeze", "audio.fade", "overlay.sticker", "trans.fade", "fx.blend", "layer.multi", "audio.pan")
     assertEquals(14, previewCapabilities.size)
     assertEquals(((vectorCapabilities - excluded) + "preview.base").sorted(), previewCapabilities)
     for (name in excluded) {

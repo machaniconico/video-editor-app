@@ -168,12 +168,12 @@ float maskCoverageRotated(vec2 uv, vec4 box, vec3 opt, vec3 rot) {
   @Test fun `MP-01 capabilities are eighteen ascending names with fx mask poly at index 6`() {
     val vectorCapabilities = root.getAsJsonArray("capabilities").map { it.asString }
     assertEquals(eighteenCapabilities, vectorCapabilities)
-    assertEquals(vectorCapabilities, PlanParser.capabilities)
-    assertEquals(19, PlanParser.capabilities.size)
+    assertEquals((vectorCapabilities + "audio.pan").sorted(), PlanParser.capabilities)
+    assertEquals(20, PlanParser.capabilities.size)
     assertEquals(PlanParser.capabilities.sorted(), PlanParser.capabilities)
-    assertEquals(6, PlanParser.capabilities.indexOf("fx.mask"))
-    assertEquals(7, PlanParser.capabilities.indexOf("fx.mask.poly"))
-    assertEquals(8, PlanParser.capabilities.indexOf("geom.crop"))
+    assertEquals(7, PlanParser.capabilities.indexOf("fx.mask"))
+    assertEquals(8, PlanParser.capabilities.indexOf("fx.mask.poly"))
+    assertEquals(9, PlanParser.capabilities.indexOf("geom.crop"))
   }
 
   @Test fun `MP-02 feature name and limits`() {
