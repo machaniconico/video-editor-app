@@ -11,6 +11,7 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } 
 import { launchImageLibraryAsync } from "expo-image-picker";
 
 import { FeedbackToast, useToast } from "@/components/feedback-toast";
+import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
@@ -236,6 +237,7 @@ export default function EditorScreen() {
   const [beatMarkers, setBeatMarkers] = useState<BeatMarker[]>(initial?.beatMarkers ?? []);
 
   // Timeline markers
+  const [indexOpen, setIndexOpen] = useState(false);
   const [markers, setMarkers] = useState<TimelineMarker[]>(initial?.markers ?? []);
   const [markerColor, setMarkerColor] = useState("#FF3B30");
   const [markerLabel, setMarkerLabel] = useState("");
@@ -1331,17 +1333,36 @@ export default function EditorScreen() {
   );
 
   const header = !isFullscreenPreview && (
-    <EditorHeader
-      colors={colors}
-      isLandscape={isLandscape}
-      title={project.title}
-      onBack={() => router.back()}
-      undo={undo}
-      redo={redo}
-      canUndo={canUndo}
-      canRedo={canRedo}
-      goToExport={goToExport}
-    />
+    <>
+      <EditorHeader
+        onOpenIndex={() => setIndexOpen(true)}
+        colors={colors}
+        isLandscape={isLandscape}
+        title={project.title}
+        onBack={() => router.back()}
+        undo={undo}
+        redo={redo}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        goToExport={goToExport}
+      />
+      {indexOpen && (
+        <TimelineIndexModal
+          colors={colors}
+          tracks={tracks}
+          textOverlays={textOverlays}
+          markers={markers}
+          onClose={() => setIndexOpen(false)}
+          onSelectEntry={entry => {
+            seekToTimelineTime(entry.time);
+            if (entry.kind === "clip" && entry.trackId && entry.clipId) {
+              setSelection(null);
+              selectClip(entry.clipId, tracks, entry.trackId);
+            }
+          }}
+        />
+      )}
+    </>
   );
 
   // The native preview steps ±1/30 s on the whole timeline itself, so the expo single-clip map

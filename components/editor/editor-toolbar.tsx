@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, Text, View } from "react-native";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
@@ -199,11 +200,14 @@ type EditorHeaderProps = {
   canUndo: boolean;
   canRedo: boolean;
   goToExport: () => void;
+  onOpenIndex: () => void;
 };
 
 export function EditorHeader({
-  colors, isLandscape, title, onBack, undo, redo, canUndo, canRedo, goToExport,
+  colors, isLandscape, title, onBack, undo, redo, canUndo, canRedo, goToExport, onOpenIndex,
 }: EditorHeaderProps) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 300 + 100 * fontScale;
   return (
     <View style={[isLandscape ? styles.topBarLandscape : styles.topBar, { borderBottomColor: colors.border }]}>
       <Pressable
@@ -218,7 +222,12 @@ export function EditorHeader({
       >
         {title}
       </Text>
-      {isLandscape && <OrientationBadge colors={colors} />}
+      {isLandscape && !compact && <OrientationBadge colors={colors} />}
+      <Pressable accessibilityRole="button" accessibilityLabel="索引" onPress={onOpenIndex}
+        style={({ pressed }) => [styles.topBarBtn, pressed && { opacity: 0.6 }]}>
+        <MaterialIcons name="search" size={21} color={colors.foreground} />
+        {!compact && <Text style={{ color: colors.foreground, fontSize: 11 }}>索引</Text>}
+      </Pressable>
       <View style={styles.undoRedoGroup}>
         <Pressable
           onPress={undo}
@@ -236,14 +245,18 @@ export function EditorHeader({
         </Pressable>
       </View>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="エクスポート"
         onPress={goToExport}
         style={({ pressed }) => [
           styles.exportBtn,
+          compact && { width: 44, paddingHorizontal: 0 },
           { backgroundColor: colors.primary },
           pressed && { transform: [{ scale: 0.97 }], opacity: 0.9 },
         ]}
       >
-        <Text style={[styles.exportBtnText, { color: readableTextOn(colors.primary) }]}>エクスポート</Text>
+        {compact ? <IconSymbol name="square.and.arrow.up" size={20} color={readableTextOn(colors.primary)} /> :
+          <Text style={[styles.exportBtnText, { color: readableTextOn(colors.primary) }]}>エクスポート</Text>}
       </Pressable>
     </View>
   );
