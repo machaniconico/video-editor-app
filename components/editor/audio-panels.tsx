@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { AudioMixerPanel as TrackMixerPanel } from "./audio-mixer-panel";
 import { useVuMeterLevels, VuMeterBar } from "./vu-meter";
 import { createVuBallisticsState } from "@/lib/vu-meter";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -15,11 +16,6 @@ type AudioPanelStyles = {
   panelInner: ViewStyle;
   panelTitle: TextStyle;
   subLabel: TextStyle;
-  sliderRow: ViewStyle;
-  sliderLabel: TextStyle;
-  sliderTrack: ViewStyle;
-  sliderFill: ViewStyle;
-  fineBtn: ViewStyle;
   effectRow: ViewStyle;
   applyBtn: ViewStyle;
   applyBtnText: TextStyle;
@@ -40,69 +36,22 @@ type AudioMixerPanelProps = AudioPanelProps & {
 export function AudioMixerPanel({ colors, styles, onApply, tracks, setTracks, currentPlaybackTime }: AudioMixerPanelProps) {
   const meters = useVuMeterLevels(tracks, currentPlaybackTime);
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
-  const allTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
-  const renderTrackToggle = (label: string, text: string, active: boolean, activeColor: string, onPress: () => void) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected: active }}
-      aria-pressed={active}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minWidth: 44,
-        minHeight: 44,
-        paddingHorizontal: 8,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: active ? activeColor : colors.border,
-        backgroundColor: active ? activeColor : colors.surface,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Text style={{ color: active ? readableTextOn(activeColor) : colors.foreground, fontSize: 12, fontWeight: "700" }}>{text}</Text>
-    </Pressable>
-  );
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>オーディオミキサー</Text>
         <VuMeterBar testID="vu-meter-master" label="マスター（推定）" colors={colors} {...meters.master} />
 
-        {allTracks.length === 0 && (
-          <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 16 }}>音声トラックがありません</Text>
-        )}
+        <TrackMixerPanel colors={colors} tracks={tracks} onTracksChange={setTracks} />
 
-        {allTracks.map((track) => (
-          <View key={track.id} style={{ marginBottom: 16, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: track.color }} />
-              <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }}>{track.label}</Text>
-              {renderTrackToggle(`${track.label}をミュート`, track.isMuted ? "MUTE" : "M", track.isMuted, colors.error,
-                () => setTracks((prev) => prev.map((t) => t.id === track.id ? { ...t, isMuted: !t.isMuted } : t)))}
-              {renderTrackToggle(`${track.label}をソロ`, track.isSolo ? "SOLO" : "S", track.isSolo, colors.warning,
-                () => setTracks((prev) => prev.map((t) => t.id === track.id ? { ...t, isSolo: !t.isSolo } : t)))}
-            </View>
-
-            <VuMeterBar testID={`vu-meter-track-${track.id}`} label={track.label} hideLabel colors={colors}
-              {...(meters.tracks[track.id] ?? createVuBallisticsState())} />
-
-            {/* Volume fader */}
-            <View style={styles.sliderRow}>
-              <Text style={[styles.sliderLabel, { color: colors.muted }]}>音量</Text>
-              <Pressable onPress={() => setTracks((prev) => prev.map((t) => t.id === track.id ? { ...t, volume: Math.max(0, t.volume - 0.05) } : t))} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>−</Text>
-              </Pressable>
-              <View style={styles.sliderTrack}>
-                <View style={[styles.sliderFill, { width: `${track.volume * 100}%`, backgroundColor: track.color }]} />
-              </View>
-              <Pressable onPress={() => setTracks((prev) => prev.map((t) => t.id === track.id ? { ...t, volume: Math.min(1, t.volume + 0.05) } : t))} style={({ pressed }) => [styles.fineBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.6 }]}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "700" }}>+</Text>
-              </Pressable>
-              <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600", width: 36, textAlign: "center" }}>{Math.round(track.volume * 100)}%</Text>
-            </View>
-          </View>
+        {tracks.filter((track) => track.type === "audio" || track.type === "bgm").map((track) => (
+          <VuMeterBar
+            key={track.id}
+            testID={`vu-meter-track-${track.id}`}
+            label={track.label}
+            colors={colors}
+            {...(meters.tracks[track.id] ?? createVuBallisticsState())}
+          />
         ))}
 
         {/* Auto-ducking */}

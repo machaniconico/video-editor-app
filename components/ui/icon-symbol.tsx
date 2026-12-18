@@ -49,7 +49,7 @@ const MAPPING = {
   "rotate.right": "rotate-right",
   "plus.circle": "add-circle",
   "minus.circle": "remove-circle",
-  "trash": "delete-outline",
+  "trash": "delete",
   "rectangle.on.rectangle": "filter-none",
   "video.badge.plus": "video-library",
   "speaker.wave.2": "volume-up",

@@ -100,7 +100,7 @@ export function MarkersPanel({
 
   function palette(options: (string | null)[], selected: string | null, select: (color: string | null) => void, purpose: string) {
     return (
-      <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.colorRow, local.palette]}>
+      <View style={[styles.colorRow, local.palette, { flexWrap: "wrap" }]}>
         {options.map((color) => {
           const checked = selected === color;
           const name = color ? colorName(color) : "すべて";
@@ -126,7 +126,7 @@ export function MarkersPanel({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
     );
   }
 
@@ -222,7 +222,7 @@ export function MarkersPanel({
                   setMarkers((prev) => removeMarker(prev, mk.source, mk.index));
                   if (draft && draft.index > mk.index) setDraft({ ...draft, index: draft.index - 1 });
                 }}>
-                <IconSymbol name="trash" size={18} color={colors.error} />
+                <Text style={{ color: colors.error }}>削除</Text>
               </Pressable>
             </View>
           );
