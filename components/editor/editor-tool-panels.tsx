@@ -45,6 +45,7 @@ type EditorToolPanelProps = {
   trimStart: number;
   trimEnd: number;
   formatTime: (seconds: number) => string;
+  attributes: ComponentProps<typeof ClipToolsPanel>["attributes"];
   updateSelectedClip: ComponentProps<typeof ClipToolsPanel>["updateSelectedClip"];
   filter: Omit<PanelOptions<typeof FilterPanel>, "filters">;
   text: PanelOptions<typeof TextPanel>;
@@ -68,7 +69,7 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
-  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
+  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
@@ -157,6 +158,7 @@ export function renderEditorToolPanel({
     case "clip-tools":
       return (
         <ClipToolsPanel
+          attributes={attributes}
           {...apply}
           selectedClipId={selectedClipId}
           clip={clip}

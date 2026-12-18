@@ -28,6 +28,7 @@ type ClipToolsPanelProps = {
   colors: ThemeColorPalette;
   styles: ClipToolsPanelStyles;
   onApply: () => void;
+  attributes: { copy: () => void; paste?: () => void };
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
   clip: TimelineTrack["clips"][0] | undefined;
@@ -40,6 +41,7 @@ export function ClipToolsPanel({
   colors,
   styles,
   onApply,
+  attributes,
   selectedClipId,
   clip,
   currentPlaybackTime,
@@ -64,7 +66,22 @@ export function ClipToolsPanel({
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
-        {/* Toggle options */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+          {([
+            ["属性をコピー", "doc.on.doc", attributes.copy],
+            ["属性をペースト…", "doc.on.clipboard", attributes.paste],
+          ] as const).map(([label, icon, action]) => (
+            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+              accessibilityState={{ disabled: !action }} disabled={!action} onPress={action}
+              style={({ pressed }) => [styles.effectRow, {
+                minHeight: 44, flexGrow: 1, gap: 6, justifyContent: "center",
+                borderColor: colors.border, opacity: !action ? 0.45 : pressed ? 0.7 : 1,
+              }]}>
+              <IconSymbol name={icon} size={17} color={accent} />
+              <Text style={{ color: colors.foreground, fontSize: 13, flexShrink: 1 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
         {/* Reverse */}
         <Pressable
           onPress={() => {

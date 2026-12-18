@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Alert, AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Alert, AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { TRPCClientError } from "@trpc/client";
@@ -10,6 +10,9 @@ import { useFocusEffect } from "@react-navigation/native";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { launchImageLibraryAsync } from "expo-image-picker";
 
+import { FeedbackToast, useToast } from "@/components/feedback-toast";
+import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
+import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
@@ -184,6 +187,12 @@ export default function EditorScreen() {
   const trimStart = panelClip.trimStart ?? project?.trimStart ?? 0;
   const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [copiedAttributes, setCopiedAttributes] = useState<CopiedClipAttributes | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const { message, showToast, dismissToast } = useToast();
+  useEffect(() => {
+    if (message && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message.text);
+  }, [message]);
   const selectedClipIdRef = useRef(selectedClipId);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [, setSelectedTransition] = useState<TransitionType>("none");
@@ -1186,7 +1195,31 @@ export default function EditorScreen() {
   }
 
 
-  const maskClip = tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId);
+  const clipTrack = tracks.find((track) => track.clips.some((clip) => clip.id === selectedClipId));
+  const maskClip = clipTrack?.clips.find((clip) => clip.id === selectedClipId);
+  const attributeFeedback = (
+    <>
+      <View accessibilityLiveRegion="polite" pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 9999 }}>
+        <FeedbackToast message={message} onDismiss={dismissToast} />
+      </View>
+      {pasteOpen && copiedAttributes && clipTrack && maskClip && (
+        <PasteAttributesModal
+          colors={colors}
+          copied={copiedAttributes}
+          track={clipTrack}
+          onCancel={() => setPasteOpen(false)}
+          onApply={(categories, others) => {
+            const ids = others ? clipTrack.clips.filter((clip) => clip.id !== maskClip.id).map((clip) => clip.id) : [maskClip.id];
+            const result = pasteAttributesToTracks(tracks, new Set(ids), copiedAttributes, categories);
+            setPasteOpen(false);
+            if (!result.updatedCount) return;
+            setTracks(result.tracks);
+            showToast(`${result.updatedCount} 件のクリップに属性を適用しました`, "success");
+          }}
+        />
+      )}
+    </>
+  );
   const clipTimeSec = maskClip && Number.isFinite(currentPlaybackTime)
     ? Math.max(0, Math.min(currentPlaybackTime, clipEndTime(maskClip)) - sanitizeClipTiming(maskClip).timelineOffset)
     : 0;
@@ -1344,6 +1377,14 @@ export default function EditorScreen() {
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
     project, trackingRevision: captionRevision, onSeek: seekToTimelineTime,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
+    attributes: {
+      copy: () => {
+        if (!maskClip) return;
+        setCopiedAttributes(copyClipAttributes(maskClip));
+        showToast("クリップの属性をコピーしました");
+      },
+      paste: copiedAttributes ? () => setPasteOpen(true) : undefined,
+    },
     filter: {
       selectedFilter, setSelectedFilter, filterIntensity, setFilterIntensity,
       selectedCustomLutData, setSelectedCustomLutData, customLutName, setCustomLutName,
@@ -1403,6 +1444,7 @@ export default function EditorScreen() {
       <ScreenContainer containerClassName="bg-background" edges={["left", "right"]}>
         <View style={styles.editorContainer}>
           {header}
+          {attributeFeedback}
           <MissingMediaBanner missing={missingMedia} onRelink={relinkMissingMedia} hidden={isFullscreenPreview} />
           <View style={[styles.landscapeBody, isFullscreenPreview && { flex: 1 }]}>
             <View style={styles.landscapeVideoArea}>
@@ -1441,6 +1483,7 @@ export default function EditorScreen() {
     <ScreenContainer containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}>
       <View style={styles.editorContainer}>
         {header}
+        {attributeFeedback}
         <MissingMediaBanner missing={missingMedia} onRelink={relinkMissingMedia} hidden={isFullscreenPreview} />
         {preview}
         {!isFullscreenPreview && (
