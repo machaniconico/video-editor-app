@@ -1,24 +1,31 @@
 package expo.modules.nativeexport
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import android.os.Looper
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.DefaultMuxer
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.EncoderSelector
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -35,6 +42,8 @@ import java.io.File
 class NativeExportModule : Module() {
   private class Job(val ticket: JobGate.Ticket, val outputUri: String, val promise: Promise) {
     val progress = ProgressTracker()
+    var proxyHdr = false
+    var proxySize: ProxyMath.Size? = null
     var poll: Runnable? = null
     var partial: File? = null
     var transformer: Transformer? = null
@@ -45,6 +54,7 @@ class NativeExportModule : Module() {
   private val gate = JobGate()
   private val frames = FrameRenderer(lifecycle)
   private var exportReserved = false
+  private var proxyRunning = false
   private var reverseReserved = false
   private var pending: Job? = null // Guarded by lifecycle until the worker claims it.
   private var closed = false
@@ -91,6 +101,7 @@ class NativeExportModule : Module() {
     Constants(
       "capabilities" to PlanParser.capabilities,
       "renderFrameVersion" to 1,
+      "proxyVersion" to ProxyMath.VERSION,
       "reverseVersion" to ReverseMath.VERSION,
       "previewVersion" to 1,
       "previewCapabilities" to PreviewSessionMath.PREVIEW_CAPABILITIES,
@@ -139,6 +150,32 @@ class NativeExportModule : Module() {
             if (!handler.post { startReverse(job, context, sourceUri, inUs, outUs) }) {
               pending = null
               rejectJob(job, ExportFailure("E_INTERRUPTED", "Export worker unavailable"))
+            }
+          }
+        }
+      }
+    }
+
+    AsyncFunction("transcodeProxy") { source: String, output: String, resolution: Double, quality: String,
+                                      jobId: String, promise: Promise ->
+      synchronized(lifecycle) {
+        val context = appContext.reactContext?.applicationContext
+        val invalid = ProxyMath.validateProxyParams(source, output, resolution, quality)
+        if (invalid != null || jobId.isEmpty()) {
+          promise.reject("E_PLAN_INVALID", invalid ?: "Empty job id", null)
+        } else if (closed || context == null) {
+          promise.reject("E_INTERRUPTED", "Export context unavailable", null)
+        } else {
+          val ticket = gate.start(jobId)
+          if (ticket == null) {
+            promise.reject("E_BUSY", "Another job is active", null)
+          } else {
+            val job = Job(ticket, output, promise)
+            proxyRunning = true
+            pending = job
+            if (!handler.post { startProxy(job, context, source, resolution, quality) }) {
+              pending = null
+              rejectJob(job, ExportFailure("E_INTERRUPTED", "Worker unavailable"))
             }
           }
         }
@@ -262,7 +299,7 @@ class NativeExportModule : Module() {
       synchronized(lifecycle) {
         val failure = ExportFailure("E_INTERRUPTED", "App entered the background")
         frames.cancel(failure = failure)
-        if (reverseReserved) requestCancellation(null, failure)
+        if (reverseReserved || proxyRunning) requestCancellation(null, failure)
       }
     }
 
@@ -324,43 +361,104 @@ class NativeExportModule : Module() {
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(plan.output.videoBitrate).build())
         .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(plan.output.audioBitrate).build())
         .build()
-      val recorder = AudioEncoderNameRecorder(encoder)
-      val muxerFactory = AacPrimingMuxerFactory(
-        DefaultMuxer.Factory(), Build.VERSION.SDK_INT, AacPrimingMath.runtimeMedia3Version(), { recorder.audioEncoderName }
-      ) { encoderName, sampleRate, primingSamples, delayUs ->
-        Log.i(
-          "NativeExportAacPriming",
-          "encoder=$encoderName sampleRate=$sampleRate primingSamples=$primingSamples delayUs=$delayUs"
-        )
-      }
       val videoMime = if (plan.output.videoCodec == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
-
-      if (EncoderSelector.DEFAULT.selectEncoderInfos(videoMime).isEmpty()) {
-        throw ExportFailure("E_CODEC_UNSUPPORTED", "No encoder for $videoMime")
-      }
-      job.ticket.cancellation?.let { throw it }
-      reservePartial(job, partial)
-      val transformer = Transformer.Builder(context)
-        .setLooper(thread.looper)
-        .setEncoderFactory(recorder)
-        .setMuxerFactory(muxerFactory)
-        .setVideoMimeType(videoMime)
-        .setAudioMimeType(MimeTypes.AUDIO_AAC)
-        .addListener(object : Transformer.Listener {
-          override fun onCompleted(composition: Composition, result: ExportResult) {
-            complete(job, output, partial, result.durationMs)
-          }
-
-          override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-            fail(job, transformerFailure(exception))
-          }
-        })
-        .build()
-      job.transformer = transformer
-      transformer.start(composition, partial.absolutePath)
-      pollProgress(job, transformer)
+      transform(job, context, composition, encoder, videoMime, output, partial)
     } catch (failure: Exception) {
       fail(job, failure as? ExportFailure ?: ExportFailure("E_ENCODER", "Could not start encoding", failure))
+    }
+  }
+
+  private fun transform(job: Job, context: Context, composition: Composition, encoder: DefaultEncoderFactory,
+                        videoMime: String, output: File, partial: File) {
+    val recorder = AudioEncoderNameRecorder(encoder, forceEncoding = job.proxySize != null)
+    val muxerFactory = AacPrimingMuxerFactory(
+      DefaultMuxer.Factory(), Build.VERSION.SDK_INT, AacPrimingMath.runtimeMedia3Version(), { recorder.audioEncoderName }
+    ) { encoderName, sampleRate, primingSamples, delayUs ->
+      Log.i(
+        "NativeExportAacPriming",
+        "encoder=$encoderName sampleRate=$sampleRate primingSamples=$primingSamples delayUs=$delayUs"
+      )
+    }
+    if (EncoderSelector.DEFAULT.selectEncoderInfos(videoMime).isEmpty()) {
+      throw ExportFailure("E_CODEC_UNSUPPORTED", "No encoder for $videoMime")
+    }
+    job.ticket.cancellation?.let { throw it }
+    reservePartial(job, partial)
+    val transformer = Transformer.Builder(context)
+      .setLooper(thread.looper)
+      .setEncoderFactory(recorder)
+      .setMuxerFactory(muxerFactory)
+      .setVideoMimeType(videoMime)
+      .setAudioMimeType(MimeTypes.AUDIO_AAC)
+      .addListener(object : Transformer.Listener {
+        override fun onCompleted(composition: Composition, result: ExportResult) {
+          complete(job, output, partial, result.durationMs)
+        }
+        override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+          val failure = transformerFailure(exception)
+          val unsupported = job.proxySize != null && failure.code == "E_ENCODER" &&
+            (job.proxyHdr || exception.errorCode == ExportException.ERROR_CODE_DECODER_INIT_FAILED ||
+              exception.errorCode == ExportException.ERROR_CODE_ENCODER_INIT_FAILED)
+          fail(job, if (unsupported) ExportFailure("E_CODEC_UNSUPPORTED", "Proxy codec unavailable", exception) else failure)
+        }
+      })
+      .build()
+    job.transformer = transformer
+    transformer.start(composition, partial.absolutePath)
+    pollProgress(job, transformer)
+  }
+
+  private fun proxySize(job: Job, context: Context, uri: Uri, resolution: Double): ProxyMath.Size {
+    val extractor = MediaExtractor()
+    try {
+      extractor.setDataSource(context, uri, null)
+      val format = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+        .first { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+      require(format.getLong(MediaFormat.KEY_DURATION) > 0)
+      val transfer = if (format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else 0
+      job.proxyHdr = transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG ||
+        format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO) || format.containsKey("hdr10-plus-info") ||
+        format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION
+      val rotation = if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION) else 0
+      val shown = ProxyMath.orientedSize(format.getInteger(MediaFormat.KEY_WIDTH).toDouble(),
+        format.getInteger(MediaFormat.KEY_HEIGHT).toDouble(), rotation.toDouble())
+      return shown?.let { ProxyMath.computeProxyDimensions(it.width.toDouble(), it.height.toDouble(), resolution) }
+        ?: throw ExportFailure("E_CODEC_UNSUPPORTED", "Unsupported video dimensions")
+    } catch (e: Exception) {
+      throw e as? ExportFailure ?: ExportFailure("E_INPUT_UNREADABLE", "Cannot read video", e)
+    } finally {
+      extractor.release()
+    }
+  }
+
+  private fun startProxy(job: Job, context: Context, source: String, resolution: Double, quality: String) {
+    synchronized(lifecycle) {
+      if (pending !== job) return
+      pending = null
+      active = job
+    }
+    try {
+      val (output, partial) = outputFiles(job.outputUri)
+      if (ExportFiles.libraryLoad.isFailure || output.parentFile?.canonicalFile != context.cacheDir.canonicalFile) {
+        throw ExportFailure("E_OUTPUT_UNWRITABLE", "Proxy requires a writable cache destination")
+      }
+      val uri = Uri.parse(source)
+      val size = proxySize(job, context, uri, resolution)
+      job.proxySize = size
+      val scale = Presentation.createForWidthAndHeight(size.width, size.height, Presentation.LAYOUT_SCALE_TO_FIT)
+      val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(Effects(emptyList(), listOf(scale))).build()
+      val sequence = EditedMediaItemSequence.Builder().addItem(item).build()
+      val composition = Composition.Builder(listOf(sequence))
+        .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
+      val encoder = DefaultEncoderFactory.Builder(context).setEnableFallback(false)
+        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder()
+          .setBitrate(requireNotNull(ProxyMath.computeProxyBitrate(resolution, quality)))
+          .setiFrameIntervalSeconds(ProxyMath.KEYFRAME_INTERVAL_SEC.toFloat()).build())
+        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(ProxyMath.AUDIO_BITRATE).build())
+        .build()
+      transform(job, context, composition, encoder, MimeTypes.VIDEO_H264, output, partial)
+    } catch (e: Exception) {
+      fail(job, e as? ExportFailure ?: ExportFailure("E_ENCODER", "Proxy encoding failed", e))
     }
   }
 
@@ -456,9 +554,9 @@ class NativeExportModule : Module() {
         } catch (failure: Throwable) {
           throw ExportFailure("E_OUTPUT_UNWRITABLE", "Cannot publish exported video", failure)
         }
-        if (frameCount != null && (!output.isFile || output.length() == 0L)) {
+        if ((frameCount != null || job.proxySize != null) && (!output.isFile || output.length() == 0L)) {
           output.delete()
-          throw ExportFailure("E_ENCODER", "Published reverse MP4 is empty")
+          throw ExportFailure("E_ENCODER", "Published MP4 is empty")
         }
       }
     } catch (failure: ExportFailure) {
@@ -471,8 +569,14 @@ class NativeExportModule : Module() {
         gate.settle(job.ticket) {
           exportReserved = false
           reverseReserved = false
+          proxyRunning = false
           job.progress.finish()?.let { emit(job, it) }
           val result = mutableMapOf<String, Any>("uri" to job.outputUri, "durationSec" to duration)
+          job.proxySize?.let {
+            result["width"] = it.width
+            result["height"] = it.height
+            result["sizeBytes"] = output.length().toDouble()
+          }
           if (frameCount != null) result["frameCount"] = frameCount
           job.promise.resolve(result)
         }
@@ -513,6 +617,7 @@ class NativeExportModule : Module() {
     gate.settle(job.ticket) { cancellation ->
       exportReserved = false
       reverseReserved = false
+      proxyRunning = false
       val error = cancellation ?: failure
       job.promise.reject(error.code, error.message, error)
     }

@@ -3,12 +3,13 @@ import Darwin
 import VideoToolbox
 
 final class MediaPipeline {
+  private let readerFailureCode: String
   private let reader: AVAssetReader
   private let writer: AVAssetWriter
   private let videoOutput: AVAssetReaderVideoCompositionOutput
-  private let audioOutput: AVAssetReaderAudioMixOutput
+  private let audioOutput: AVAssetReaderAudioMixOutput?
   private let videoInput: AVAssetWriterInput
-  private let audioInput: AVAssetWriterInput
+  private let audioInput: AVAssetWriterInput?
   private let duration: CMTime
   // Audio effect taps of the composition. A tap that could not process its format fails the export.
   private let audioFx: [AudioFxTap]
@@ -16,7 +17,8 @@ final class MediaPipeline {
   private let writerLock = NSLock()
   private(set) var ownsPartial = false
 
-  init(composition: MediaComposition, output: Output, partial: URL, scratch: URL) throws {
+  init(composition: MediaComposition, output: Output, partial: URL, scratch: URL, proxy: Bool = false) throws {
+    readerFailureCode = composition.proxyToneMapping ? "E_CODEC_UNSUPPORTED" : "E_INPUT_UNREADABLE"
     duration = composition.duration
     audioFx = composition.audioFx
     reader = try AVAssetReader(asset: composition.asset)
@@ -27,24 +29,29 @@ final class MediaPipeline {
     )
     videoOutput.videoComposition = composition.video
     videoOutput.alwaysCopiesSampleData = false
-    audioOutput = AVAssetReaderAudioMixOutput(
-      audioTracks: composition.asset.tracks(withMediaType: .audio),
-      audioSettings: [
-        AVFormatIDKey: kAudioFormatLinearPCM,
-        AVSampleRateKey: 48_000,
-        AVNumberOfChannelsKey: 2,
-        AVLinearPCMBitDepthKey: 16,
-        AVLinearPCMIsFloatKey: false,
-        AVLinearPCMIsNonInterleaved: false
-      ]
-    )
-    audioOutput.audioMix = composition.audio
-    audioOutput.audioTimePitchAlgorithm = .spectral
-    guard reader.canAdd(videoOutput), reader.canAdd(audioOutput) else {
+    let tracks = composition.asset.tracks(withMediaType: .audio)
+    if proxy && tracks.isEmpty {
+      audioOutput = nil
+    } else {
+      audioOutput = AVAssetReaderAudioMixOutput(
+        audioTracks: tracks,
+        audioSettings: [
+          AVFormatIDKey: kAudioFormatLinearPCM,
+          AVSampleRateKey: 48_000,
+          AVNumberOfChannelsKey: 2,
+          AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsFloatKey: false,
+          AVLinearPCMIsNonInterleaved: false
+        ]
+      )
+      audioOutput?.audioMix = composition.audio
+      audioOutput?.audioTimePitchAlgorithm = .spectral
+    }
+    guard reader.canAdd(videoOutput), audioOutput.map(reader.canAdd) ?? true else {
       throw ExportFailure("E_ENCODER", "Cannot configure the media reader")
     }
     reader.add(videoOutput)
-    reader.add(audioOutput)
+    if let audioOutput { reader.add(audioOutput) }
 
     do {
       writer = try AVAssetWriter(outputURL: partial, fileType: .mp4)
@@ -53,15 +60,17 @@ final class MediaPipeline {
     }
     writer.shouldOptimizeForNetworkUse = true
     writer.directoryForTemporaryFiles = scratch
+    var compression: [String: Any] = [
+      AVVideoAverageBitRateKey: output.videoBitrate,
+      AVVideoExpectedSourceFrameRateKey: output.fps
+    ]
+    if proxy { compression[AVVideoMaxKeyFrameIntervalDurationKey] = ProxyMath.keyframeIntervalSec }
     let videoSettings: [String: Any] = [
       AVVideoCodecKey: output.videoCodec == "hevc" ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
       AVVideoWidthKey: output.width,
       AVVideoHeightKey: output.height,
       AVVideoColorPropertiesKey: SDR709.properties,
-      AVVideoCompressionPropertiesKey: [
-        AVVideoAverageBitRateKey: output.videoBitrate,
-        AVVideoExpectedSourceFrameRateKey: output.fps
-      ]
+      AVVideoCompressionPropertiesKey: compression
     ]
     let audioSettings: [String: Any] = [
       AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -72,22 +81,22 @@ final class MediaPipeline {
     guard writer.canApply(outputSettings: videoSettings, forMediaType: .video) else {
       throw ExportFailure("E_CODEC_UNSUPPORTED", "The requested video encoder settings are unsupported")
     }
-    guard writer.canApply(outputSettings: audioSettings, forMediaType: .audio) else {
-      throw ExportFailure("E_ENCODER", "The requested AAC settings are unsupported")
+    guard audioOutput == nil || writer.canApply(outputSettings: audioSettings, forMediaType: .audio) else {
+      throw ExportFailure(proxy ? "E_CODEC_UNSUPPORTED" : "E_ENCODER", "The requested AAC settings are unsupported")
     }
     videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-    audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
-    guard writer.canAdd(videoInput), writer.canAdd(audioInput) else {
+    audioInput = audioOutput == nil ? nil : AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+    guard writer.canAdd(videoInput), audioInput.map(writer.canAdd) ?? true else {
       throw ExportFailure("E_ENCODER", "Cannot configure the MP4 writer")
     }
     writer.add(videoInput)
-    writer.add(audioInput)
+    if let audioInput { writer.add(audioInput) }
   }
 
   func start(partial: URL, onProgress: @escaping (Double) -> Void,
              onStreamEnd: @escaping (ExportFailure?) -> Void) throws {
     guard reader.startReading() else {
-      throw Self.failure(reader.error, defaultCode: "E_INPUT_UNREADABLE")
+      throw Self.failure(reader.error, defaultCode: readerFailureCode)
     }
     guard !ExportDestination.exists(partial) else {
       throw ExportFailure("E_OUTPUT_UNWRITABLE", "Partial output already exists")
@@ -100,7 +109,11 @@ final class MediaPipeline {
 
     writer.startSession(atSourceTime: .zero)
     pump(videoOutput, into: videoInput, queue: pulls.videoQueue, progress: onProgress, done: onStreamEnd)
-    pump(audioOutput, into: audioInput, queue: pulls.audioQueue, progress: nil, done: onStreamEnd)
+    if let audioOutput, let audioInput {
+      pump(audioOutput, into: audioInput, queue: pulls.audioQueue, progress: nil, done: onStreamEnd)
+    } else {
+      onStreamEnd(nil)
+    }
   }
 
   private func pump(_ output: AVAssetReaderOutput, into input: AVAssetWriterInput, queue: DispatchQueue,
@@ -150,7 +163,7 @@ final class MediaPipeline {
 
   var terminalFailure: ExportFailure? {
     if writer.status == .failed { return Self.failure(writer.error) }
-    if reader.status == .failed { return Self.failure(reader.error, defaultCode: "E_INPUT_UNREADABLE") }
+    if reader.status == .failed { return Self.failure(reader.error, defaultCode: readerFailureCode) }
     if writer.status == .cancelled || reader.status == .cancelled { return .cancelled }
     if audioFx.contains(where: \.failed) {
       return ExportFailure("E_ENCODER", "The audio effects cannot process this audio format")

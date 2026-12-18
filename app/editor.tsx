@@ -23,6 +23,8 @@ import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar"
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
 import { MissingMediaBanner } from "@/components/editor/missing-media-banner";
 import { buildRelinkSyncPayload, collectProjectMediaRefs, defaultCheckMediaExists, detectMissingMedia, pickReplacementMedia, type MediaRef } from "@/lib/media-relink";
+import { getProxyService, type ProxyTranscodeService } from "@/lib/proxy-transcode-service";
+import { findMissingProxySourceUris, nextPreviewProxies, shouldAutoGenerate } from "@/lib/proxy-ui-model";
 import { loadProxyState, resolvePlaybackUri, type ProxyState } from "@/lib/proxy-media";
 import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
@@ -262,9 +264,14 @@ export default function EditorScreen() {
 
   // Only the two playback surfaces see these copies. Paused frames, edits and exports use originals.
   const [proxies, setProxies] = useState<ProxyState | null>(null);
+  const [latestProxies, setLatestProxies] = useState<ProxyState | null>(null);
   useFocusEffect(useCallback(() => {
-    let active = true;
-    async function refresh() {
+    let focused = true;
+    let revision = 0;
+    let batch: ReturnType<ProxyTranscodeService["generateMissing"]> | undefined;
+    let unsubscribe: (() => void) | undefined;
+    async function refresh(generate: boolean) {
+      const request = ++revision;
       const { config, entries } = await loadProxyState();
       const available: ProxyState["entries"] = Object.create(null);
       if (config.enabled) {
@@ -273,11 +280,29 @@ export default function EditorScreen() {
           if (entry && await defaultCheckMediaExists(entry.proxyUri)) available[source] = entry;
         }
       }
-      if (active) setProxies(config.enabled && Object.keys(available).length > 0 ? { config, entries: available } : null);
+      if (!focused || request !== revision) return;
+      setLatestProxies(config.enabled && Object.keys(available).length ? { config, entries: available } : null);
+      if (!generate || !config.enabled) return;
+      const service = await getProxyService();
+      const current = latestProject.current;
+      if (request !== revision || !current || current.id !== project?.id || !shouldAutoGenerate({
+        focused, appActive: AppState.currentState === "active", enabled: config.enabled, supported: service.isSupported(),
+      })) return;
+      unsubscribe = service.subscribe(() => { void refresh(false).catch(() => undefined); });
+      batch = service.generateMissing(findMissingProxySourceUris([current], available, config), config, { retryFailed: false });
     }
-    void refresh().catch(() => { if (active) setProxies(null); });
-    return () => { active = false; };
-  }, [mediaUriKey]));
+    function stop() {
+      revision++;
+      unsubscribe?.();
+      batch?.cancel();
+    }
+    const sub = AppState.addEventListener("change", status => {
+      stop();
+      if (status === "active") void refresh(true).catch(() => undefined);
+    });
+    void refresh(true).catch(() => undefined);
+    return () => { focused = false; sub.remove(); stop(); };
+  }, [mediaUriKey, project?.id]));
   const playbackUri = useCallback((uri: string) => proxies
     ? resolvePlaybackUri(uri, proxies.config, proxies.entries) : uri, [proxies]);
   const previewTracks = useMemo(() => !proxies ? playbackTracks : playbackTracks.map(track =>
@@ -428,6 +453,19 @@ export default function EditorScreen() {
     realtime, routing, player, transport, fallbackIsPlaying: isPlaying, currentPlaybackTime, setCurrentPlaybackTime,
     fallback: { togglePlay: toggleFallback, seekToTimelineTime: seekFallback, stepFrame: stepFallback },
   });
+
+  // Both preview engines can rebuild on a source change. Restore the paused timeline position
+  // after the player's initial seek without dispatching an edit.
+  const previousProxies = useRef(proxies);
+  useEffect(() => {
+    if (previousProxies.current !== proxies) {
+      previousProxies.current = proxies;
+      if (!previewIsPlaying && currentPlaybackTime > 0) seekToTimelineTime(currentPlaybackTime);
+    }
+  }, [proxies, previewIsPlaying, currentPlaybackTime, seekToTimelineTime]);
+  useEffect(() => {
+    setProxies(applied => nextPreviewProxies(applied, latestProxies, previewIsPlaying));
+  }, [latestProxies, previewIsPlaying]);
 
   // Web keyboard shortcuts, active only while this screen is in front.
   const shortcutActions = useRef<EditorShortcutActions | null>(null);

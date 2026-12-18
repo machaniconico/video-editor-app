@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Modal,
@@ -32,6 +32,19 @@ import {
   type ProxyConfig,
   type ProxyState,
 } from "@/lib/proxy-media";
+
+import { defaultCheckMediaExists } from "@/lib/media-relink";
+import {
+  getProxyService,
+  type ProxyBatchProgress,
+  type ProxyBatchResult,
+  type ProxyTranscodeService,
+} from "@/lib/proxy-transcode-service";
+import {
+  findMissingProxySourceUris,
+  proxyBatchStatusText,
+  proxyGenerateButtonState,
+} from "@/lib/proxy-ui-model";
 
 const labels: Record<CacheCategory, string> = {
   "paused-frames": "一時停止フレーム",
@@ -67,9 +80,60 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const lock = useRef(false);
-  const projects = [...state.projects, ...state.past, ...state.future];
-  if (state.currentProject) projects.push(state.currentProject);
-  const summary = proxy && buildProxySummary(projects, proxy.entries);
+  const [service, setService] = useState<ProxyTranscodeService | null>();
+  const [available, setAvailable] = useState<ProxyState["entries"]>({});
+  const [generating, setGenerating] = useState(false);
+  const [status, setStatus] = useState<ProxyBatchProgress | ProxyBatchResult>();
+  const batch = useRef<ReturnType<
+    ProxyTranscodeService["generateMissing"]
+  > | null>(null);
+  const { summary, missing } = useMemo(() => {
+    const projects = [...state.projects, ...state.past, ...state.future];
+    if (state.currentProject) projects.push(state.currentProject);
+    return {
+      summary: proxy && buildProxySummary(projects, proxy.entries),
+      missing: proxy
+        ? findMissingProxySourceUris(projects, available, proxy.config)
+        : [],
+    };
+  }, [state, proxy, available]);
+  const button = proxyGenerateButtonState({
+    enabled: !!proxy?.config.enabled,
+    supported: !!service?.isSupported(),
+    missingCount: missing.length,
+    generating,
+    busy,
+  });
+  function cancelGeneration() {
+    batch.current?.cancel();
+  }
+  function close() {
+    cancelGeneration();
+    onClose();
+  }
+  function generate() {
+    if (!service || !proxy || button.disabled || batch.current || lock.current)
+      return;
+    setGenerating(true);
+    setMessage("");
+    const job = service.generateMissing(missing, proxy.config, {
+      retryFailed: true,
+      onProgress: setStatus,
+    });
+    batch.current = job;
+    void job.done.then(async (result) => {
+      if (batch.current !== job) return;
+      setStatus(result);
+      try {
+        await refresh();
+      } catch {
+        setMessage("ストレージを再読み込みしてください。");
+      } finally {
+        batch.current = null;
+        setGenerating(false);
+      }
+    });
+  }
   const fg = { color: colors.foreground };
   const note = [styles.note, { color: colors.muted }];
   const row = [styles.row, { borderColor: colors.border }];
@@ -79,11 +143,20 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
       scanMediaCache(),
       loadProxyState(),
     ]);
+    const entries = { ...data.entries };
+    if (Platform.OS !== "web") {
+      for (const [source, entry] of Object.entries(data.entries)) {
+        if (!(await defaultCheckMediaExists(entry.proxyUri)))
+          delete entries[source];
+      }
+    }
+    setAvailable(entries);
     setReport(scan);
     setProxy(data);
   }
   async function run(task: () => Promise<void>) {
-    if (lock.current) return;
+    if (lock.current || batch.current) return;
+    setStatus(undefined);
     lock.current = true;
     setBusy(true);
     setMessage("");
@@ -97,7 +170,15 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
     }
   }
   useEffect(() => {
-    void run(refresh);
+    void run(async () => {
+      const instance = await getProxyService().catch(() => null);
+      setService(instance);
+      await refresh();
+    });
+    return () => {
+      batch.current?.cancel();
+      batch.current = null;
+    };
   }, []);
 
   function save(config: ProxyConfig) {
@@ -119,6 +200,9 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
         ? "未使用の登録と、対応するキャッシュ内のプロキシを削除します。"
         : "プロジェクトが参照中の素材は保護されます。削除は取り消せません。";
       if (!(await confirmRemoval(target + "を削除しますか？", detail))) return;
+      // A just-closed editor or modal can still be settling its last native job.
+      if (!category || category === "proxies" || orphan)
+        await service?.cancelAll();
       // Fail closed when the durable project list cannot be verified.
       const stored: VideoProject[] | null = await projectStore.load();
       if (!stored) {
@@ -178,8 +262,9 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
     disabled = false,
     label = text,
     selected?: boolean,
+    isCancel = false,
   ) {
-    const inactive = disabled || busy;
+    const inactive = disabled || busy || (generating && !isCancel);
     return (
       <Pressable
         accessibilityRole={selected === undefined ? "button" : "radio"}
@@ -210,7 +295,7 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal visible onRequestClose={onClose}>
+    <Modal visible onRequestClose={close}>
       <ScreenContainer
         edges={["top", "bottom", "left", "right"]}
         accessibilityViewIsModal
@@ -222,7 +307,7 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={onClose}
+              onPress={close}
               style={styles.close}
             >
               <Text style={[styles.buttonText, fg]}>閉じる</Text>
@@ -303,10 +388,10 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
                     aria-checked={proxy.config.enabled}
                     accessibilityState={{
                       checked: proxy.config.enabled,
-                      disabled: busy,
+                      disabled: busy || generating,
                     }}
                     style={styles.switch}
-                    disabled={busy}
+                    disabled={busy || generating}
                     onPress={() =>
                       save({ ...proxy.config, enabled: !proxy.config.enabled })
                     }
@@ -361,6 +446,51 @@ export function MediaStorageModal({ onClose }: { onClose: () => void }) {
                   </Text>
                   <Text style={fg}>{formatBytes(summary.totalBytes)}</Text>
                 </View>
+                {action(button.label, generate, button.disabled)}
+                {service !== undefined && button.note && (
+                  <Text style={note}>{button.note}</Text>
+                )}
+                {status &&
+                  ("overallFraction" in status ? (
+                    <View>
+                      <Text
+                        accessibilityRole="progressbar"
+                        accessibilityLiveRegion="polite"
+                        accessibilityValue={{
+                          min: 0,
+                          max: 100,
+                          now: Math.floor(status.overallFraction * 100),
+                        }}
+                        style={[styles.note, fg]}
+                      >
+                        {proxyBatchStatusText(status)}
+                      </Text>
+                      <View
+                        style={[styles.progressTrack, { backgroundColor: colors.border }]}
+                      >
+                        <View
+                          style={{
+                            height: "100%",
+                            width: `${status.overallFraction * 100}%`,
+                            backgroundColor: colors.primary,
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ) : (
+                    <Text accessibilityLiveRegion="polite" style={fg}>
+                      {proxyBatchStatusText(status)}
+                    </Text>
+                  ))}
+                {generating &&
+                  action(
+                    "生成をキャンセル",
+                    cancelGeneration,
+                    false,
+                    "プロキシの生成をキャンセル",
+                    undefined,
+                    true,
+                  )}
                 {action(
                   `孤立プロキシを整理（${summary.orphanCount} 件）`,
                   () => clear("orphans"),
@@ -410,7 +540,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  buttonText: { fontSize: 15, fontWeight: "600" },
+  buttonText: {
+    flexShrink: 1,
+    textAlign: "center",
+    fontSize: 15,
+    fontWeight: "600",
+  },
   close: {
     minWidth: 52,
     minHeight: 46,
@@ -418,6 +553,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   switch: { minHeight: 48, minWidth: 52, justifyContent: "center" },
+  progressTrack: {
+    height: 6,
+    marginTop: 6,
+    borderRadius: 3,
+    overflow: "hidden",
+  },
   track: { width: 52, borderRadius: 15, padding: 3 },
   thumb: { width: 24, height: 24, borderRadius: 12 },
   choices: { flexDirection: "row", gap: 10 },

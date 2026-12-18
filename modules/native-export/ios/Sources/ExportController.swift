@@ -47,7 +47,8 @@ final class ExportController: @unchecked Sendable {
     let ticket: JobGate.Ticket
     let owner: UUID
     let uri: String
-    let plan: RenderPlan
+    var output: Output?
+    var sizeBytes = 0
     let destination: ExportDestination
     let promise: Promise
     let emit: (Double) -> Void
@@ -59,12 +60,11 @@ final class ExportController: @unchecked Sendable {
     var streamsRemaining = 2
     var stopping = false
 
-    init(ticket: JobGate.Ticket, owner: UUID, uri: String, plan: RenderPlan,
+    init(ticket: JobGate.Ticket, owner: UUID, uri: String,
          destination: ExportDestination, promise: Promise, emit: @escaping (Double) -> Void) {
       self.ticket = ticket
       self.owner = owner
       self.uri = uri
-      self.plan = plan
       self.destination = destination
       self.promise = promise
       self.emit = emit
@@ -98,6 +98,8 @@ final class ExportController: @unchecked Sendable {
 
   private let gate = JobGate()
   private var current: Job?
+  private var proxy: Job?
+  private var pipelineJob: Job? { current ?? proxy }
   private var reverse: ReverseJob?
   let frames = FrameRenderer()
   var isExporting: Bool { current != nil || reverse != nil }
@@ -120,11 +122,48 @@ final class ExportController: @unchecked Sendable {
     do {
       let plan = try PlanParser.parse(json)
       let destination = try ExportDestination(uri)
-      let job = Job(ticket: ticket, owner: owner, uri: uri, plan: plan,
+      let job = Job(ticket: ticket, owner: owner, uri: uri,
                     destination: destination, promise: promise, emit: emit)
       ExportScratch.sweep(in: job.scratch.deletingLastPathComponent(), keeping: job.scratch)
       current = job
-      beginBackgroundTask(for: job)
+      beginBackgroundTask(for: job, plan: plan)
+    } catch {
+      let failure = exportFailure(error)
+      gate.settle(ticket) { _ in promise.reject(failure.code, failure.message) }
+    }
+  }
+
+  func startProxy(source: String, uri: String, resolution: Double, quality: String, id: String,
+                  owner: UUID, promise: Promise, emit: @escaping (Double) -> Void) {
+    dispatchPrecondition(condition: .onQueue(queue))
+    guard let ticket = gate.start(id) else {
+      promise.reject("E_BUSY", "Another job is active")
+      return
+    }
+    do {
+      let destination = try ExportDestination(uri)
+      guard let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+            destination.final.deletingLastPathComponent().resolvingSymlinksInPath().path ==
+              cache.resolvingSymlinksInPath().path else {
+        throw ExportFailure("E_OUTPUT_UNWRITABLE", "Proxy must be in the cache directory")
+      }
+      let job = Job(ticket: ticket, owner: owner, uri: uri, destination: destination, promise: promise, emit: emit)
+      proxy = job
+      job.preparation = Task.detached(priority: .utility) {
+        let result: Result<(MediaComposition, Output), Error>
+        do {
+          guard await MainActor.run(body: { UIApplication.shared.applicationState != .background }) else {
+            throw ExportFailure.interrupted
+          }
+          try Task.checkCancellation()
+          let media = try await MediaComposition.proxy(source: source, resolution: resolution, quality: quality)
+          try FileManager.default.createDirectory(at: job.scratch, withIntermediateDirectories: false)
+          result = .success(media)
+        } catch {
+          result = .failure(MediaPipeline.failure(error, defaultCode: "E_INPUT_UNREADABLE"))
+        }
+        self.queue.async { self.prepared(job, result: result) }
+      }
     } catch {
       let failure = exportFailure(error)
       gate.settle(ticket) { _ in promise.reject(failure.code, failure.message) }
@@ -240,12 +279,12 @@ final class ExportController: @unchecked Sendable {
       }
       return
     }
-    guard let job = current, job.owner == owner else { return }
+    guard let job = pipelineJob, job.owner == owner else { return }
     cancel(job, id: id, failure: failure)
   }
 
   private func cancel(_ job: Job, id: String?, failure: ExportFailure) {
-    guard current === job, gate.cancel(id, failure: failure) != nil else { return }
+    guard pipelineJob === job, gate.cancel(id, failure: failure) != nil else { return }
     job.progress.cancel()
     if let preparation = job.preparation {
       preparation.cancel()
@@ -254,7 +293,7 @@ final class ExportController: @unchecked Sendable {
     }
   }
 
-  private func beginBackgroundTask(for job: Job) {
+  private func beginBackgroundTask(for job: Job, plan: RenderPlan) {
     DispatchQueue.main.async {
       let application = UIApplication.shared
       let identifier = application.beginBackgroundTask(withName: "NativeExport") { [weak job] in
@@ -263,7 +302,7 @@ final class ExportController: @unchecked Sendable {
       }
       let interrupted = application.applicationState == .background || identifier == .invalid
       self.queue.async {
-        guard self.current === job else {
+        guard self.pipelineJob === job else {
           self.endBackgroundTask(identifier)
           return
         }
@@ -271,19 +310,18 @@ final class ExportController: @unchecked Sendable {
         if interrupted {
           self.cancel(job, id: nil, failure: .interrupted)
         } else {
-          self.prepare(job)
+          self.prepare(job, plan: plan)
         }
       }
     }
   }
 
-  private func prepare(_ job: Job) {
-    let plan = job.plan
+  private func prepare(_ job: Job, plan: RenderPlan) {
     let scratch = job.scratch
     job.preparation = Task.detached(priority: .userInitiated) {
-      let result: Result<MediaComposition, Error>
+      let result: Result<(MediaComposition, Output), Error>
       do {
-        result = .success(try await MediaComposition.build(plan, scratch: scratch))
+        result = .success((try await MediaComposition.build(plan, scratch: scratch), plan.output))
       } catch {
         result = .failure(error)
       }
@@ -291,8 +329,8 @@ final class ExportController: @unchecked Sendable {
     }
   }
 
-  private func prepared(_ job: Job, result: Result<MediaComposition, Error>) {
-    guard current === job else { return }
+  private func prepared(_ job: Job, result: Result<(MediaComposition, Output), Error>) {
+    guard pipelineJob === job else { return }
     job.preparation = nil
     if let failure = job.ticket.cancellation {
       stop(job, failure: failure)
@@ -300,12 +338,14 @@ final class ExportController: @unchecked Sendable {
     }
 
     do {
-      let pipeline = try MediaPipeline(composition: result.get(), output: job.plan.output,
-                                       partial: job.destination.partial, scratch: job.scratch)
+      let (composition, output) = try result.get()
+      job.output = output
+      let pipeline = try MediaPipeline(composition: composition, output: output,
+                                       partial: job.destination.partial, scratch: job.scratch, proxy: proxy === job)
       job.pipeline = pipeline
       try pipeline.start(partial: job.destination.partial, onProgress: { [weak job] progress in
         self.queue.async {
-          guard let job, self.current === job, !job.stopping else { return }
+          guard let job, self.pipelineJob === job, !job.stopping else { return }
           if let value = job.progress.update(progress, now: self.uptimeMilliseconds) { job.emit(value) }
         }
       }, onStreamEnd: { [weak job] failure in
@@ -323,7 +363,7 @@ final class ExportController: @unchecked Sendable {
 
   private func watchPipeline(_ job: Job) {
     queue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak job] in
-      guard let job, self.current === job, !job.stopping else { return }
+      guard let job, self.pipelineJob === job, !job.stopping else { return }
       // A failed writer can stop invoking its input callbacks altogether.
       if let failure = job.pipeline?.terminalFailure {
         self.stop(job, failure: failure)
@@ -334,7 +374,7 @@ final class ExportController: @unchecked Sendable {
   }
 
   private func streamEnded(_ job: Job, failure: ExportFailure?) {
-    guard current === job, !job.stopping else { return }
+    guard pipelineJob === job, !job.stopping else { return }
     if let failure {
       stop(job, failure: failure)
       return
@@ -343,7 +383,7 @@ final class ExportController: @unchecked Sendable {
     guard job.streamsRemaining == 0 else { return }
     job.pipeline?.finish { [weak job] error in
       self.queue.async {
-        guard let job, self.current === job, !job.stopping else { return }
+        guard let job, self.pipelineJob === job, !job.stopping else { return }
         if let error {
           self.stop(job, failure: error)
         } else {
@@ -354,14 +394,23 @@ final class ExportController: @unchecked Sendable {
   }
 
   private func publish(_ job: Job) {
-    guard current === job, !job.stopping else { return }
+    guard pipelineJob === job, !job.stopping else { return }
     let delay = job.progress.remainingDelay(uptimeMilliseconds)
     if delay > 0 {
       queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { self.publish(job) }
       return
     }
     do {
-      try gate.publish(job.ticket) { try job.destination.publish() }
+      try gate.publish(job.ticket) {
+        try job.destination.publish()
+        if proxy === job {
+          guard let size = try? job.destination.final.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+            try? FileManager.default.removeItem(at: job.destination.final)
+            throw ExportFailure("E_ENCODER", "Published proxy is empty")
+          }
+          job.sizeBytes = size
+        }
+      }
       settle(job, failure: nil)
     } catch {
       stop(job, failure: exportFailure(error))
@@ -380,19 +429,28 @@ final class ExportController: @unchecked Sendable {
   }
 
   private func settle(_ job: Job, failure: ExportFailure?) {
-    guard current === job else { return }
+    guard pipelineJob === job else { return }
     if failure != nil, job.pipeline?.ownsPartial == true {
       try? FileManager.default.removeItem(at: job.destination.partial)
     }
     try? FileManager.default.removeItem(at: job.scratch)
     endBackgroundTask(job.backgroundTask)
-    current = nil
+    let isProxy = proxy === job
+    if isProxy { proxy = nil } else { current = nil }
     gate.settle(job.ticket) { cancellation in
       if let failure = cancellation ?? failure {
         job.promise.reject(failure.code, failure.message)
-      } else {
+      } else if let output = job.output {
         if let value = job.progress.finish() { job.emit(value) }
-        job.promise.resolve(["uri": job.uri, "durationSec": job.plan.output.durationSec])
+        var result: [String: Any] = ["uri": job.uri, "durationSec": output.durationSec]
+        if isProxy {
+          result["width"] = output.width
+          result["height"] = output.height
+          result["sizeBytes"] = job.sizeBytes
+        }
+        job.promise.resolve(result)
+      } else {
+        job.promise.reject("E_ENCODER", "Missing output metadata")
       }
     }
   }

@@ -18,6 +18,8 @@ public final class NativeExportModule: Module {
     }
   }
 
+  // Read and written on the controller queue, independently of the main-thread preview lifetime.
+  private var proxyClosed = false
   private let owner = UUID()
   private let previewLifetime = PreviewLifetime()
   private var reloadObserver: AnyCancellable?
@@ -38,6 +40,7 @@ public final class NativeExportModule: Module {
     Constants([
       "capabilities": PlanParser.capabilities,
       "renderFrameVersion": 1,
+      "proxyVersion": ProxyMath.version,
       "reverseVersion": ReverseMath.version,
       "previewVersion": 1,
       "previewCapabilities": PreviewSessionMath.previewCapabilities(from: PlanParser.capabilities),
@@ -81,6 +84,23 @@ public final class NativeExportModule: Module {
       }
       controller.startReverse(sourceUri: sourceUri, inUs: inUs, outUs: outUs, uri: uri, id: jobId,
                               owner: owner, promise: promise) { progress in
+        self?.sendEvent("onProgress", ["jobId": jobId, "progress": progress])
+      }
+    }.runOnQueue(controller.queue)
+
+    AsyncFunction("transcodeProxy") { [weak self] (source: String, uri: String, resolution: Double,
+                                                    quality: String, jobId: String, promise: Promise) in
+      guard !jobId.isEmpty, ProxyMath.validateProxyParams(sourceUri: source, outputUri: uri,
+              maxResolution: resolution, quality: quality) == nil else {
+        promise.reject("E_PLAN_INVALID", "Invalid proxy request")
+        return
+      }
+      guard self?.appContext != nil, self?.proxyClosed == false else {
+        promise.reject("E_INTERRUPTED", "Export context unavailable")
+        return
+      }
+      controller.startProxy(source: source, uri: uri, resolution: resolution, quality: quality, id: jobId,
+                            owner: owner, promise: promise) { progress in
         self?.sendEvent("onProgress", ["jobId": jobId, "progress": progress])
       }
     }.runOnQueue(controller.queue)
@@ -193,19 +213,21 @@ public final class NativeExportModule: Module {
       }
     }
 
-    OnAppContextDestroys {
+    OnAppContextDestroys { [weak self] in
       waveforms.cancelAll()
       previewLifetime.releaseAll(previews, closing: true)
-      controller.queue.async {
+      controller.queue.async { [weak self] in
+        self?.proxyClosed = true
         controller.frames.cancel(owner: owner, failure: .cancelled)
         controller.cancel(id: nil, owner: owner, failure: .cancelled)
       }
     }
 
-    OnDestroy {
+    OnDestroy { [weak self] in
       waveforms.cancelAll()
       previewLifetime.releaseAll(previews, closing: true)
-      controller.queue.async {
+      controller.queue.async { [weak self] in
+        self?.proxyClosed = true
         controller.frames.cancel(owner: owner, failure: .cancelled)
         controller.cancel(id: nil, owner: owner, failure: .cancelled)
       }

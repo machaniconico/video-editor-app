@@ -1,0 +1,1348 @@
+{
+ "version": 1,
+ "source": "SPEC proxy-transcode v1 section 1 (hand-checked against an independent node reference; ids D01-D27 / V01-V12 are shared by the TS, Kotlin and Swift tests)",
+ "dimensions": [
+  {
+   "id": "D01",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D02",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 480,
+   "expect": {
+    "width": 854,
+    "height": 480
+   }
+  },
+  {
+   "id": "D03",
+   "width": 3840,
+   "height": 2160,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D04",
+   "width": 3840,
+   "height": 2160,
+   "maxResolution": 480,
+   "expect": {
+    "width": 854,
+    "height": 480
+   }
+  },
+  {
+   "id": "D05",
+   "width": 1080,
+   "height": 1920,
+   "maxResolution": 720,
+   "expect": {
+    "width": 720,
+    "height": 1280
+   }
+  },
+  {
+   "id": "D06",
+   "width": 1280,
+   "height": 720,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D07",
+   "width": 640,
+   "height": 360,
+   "maxResolution": 720,
+   "expect": {
+    "width": 640,
+    "height": 360
+   }
+  },
+  {
+   "id": "D08",
+   "width": 1440,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 960,
+    "height": 720
+   }
+  },
+  {
+   "id": "D09",
+   "width": 1440,
+   "height": 1080,
+   "maxResolution": 480,
+   "expect": {
+    "width": 640,
+    "height": 480
+   }
+  },
+  {
+   "id": "D10",
+   "width": 2560,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1706,
+    "height": 720
+   }
+  },
+  {
+   "id": "D11",
+   "width": 2560,
+   "height": 1080,
+   "maxResolution": 480,
+   "expect": {
+    "width": 1138,
+    "height": 480
+   }
+  },
+  {
+   "id": "D12",
+   "width": 1000,
+   "height": 1000,
+   "maxResolution": 720,
+   "expect": {
+    "width": 720,
+    "height": 720
+   }
+  },
+  {
+   "id": "D13",
+   "width": 853,
+   "height": 480,
+   "maxResolution": 480,
+   "expect": {
+    "width": 852,
+    "height": 480
+   }
+  },
+  {
+   "id": "D14",
+   "width": 641,
+   "height": 361,
+   "maxResolution": 720,
+   "expect": {
+    "width": 640,
+    "height": 360
+   }
+  },
+  {
+   "id": "D15",
+   "width": 17,
+   "height": 17,
+   "maxResolution": 480,
+   "expect": {
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "id": "D16",
+   "width": 16,
+   "height": 16,
+   "maxResolution": 720,
+   "expect": {
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "id": "D18",
+   "width": 3840,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1920,
+    "height": 540
+   }
+  },
+  {
+   "id": "D19",
+   "width": 3840,
+   "height": 1080,
+   "maxResolution": 480,
+   "expect": {
+    "width": 1706,
+    "height": 480
+   }
+  },
+  {
+   "id": "D20",
+   "width": 4000,
+   "height": 400,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1920,
+    "height": 192
+   }
+  },
+  {
+   "id": "D22",
+   "width": 1080,
+   "height": 3840,
+   "maxResolution": 720,
+   "expect": {
+    "width": 540,
+    "height": 1920
+   }
+  },
+  {
+   "id": "D23",
+   "width": 1922,
+   "height": 720,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1920,
+    "height": 720
+   }
+  },
+  {
+   "id": "D24",
+   "width": 1920,
+   "height": 721,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1918,
+    "height": 720
+   }
+  },
+  {
+   "id": "D25",
+   "width": 7680,
+   "height": 4320,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D26",
+   "width": 16384,
+   "height": 16384,
+   "maxResolution": 480,
+   "expect": {
+    "width": 480,
+    "height": 480
+   }
+  },
+  {
+   "id": "D17a",
+   "width": 15,
+   "height": 100,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D17b",
+   "width": 100,
+   "height": 15,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D21",
+   "width": 16384,
+   "height": 100,
+   "maxResolution": 480,
+   "expect": null
+  },
+  {
+   "id": "D27a",
+   "width": 0,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27b",
+   "width": 1920,
+   "height": 0,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27c",
+   "width": -1920,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27d",
+   "width": 1920,
+   "height": -1080,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27e",
+   "width": 1920.5,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27f",
+   "width": 1920,
+   "height": 1080.5,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27g",
+   "width": 16385,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D27h",
+   "width": 1080,
+   "height": 16385,
+   "maxResolution": 480,
+   "expect": null
+  },
+  {
+   "id": "D27i",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 1080,
+   "expect": null
+  },
+  {
+   "id": "D27j",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 0,
+   "expect": null
+  },
+  {
+   "id": "D27k",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 720.5,
+   "expect": null
+  },
+  {
+   "id": "D27l",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": -720,
+   "expect": null
+  },
+  {
+   "id": "D28",
+   "width": 16,
+   "height": 16,
+   "maxResolution": 480,
+   "expect": {
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "id": "D29",
+   "width": 16384,
+   "height": 16384,
+   "maxResolution": 720,
+   "expect": {
+    "width": 720,
+    "height": 720
+   }
+  },
+  {
+   "id": "D30",
+   "width": 1921,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D31",
+   "width": 1920,
+   "height": 1080,
+   "maxResolution": 720,
+   "expect": {
+    "width": 1280,
+    "height": 720
+   }
+  },
+  {
+   "id": "D32",
+   "width": 481,
+   "height": 481,
+   "maxResolution": 480,
+   "expect": {
+    "width": 480,
+    "height": 480
+   }
+  },
+  {
+   "id": "D33",
+   "width": 721,
+   "height": 720,
+   "maxResolution": 720,
+   "expect": {
+    "width": 720,
+    "height": 720
+   }
+  },
+  {
+   "id": "D34",
+   "width": 31,
+   "height": 16,
+   "maxResolution": 480,
+   "expect": {
+    "width": 30,
+    "height": 16
+   }
+  },
+  {
+   "id": "D35",
+   "width": 15,
+   "height": 16,
+   "maxResolution": 480,
+   "expect": null
+  },
+  {
+   "id": "D36",
+   "width": 16384,
+   "height": 16,
+   "maxResolution": 720,
+   "expect": null
+  },
+  {
+   "id": "D37",
+   "width": 16384,
+   "height": 17,
+   "maxResolution": 720,
+   "expect": null
+  }
+ ],
+ "oriented": [
+  {
+   "id": "O01",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 0,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O02",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 90,
+   "expect": {
+    "width": 1080,
+    "height": 1920
+   }
+  },
+  {
+   "id": "O03",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 180,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O04",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 270,
+   "expect": {
+    "width": 1080,
+    "height": 1920
+   }
+  },
+  {
+   "id": "O05",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": -90,
+   "expect": {
+    "width": 1080,
+    "height": 1920
+   }
+  },
+  {
+   "id": "O06",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 450,
+   "expect": {
+    "width": 1080,
+    "height": 1920
+   }
+  },
+  {
+   "id": "O07",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 360,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O08",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": -270,
+   "expect": {
+    "width": 1080,
+    "height": 1920
+   }
+  },
+  {
+   "id": "O09",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": -360,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O10",
+   "codedWidth": 1080,
+   "codedHeight": 1920,
+   "rotationDegrees": 90,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O11",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 45,
+   "expect": null
+  },
+  {
+   "id": "O12",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 91,
+   "expect": null
+  },
+  {
+   "id": "O13",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 90.5,
+   "expect": null
+  },
+  {
+   "id": "O14",
+   "codedWidth": 1000,
+   "codedHeight": 1000,
+   "rotationDegrees": 90,
+   "expect": {
+    "width": 1000,
+    "height": 1000
+   }
+  },
+  {
+   "id": "O15",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 720,
+   "expect": {
+    "width": 1920,
+    "height": 1080
+   }
+  },
+  {
+   "id": "O16",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": -1,
+   "expect": null
+  },
+  {
+   "id": "O17",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 1000000000,
+   "expect": null
+  },
+  {
+   "id": "O18",
+   "codedWidth": 1920.5,
+   "codedHeight": 1080,
+   "rotationDegrees": 0,
+   "expect": null
+  },
+  {
+   "id": "O19",
+   "codedWidth": 1920,
+   "codedHeight": 1080,
+   "rotationDegrees": 0.5,
+   "expect": null
+  }
+ ],
+ "bitrate": [
+  {
+   "id": "B01",
+   "maxResolution": 480,
+   "quality": "fast",
+   "expect": 1000000
+  },
+  {
+   "id": "B02",
+   "maxResolution": 480,
+   "quality": "balanced",
+   "expect": 1800000
+  },
+  {
+   "id": "B03",
+   "maxResolution": 720,
+   "quality": "fast",
+   "expect": 2000000
+  },
+  {
+   "id": "B04",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": 3500000
+  },
+  {
+   "id": "B05",
+   "maxResolution": 1080,
+   "quality": "fast",
+   "expect": null
+  },
+  {
+   "id": "B06",
+   "maxResolution": 1080,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "B07",
+   "maxResolution": 0,
+   "quality": "fast",
+   "expect": null
+  },
+  {
+   "id": "B08",
+   "maxResolution": 720.5,
+   "quality": "fast",
+   "expect": null
+  },
+  {
+   "id": "B09",
+   "maxResolution": -480,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "B10",
+   "maxResolution": 480,
+   "quality": "best",
+   "expect": null
+  },
+  {
+   "id": "B11",
+   "maxResolution": 720,
+   "quality": "Fast",
+   "expect": null
+  },
+  {
+   "id": "B12",
+   "maxResolution": 720,
+   "quality": "",
+   "expect": null
+  },
+  {
+   "id": "B13",
+   "maxResolution": 16384,
+   "quality": "balanced",
+   "expect": null
+  }
+ ],
+ "validate": [
+  {
+   "id": "V01",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "V02",
+   "sourceUri": "content://media/external/video/media/12",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 480,
+   "quality": "fast",
+   "expect": null
+  },
+  {
+   "id": "V03",
+   "sourceUri": "content://com.android.externalstorage.documents/document/primary%3ADCIM%2Fa.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "V04",
+   "sourceUri": "file:///m/a.mp4?x=..",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "V04b",
+   "sourceUri": "file:///m/a.mp4#%2e%2e",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "V04c",
+   "sourceUri": "file:///m/a.mp4?p=%5C%00",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "query is not inspected for %-escapes"
+  },
+  {
+   "id": "V05a",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 1080,
+   "quality": "balanced",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V05b",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720.5,
+   "quality": "balanced",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V05c",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 0,
+   "quality": "balanced",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V05d",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": -720,
+   "quality": "balanced",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V06a",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "best",
+   "expect": "quality"
+  },
+  {
+   "id": "V06b",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "Fast",
+   "expect": "quality"
+  },
+  {
+   "id": "V06c",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "",
+   "expect": "quality"
+  },
+  {
+   "id": "V07a",
+   "sourceUri": "https://x/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07b",
+   "sourceUri": "blob:x",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07c",
+   "sourceUri": "ph://A/L0/001",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07d",
+   "sourceUri": "/m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07e",
+   "sourceUri": "FILE:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07f",
+   "sourceUri": "file://host/m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07g",
+   "sourceUri": "file:///",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07h",
+   "sourceUri": "content://",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V07z1",
+   "sourceUri": "content://x",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "content:// + 1 char is the minimum"
+  },
+  {
+   "id": "V07z2",
+   "sourceUri": "file:///m",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "file:/// + 1 char is the minimum"
+  },
+  {
+   "id": "V08a",
+   "sourceUri": "file:///m/../a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08b",
+   "sourceUri": "file:///m/%2e%2e/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08c",
+   "sourceUri": "file:///m/%2E%2e/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08d",
+   "sourceUri": "file:///m/a%00.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08e",
+   "sourceUri": "file:///m/a%5Cb.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08f",
+   "sourceUri": "file:///m/a%5cb.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08g",
+   "sourceUri": "file:///m\\a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08h",
+   "sourceUri": "file:///m/a.mp4\n",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08i",
+   "sourceUri": "file:///m/a\u0000.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08j",
+   "sourceUri": "file:///m/a\u001f.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08k",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08l",
+   "sourceUri": " file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08m",
+   "sourceUri": "file:///m/a.mp4 ",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08n",
+   "sourceUri": "",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08o",
+   "sourceUri": "file:///m/a.mp4?x=\\",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08p",
+   "sourceUri": "file:///aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V08z1",
+   "sourceUri": "file:///aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "exactly 4096 UTF-16 units is allowed"
+  },
+  {
+   "id": "V08z2",
+   "sourceUri": "file:///😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "2044 astral chars = 4088 + 8 = 4096 UTF-16 units: allowed"
+  },
+  {
+   "id": "V08z3",
+   "sourceUri": "file:///😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri",
+   "note": "4098 UTF-16 units: rejected"
+  },
+  {
+   "id": "V08z4",
+   "sourceUri": "file:///m/日本語.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "non-ASCII is allowed"
+  },
+  {
+   "id": "V09",
+   "sourceUri": "file:///m/a..b.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V10a",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.partial.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10b",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/Proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10c",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab.mov",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10d",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/export_1.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10e",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10f",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4?x",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10g",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4#x",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10h",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "content://c/proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10i",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/../proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10j",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "FILE:///c/proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10k",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab.MP4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10l",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_a-b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10m",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab.mp4 ",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10n",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab\\.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10o",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10p",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10q",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10r",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_ab.mp4/",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10s",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/sub/%2e%2e/proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri"
+  },
+  {
+   "id": "V10z1",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "80-character stem is allowed"
+  },
+  {
+   "id": "V10z2",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/proxy_0123456789_0123456789_0123456789_0123456789_0123456789_.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null
+  },
+  {
+   "id": "V10z3",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "long directory part within 4096 is allowed"
+  },
+  {
+   "id": "V10z4",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/proxy_ab.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri",
+   "note": "over 4096 UTF-16 units"
+  },
+  {
+   "id": "V11a",
+   "sourceUri": "file:///c/proxy_ab_720b.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "same-path"
+  },
+  {
+   "id": "V11b",
+   "sourceUri": "file:///C//proxy_ab_720b.mp4?v=1",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "same-path"
+  },
+  {
+   "id": "V11c",
+   "sourceUri": "file:///C/PROXY_AB_720B.MP4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "same-path"
+  },
+  {
+   "id": "V11d",
+   "sourceUri": "file:///c/proxy_ab_720b.mp4#frag",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "same-path"
+  },
+  {
+   "id": "V11e",
+   "sourceUri": "file:///c///proxy_ab_720b.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "same-path"
+  },
+  {
+   "id": "V11f",
+   "sourceUri": "file:///c/proxy_ab_720c.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "different name: not same-path"
+  },
+  {
+   "id": "V11g",
+   "sourceUri": "file:///d/proxy_ab_720b.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": null,
+   "note": "different directory: not same-path"
+  },
+  {
+   "id": "V12a",
+   "sourceUri": "https://x/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 1080,
+   "quality": "best",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V12b",
+   "sourceUri": "https://x/a.mp4",
+   "outputUri": "file:///c/proxy_ab_720b.mp4",
+   "maxResolution": 720,
+   "quality": "best",
+   "expect": "quality"
+  },
+  {
+   "id": "V12c",
+   "sourceUri": "https://x/a.mp4",
+   "outputUri": "file:///c/export_1.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "source-uri"
+  },
+  {
+   "id": "V12d",
+   "sourceUri": "file:///c/export_1.mp4",
+   "outputUri": "file:///c/export_1.mp4",
+   "maxResolution": 720,
+   "quality": "balanced",
+   "expect": "output-uri",
+   "note": "output-uri is checked before same-path"
+  },
+  {
+   "id": "V12e",
+   "sourceUri": "https://x/a.mp4",
+   "outputUri": "",
+   "maxResolution": 1080,
+   "quality": "best",
+   "expect": "max-resolution"
+  },
+  {
+   "id": "V12f",
+   "sourceUri": "file:///m/a.mp4",
+   "outputUri": "file:///c/export_1.mp4",
+   "maxResolution": 720,
+   "quality": "best",
+   "expect": "quality"
+  }
+ ]
+}

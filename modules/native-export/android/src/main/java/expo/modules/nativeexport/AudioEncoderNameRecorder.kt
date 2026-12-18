@@ -9,7 +9,7 @@ import androidx.media3.transformer.Codec
 // delay without predicting the encoder (.omc/plans/android-aac-priming-spec.md §6.6). The encoder is created before
 // the audio track is added, possibly on another thread, hence @Volatile.
 @UnstableApi
-internal class AudioEncoderNameRecorder(private val delegate: Codec.EncoderFactory) : Codec.EncoderFactory {
+internal class AudioEncoderNameRecorder(private val delegate: Codec.EncoderFactory, private val forceEncoding: Boolean = false) : Codec.EncoderFactory {
   @Volatile
   var audioEncoderName: String? = null
     private set
@@ -23,7 +23,7 @@ internal class AudioEncoderNameRecorder(private val delegate: Codec.EncoderFacto
   override fun createForVideoEncoding(format: Format, logSessionId: LogSessionId?): Codec =
     delegate.createForVideoEncoding(format, logSessionId)
 
-  override fun audioNeedsEncoding(): Boolean = delegate.audioNeedsEncoding()
+  override fun audioNeedsEncoding(): Boolean = forceEncoding || delegate.audioNeedsEncoding()
 
-  override fun videoNeedsEncoding(): Boolean = delegate.videoNeedsEncoding()
+  override fun videoNeedsEncoding(): Boolean = forceEncoding || delegate.videoNeedsEncoding()
 }

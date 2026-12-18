@@ -11,7 +11,27 @@ export interface PreviewNativeModule extends Partial<RealtimePreviewNative> {
   addListener(name: "onPreviewEvent", listener: (event: NativePreviewEvent) => void): { remove(): void };
 }
 
-type NativeModule = NativeExportModule & Partial<FrameNativeModule> & PreviewNativeModule & {
+export interface ProxyNative extends Pick<
+  NativeExportModule,
+  "cancel" | "addListener"
+> {
+  proxyVersion?: number;
+  transcodeProxy?(
+    sourceUri: string,
+    outputUri: string,
+    maxResolution: number,
+    quality: string,
+    jobId: string,
+  ): Promise<{
+    uri: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+    durationSec: number;
+  }>;
+}
+
+type NativeModule = ProxyNative & NativeExportModule & Partial<FrameNativeModule> & PreviewNativeModule & {
   extractAudioWav?(
     uri: string, startSec: number, endSec: number, sampleRate: number, outputUri: string,
   ): Promise<{ sampleRate: number; channels: number; durationSec: number; bytes: number }>;

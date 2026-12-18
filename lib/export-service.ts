@@ -7,7 +7,8 @@ import { computeLoudnessNormalization } from "./audio-loudness";
 import { loadAudioWaveform } from "./audio-waveform";
 import { parseWavHeader } from "./audio-wav";
 import type { VideoProject } from "./editor-context";
-import { createExportRunner } from "./export-runner";
+import { guardExportWithProxyPause, proxyExportControl } from "./proxy-transcode-service";
+import { createExportRunner, ExportError } from "./export-runner";
 import { renderNativeCaptionWav } from "./native-caption-audio";
 import { buildRenderPlan, MAX_NATIVE_AUDIO_VOLUME, planDuckSources } from "./render-plan";
 
@@ -149,5 +150,6 @@ const runner = createExportRunner({
   },
 });
 
-export const runExport = runner.run;
-export const cancelExport = runner.cancel;
+export const { run: runExport, cancel: cancelExport } = guardExportWithProxyPause(
+  proxyExportControl, runner.run, runner.cancel, () => new ExportError("E_CANCELLED"),
+);

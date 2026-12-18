@@ -9,6 +9,7 @@ struct MediaComposition: @unchecked Sendable {
   let duration: CMTime
   // One per tapped audio track copy (audio.eq). The pipeline checks their failure flags.
   var audioFx: [AudioFxTap] = []
+  var proxyToneMapping = false
 
   // How the audio bed is laid. `.export` is the original behavior of both existing callers.
   enum AudioMode {
@@ -509,5 +510,60 @@ struct MediaComposition: @unchecked Sendable {
 
   private static func missingInput(_ uri: String) -> ExportFailure {
     ExportFailure("E_INPUT_UNREADABLE", "Cannot read the required track from \(uri)")
+  }
+}
+
+extension MediaComposition {
+  // Preserve the source track's presentation times, including variable-rate footage and audio offsets.
+  static func proxy(source: String, resolution: Double, quality: String) async throws -> (MediaComposition, Output) {
+    var cache: [String: Tracks] = [:]
+    let input = try await probe(source, cache: &cache)
+    guard let original = input.video else { throw missingInput(source) }
+    let duration = try await input.asset.load(.duration)
+    guard duration.seconds.isFinite, duration.seconds > 0 else { throw missingInput(source) }
+    let (natural, transform, fps) = try await original.load(.naturalSize, .preferredTransform, .nominalFrameRate)
+    let rotation = atan2(transform.b, transform.a) * 180 / .pi
+    guard let shown = ProxyMath.orientedSize(codedWidth: natural.width, codedHeight: natural.height,
+                                             rotationDegrees: rotation),
+          let size = ProxyMath.computeProxyDimensions(srcWidth: Double(shown.width), srcHeight: Double(shown.height),
+                                                      maxResolution: resolution),
+          let bitrate = ProxyMath.computeProxyBitrate(maxResolution: resolution, quality: quality) else {
+      throw ExportFailure("E_CODEC_UNSUPPORTED", "Unsupported proxy dimensions")
+    }
+    try Task.checkCancellation()
+    let asset = AVMutableComposition()
+    let videoTrack = try track(in: asset, type: .video)
+    let range = CMTimeRange(start: .zero, duration: duration)
+    func copy(_ sourceTrack: AVAssetTrack, to target: AVMutableCompositionTrack) async throws {
+      let available = CMTimeRangeGetIntersection(range, otherRange: try await sourceTrack.load(.timeRange))
+      guard available.duration.seconds > 0 else { throw missingInput(source) }
+      try target.insertTimeRange(available, of: sourceTrack, at: available.start)
+    }
+    try await copy(original, to: videoTrack)
+    if let audio = input.audio { try await copy(audio, to: track(in: asset, type: .audio)) }
+
+    let video = AVMutableVideoComposition()
+    let rate = fps.isFinite && fps > 0 && fps <= 1000 ? Double(fps) : 30
+    video.frameDuration = CMTime(seconds: 1 / rate, preferredTimescale: 600000)
+    video.sourceTrackIDForFrameTiming = videoTrack.trackID
+    video.renderSize = CGSize(width: size.width, height: size.height)
+    video.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+    video.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+    video.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+    let bounds = CGRect(origin: .zero, size: natural).applying(transform)
+    guard bounds.width > 0, bounds.height > 0 else { throw missingInput(source) }
+    let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+    let upright = transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+    layer.setTransform(upright.concatenating(CGAffineTransform(scaleX: video.renderSize.width / bounds.width,
+                                                               y: video.renderSize.height / bounds.height)), at: .zero)
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = range
+    instruction.layerInstructions = [layer]
+    video.instructions = [instruction]
+    let output = Output(width: size.width, height: size.height, fps: max(1, Int(rate.rounded())), videoCodec: "h264",
+                        videoBitrate: bitrate, audioBitrate: ProxyMath.audioBitrate, durationSec: duration.seconds,
+                        background: RGBA(red: 0, green: 0, blue: 0, alpha: 1))
+    return (MediaComposition(asset: asset, video: video, audio: AVMutableAudioMix(), duration: duration,
+                             proxyToneMapping: original.hasMediaCharacteristic(.containsHDRVideo)), output)
   }
 }
