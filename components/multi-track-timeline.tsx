@@ -2154,7 +2154,7 @@ export function MultiTrackTimeline({
             <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>{clip.name}</Text>
           )}
           <View style={st.clipInfo}>
-            {(!compound || clipWidth >= 90) && (
+            {(compound ? clipWidth >= 90 : fadeBodyWidth >= 38) && (
               <Text numberOfLines={1} ellipsizeMode="clip" style={[st.clipDuration, { color: `${track.color}AA` }]}>
                 {formatTime(visualDuration)}
               </Text>

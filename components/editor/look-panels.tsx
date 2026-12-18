@@ -203,15 +203,15 @@ function CompareModeControl({ colors, mode, splitRatio, enabled, onChangeMode, o
               style={({ pressed }) => [
                 {
                   flex: 1, minHeight: 44, borderRadius: 9, alignItems: "center", justifyContent: "center", paddingHorizontal: 6,
-                  backgroundColor: selected ? selectedBackground : "transparent",
-                  opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+                  backgroundColor: selected ? selectedBackground : disabled ? `${colors.surface}80` : "transparent",
+                  opacity: disabled ? 0.35 : pressed ? 0.7 : 1,
                 },
               ]}
             >
               <Text
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.3}
-                style={{ color: selected ? selectedText : colors.foreground, fontSize: 13, fontWeight: selected ? "700" : "600" }}
+                style={{ color: selected ? selectedText : disabled ? colors.muted : colors.foreground, fontSize: 13, fontWeight: selected ? "700" : "600" }}
               >
                 {label}
               </Text>
