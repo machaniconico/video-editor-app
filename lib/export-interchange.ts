@@ -13,7 +13,7 @@ export class InterchangeExportError extends Error {
   }
 }
 
-export function exportFilename(title: string, format: InterchangeFormat | "wav"): string {
+export function exportFilename(title: string, format: InterchangeFormat | "wav" | "videoedit.json"): string {
   const safe = cleanInterchangeText(title).normalize("NFC").replace(/[<>:"/\\|?*\u2028\u2029]/g, "_")
     .trim().replace(/^[. ]+|[. ]+$/g, "");
   // Keep the filename under common file-system byte limits, including Unicode titles.

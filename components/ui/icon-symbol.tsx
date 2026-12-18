@@ -90,6 +90,10 @@ const MAPPING = {
   "backward.frame.fill": "skip-previous",
   "forward.frame.fill": "skip-next",
   "rectangle.3.group": "dashboard-customize",
+  "exclamationmark.triangle.fill": "warning",
+  "link": "link",
+  "archivebox.fill": "archive",
+  "square.and.arrow.down": "file-download",
 } as const satisfies Record<string, MaterialIconName>;
 
 export function IconSymbol({

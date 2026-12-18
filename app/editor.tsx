@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { Alert, AppState, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { TRPCClientError } from "@trpc/client";
@@ -21,6 +21,8 @@ import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
+import { MissingMediaBanner } from "@/components/editor/missing-media-banner";
+import { buildRelinkSyncPayload, collectProjectMediaRefs, defaultCheckMediaExists, detectMissingMedia, pickReplacementMedia, type MediaRef } from "@/lib/media-relink";
 import { useColors } from "@/hooks/use-colors";
 import { useOrientation } from "@/hooks/use-orientation";
 import { useEditorPausedFrame } from "@/hooks/use-editor-paused-frame";
@@ -77,6 +79,31 @@ export default function EditorScreen() {
     };
   }, [flushAutosave]);
   const project = state.currentProject;
+  const latestProject = useRef(project);
+  latestProject.current = project;
+
+  // Missing-media detection: re-run when the project changes or the set of referenced media changes.
+  const mediaUriKey = useMemo(
+    () => (project ? collectProjectMediaRefs(project).map((ref) => ref.uri).join("\n") : ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the referenced uris matter, not every edit of the project
+    [project?.videoUri, project?.tracks, project?.bgmTrack, project?.voiceOvers, project?.frameSlots],
+  );
+  const [missingMedia, setMissingMedia] = useState<MediaRef[]>([]);
+  useEffect(() => {
+    const current = latestProject.current;
+    if (!current) {
+      setMissingMedia([]);
+      return;
+    }
+    let cancelled = false;
+    void detectMissingMedia(current, defaultCheckMediaExists).then((missing) => {
+      if (!cancelled) setMissingMedia(missing);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project?.id, mediaUriKey]);
+
   const captionRevision = `${project?.id ?? ""}:${state.openRevision}:${state.historyRevision}`;
   const latestCaptionRevision = useRef(captionRevision);
   latestCaptionRevision.current = captionRevision;
@@ -111,6 +138,27 @@ export default function EditorScreen() {
   // Multi-frame state
   const [frameLayout, setFrameLayout] = useState<FrameLayout>(project?.frameLayout ?? "single");
   const [frameSlots, setFrameSlots] = useState<FrameSlot[]>(project?.frameSlots ?? []);
+
+  const relinkMissingMedia = useCallback(async (ref: MediaRef) => {
+    const notify = (message: string) => (Platform.OS === "web" ? alert(message) : Alert.alert("再リンクできませんでした", message));
+    try {
+      const newUri = await pickReplacementMedia(ref.kind);
+      if (!newUri) return;
+      const latest = latestProject.current;
+      if (!latest) return;
+      // A legacy project (no `tracks`) is displayed from derived fallback tracks; relink those too.
+      const fallbackTracks = latest.tracks ? undefined : derivedRef.current?.state.tracks;
+      const { payload, replacedCount } = buildRelinkSyncPayload(latest, fallbackTracks, ref.uri, newUri);
+      if (replacedCount === 0) return;
+      if (payload.frameSlots) {
+        // Keep staged local slot edits; only swap the relinked uri in the local mirror.
+        setFrameSlots((prev) => prev.map((slot) => (slot.videoUri === ref.uri ? { ...slot, videoUri: newUri } : slot)));
+      }
+      dispatch({ type: "SYNC_CURRENT_PROJECT", payload });
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "ファイルを選択できませんでした。");
+    }
+  }, [dispatch]);
 
   // Multi-text overlay state
   const [textOverlays, setTextOverlays] = useState<TextOverlay[]>(initial?.textOverlays ?? []);
@@ -1281,6 +1329,7 @@ export default function EditorScreen() {
       <ScreenContainer containerClassName="bg-background" edges={["left", "right"]}>
         <View style={styles.editorContainer}>
           {header}
+          <MissingMediaBanner missing={missingMedia} onRelink={relinkMissingMedia} hidden={isFullscreenPreview} />
           <View style={[styles.landscapeBody, isFullscreenPreview && { flex: 1 }]}>
             <View style={styles.landscapeVideoArea}>
               {preview}
@@ -1318,6 +1367,7 @@ export default function EditorScreen() {
     <ScreenContainer containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}>
       <View style={styles.editorContainer}>
         {header}
+        <MissingMediaBanner missing={missingMedia} onRelink={relinkMissingMedia} hidden={isFullscreenPreview} />
         {preview}
         {!isFullscreenPreview && (
           <>

@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useState } from "react";
 import {
   Text,
   View,
@@ -16,11 +16,21 @@ import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
 import { useEditor, type VideoProject } from "@/lib/editor-context";
+import { exportProjectBackupFile, parseProjectBackup, pickProjectBackupJson } from "@/lib/project-backup";
+
+function notify(title: string, message: string) {
+  if (Platform.OS === "web") {
+    alert(`${title}\n${message}`);
+  } else {
+    Alert.alert(title, message);
+  }
+}
 
 export default function ProjectsScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { state, dispatch, loadProjects, removeProject } = useEditor();
+  const { state, dispatch, loadProjects, removeProject, upsertProject } = useEditor();
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     loadProjects();
@@ -61,6 +71,43 @@ export default function ProjectsScreen() {
     [dispatch, removeProject]
   );
 
+  const backupProject = useCallback(async (project: VideoProject) => {
+    try {
+      const { filename } = await exportProjectBackupFile(project);
+      if (Platform.OS === "web") notify("バックアップを保存しました", filename);
+    } catch (e) {
+      notify("バックアップに失敗しました", e instanceof Error ? e.message : "不明なエラーが発生しました。");
+    }
+  }, []);
+
+  const restoreFromJson = useCallback(async () => {
+    if (restoring) return;
+    setRestoring(true);
+    try {
+      const raw = await pickProjectBackupJson();
+      if (raw === null) return;
+      const result = parseProjectBackup(raw, { existingIds: new Set(state.projects.map((p) => p.id)), forceNewId: true });
+      if (!result.ok) {
+        notify("復元できませんでした", result.error);
+        return;
+      }
+      dispatch({ type: "ADD_PROJECT", payload: result.project });
+      let message = `「${result.project.title}」を復元しました。`;
+      try {
+        await upsertProject(result.project);
+      } catch {
+        message += "\n端末への保存に失敗しました。エディターで開いて編集すると再保存されます。";
+      }
+      if (result.warnings.length > 0) message += `\n\n${result.warnings.join("\n")}`;
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      notify("復元しました", message);
+    } catch (e) {
+      notify("復元できませんでした", e instanceof Error ? e.message : "ファイルを読み込めませんでした。");
+    } finally {
+      setRestoring(false);
+    }
+  }, [restoring, state.projects, dispatch, upsertProject]);
+
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
@@ -98,8 +145,19 @@ export default function ProjectsScreen() {
         <Text style={[styles.cardDate, { color: colors.muted }]}>{formatDate(item.createdAt)}</Text>
       </View>
       <Pressable
+        onPress={() => void backupProject(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`「${item.title}」のバックアップを書き出す`}
+        hitSlop={4}
+        style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}
+      >
+        <IconSymbol name="square.and.arrow.up" size={20} color={colors.primary} />
+      </Pressable>
+      <Pressable
         onPress={() => deleteProject(item)}
-        style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.5 }]}
+        accessibilityRole="button"
+        accessibilityLabel={`「${item.title}」を削除`}
+        style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.5 }]}
       >
         <IconSymbol name="trash.fill" size={18} color={colors.error} />
       </Pressable>
@@ -110,10 +168,28 @@ export default function ProjectsScreen() {
     <ScreenContainer containerClassName="bg-background">
       <View style={styles.container}>
         <View style={styles.header}>
-          <Text style={[styles.title, { color: colors.foreground }]}>プロジェクト</Text>
-          <Text style={[styles.subtitle, { color: colors.muted }]}>
-            {state.projects.length} 件
-          </Text>
+          <View style={styles.headerTitle}>
+            <Text style={[styles.title, { color: colors.foreground }]}>プロジェクト</Text>
+            <Text style={[styles.subtitle, { color: colors.muted }]}>
+              {state.projects.length} 件
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => void restoreFromJson()}
+            disabled={restoring}
+            accessibilityRole="button"
+            accessibilityLabel="バックアップ JSON からプロジェクトを復元"
+            accessibilityState={{ disabled: restoring, busy: restoring }}
+            style={({ pressed }) => [
+              styles.restoreBtn,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+              pressed && { opacity: 0.6 },
+              restoring && { opacity: 0.5 },
+            ]}
+          >
+            <IconSymbol name="square.and.arrow.down" size={18} color={colors.primary} />
+            <Text style={[styles.restoreText, { color: colors.foreground }]}>JSON復元</Text>
+          </Pressable>
         </View>
 
         {state.projects.length === 0 ? (
@@ -149,8 +225,30 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 20,
     flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  headerTitle: {
+    flexShrink: 1,
+    flexDirection: "row",
     alignItems: "baseline",
     gap: 12,
+  },
+  restoreBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+  },
+  restoreText: {
+    fontSize: 14,
+    fontWeight: "600",
   },
   title: {
     fontSize: 32,
@@ -206,8 +304,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  deleteBtn: {
-    padding: 8,
+  iconBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   listContent: {
     paddingBottom: 20,
