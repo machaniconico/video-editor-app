@@ -102,7 +102,7 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000];
  * Deletion: remove(id) hides the id from load results at once and, only after the delete is
  * durably written, tombstones it and drops its pending save; later saves of a tombstoned id
  * are dropped. If the delete write fails nothing is tombstoned and pending edits are kept.
- * Never throws.
+ * Only the explicit confirmed operations reject on storage failure.
  */
 export function createAutosaver<T extends ProjectLike>(
   debounceMs: number = AUTOSAVE_DEBOUNCE_MS,
@@ -124,15 +124,13 @@ export function createAutosaver<T extends ProjectLike>(
   const removing = new Map<string, number>();
   let chain: Promise<void> = Promise.resolve();
 
-  const enqueue = (job: () => Promise<void>): Promise<void> => {
-    chain = chain.then(async () => {
-      try {
-        await job();
-      } catch (e) {
-        console.warn("Project storage operation failed:", e);
-      }
+  const enqueue = (job: () => Promise<void>, confirmed = false): Promise<void> => {
+    const result = chain.then(job);
+    // Keep the shared queue runnable even when an individual caller needs the error.
+    chain = result.catch((e) => {
+      console.warn("Project storage operation failed:", e);
     });
-    return chain;
+    return confirmed ? result : chain;
   };
 
   const isRemoved = (id: string) => removed.has(id) || removing.has(id);
@@ -187,8 +185,18 @@ export function createAutosaver<T extends ProjectLike>(
     return write({ project, seq, attempt: 0 });
   };
 
+  /** For a fresh id only. Never overlay or retry a copy that failed to save. */
+  const insertConfirmed = (project: T) => enqueue(async () => {
+    const { id } = project;
+    if (isRemoved(id) || unconfirmed.has(id) || await backend.loadOne(id)) {
+      throw new Error("Project id already in use");
+    }
+    await backend.upsert(project);
+    knownIds.add(id);
+  }, true);
+
   /** Delete by id; once durably deleted, cancel its pending save and drop later saves. */
-  const remove = (id: string): Promise<void> => {
+  const deleteById = (id: string, confirmed: boolean): Promise<void> => {
     removing.set(id, (removing.get(id) ?? 0) + 1);
     return enqueue(async () => {
       try {
@@ -208,8 +216,10 @@ export function createAutosaver<T extends ProjectLike>(
           requeue(held); // dropped if the delete succeeded (tombstoned)
         }
       }
-    });
+    }, confirmed);
   };
+  const remove = (id: string) => deleteById(id, false);
+  const removeConfirmed = (id: string) => deleteById(id, true);
 
   /**
    * Read the stored list on the write queue. Duplicate ids are repaired once (first occurrence
@@ -259,7 +269,7 @@ export function createAutosaver<T extends ProjectLike>(
 
   const hasPending = (id: string) => pending.has(id);
 
-  return { schedule, flush, upsert, remove, load, isRemoved, hasPending };
+  return { schedule, flush, upsert, remove, insertConfirmed, removeConfirmed, load, isRemoved, hasPending };
 }
 
 /** Process-wide store used by the app. */
