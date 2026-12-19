@@ -48,6 +48,7 @@ import {
   type ExportQueueJob,
   cancelQueuedJobs,
 } from "@/lib/export-queue";
+import { exportSubtitleFile } from "@/lib/srt-subtitles";
 import { exportInterchangeFile, InterchangeExportError, type InterchangeFormat } from "@/lib/export-interchange";
 import { startAwakeExport } from "@/lib/export-keep-awake";
 import { cancelExport, runExport, type ExportSettings, type ExportProgress } from "@/lib/export-service";
@@ -111,11 +112,12 @@ const CODEC_OPTIONS: { key: Codec; label: string; desc: string }[] = [
   { key: "h265", label: "H.265 (HEVC)", desc: "高圧縮・高画質" },
 ];
 
-type ProExportFormat = InterchangeFormat | "wav";
+type ProExportFormat = InterchangeFormat | "wav" | "srt";
 
 const INTERCHANGE_OPTIONS: { format: ProExportFormat; label: string; description: string }[] = [
   { format: "fcpxml", label: "FCPXML (.fcpxml)", description: "Final Cut Pro / DaVinci Resolve" },
   { format: "edl", label: "EDL (.edl)", description: "Premiere Pro / DaVinci Resolve" },
+  { format: "srt", label: "字幕 (.srt)", description: "YouTube / Premiere Pro / CapCut" },
   { format: "wav", label: "音声のみ (.wav)", description: "タイムラインの音声をミックスして書き出す" },
 ];
 
@@ -310,13 +312,15 @@ export default function ExportScreen() {
 
   const startInterchange = async (format: ProExportFormat) => {
     if (!project || !mounted.current || interchangePending.current) return;
-    if (format !== "wav" && customSize && customSize.issue !== null) return;
+    if (format !== "wav" && format !== "srt" && customSize && customSize.issue !== null) return;
     interchangePending.current = true;
     setInterchangeBusy(format);
     setInterchangeStatus({ text: `${format.toUpperCase()} を書き出し中…` });
     try {
       let filename: string;
-      if (format === "wav") {
+      if (format === "srt") {
+        ({ filename } = await exportSubtitleFile(project, format));
+      } else if (format === "wav") {
         ({ filename } = await exportAudioOnly(project));
       } else {
         const size = customSize?.issue === null ? customSize : resolveOutputSize(project.aspectRatio, quality);
@@ -839,13 +843,13 @@ export default function ExportScreen() {
 
             <View style={styles.interchangeSection}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
-                編集ソフト連携・音声書き出し
+                編集ソフト連携・字幕・音声書き出し
               </Text>
               {INTERCHANGE_OPTIONS.map(({ format, label, description }) => {
                 const busy = interchangeBusy === format;
                 const wavUnavailable = format === "wav" && Platform.OS !== "web";
                 const subtitle = wavUnavailable ? "Web 版でご利用いただけます" : description;
-                const disabled = wavUnavailable || interchangeBusy !== null || (format !== "wav" && customError !== null);
+                const disabled = wavUnavailable || interchangeBusy !== null || (format !== "wav" && format !== "srt" && customError !== null);
                 return (
                   <Pressable
                     key={format}

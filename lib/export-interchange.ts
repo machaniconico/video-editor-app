@@ -1,3 +1,4 @@
+import { isNativeRuntime } from "./text-file-picker";
 import type { VideoProject } from "./editor-context";
 import { generateEdl } from "./export-edl";
 import { generateFcpxml } from "./export-fcpxml";
@@ -13,7 +14,7 @@ export class InterchangeExportError extends Error {
   }
 }
 
-export function exportFilename(title: string, format: InterchangeFormat | "wav" | "videoedit.json"): string {
+export function exportFilename(title: string, format: InterchangeFormat | "srt" | "vtt" | "wav" | "videoedit.json"): string {
   const safe = cleanInterchangeText(title).normalize("NFC").replace(/[<>:"/\\|?*\u2028\u2029]/g, "_")
     .trim().replace(/^[. ]+|[. ]+$/g, "");
   // Keep the filename under common file-system byte limits, including Unicode titles.
@@ -48,7 +49,12 @@ export async function exportInterchangeFile(
   const content = format === "fcpxml" ? generateFcpxml(project, options) : generateEdl(project, options);
   const result = { filename, content };
   const mimeType = format === "fcpxml" ? "application/xml" : "text/plain";
-  if (process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android" || globalThis.navigator?.product === "ReactNative") {
+  const uri = await saveTextExport(filename, content, mimeType);
+  return uri ? { ...result, uri } : result;
+}
+
+export async function saveTextExport(filename: string, content: string, mimeType: string): Promise<string | undefined> {
+  if (isNativeRuntime()) {
     const [{ Directory, File, Paths }, Sharing] = await Promise.all([import("expo-file-system"), import("expo-sharing")]);
     // The cache file is only reachable through the share sheet, so fail before writing it.
     if (!(await Sharing.isAvailableAsync())) {
@@ -60,8 +66,7 @@ export async function exportInterchangeFile(
     file.create();
     file.write(content);
     await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: filename });
-    return { ...result, uri: file.uri };
+    return file.uri;
   }
   downloadExportBlob(filename, content, `${mimeType};charset=utf-8`);
-  return result;
 }

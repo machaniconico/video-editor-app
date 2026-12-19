@@ -12,6 +12,8 @@ import {
   CAPTION_STYLE_PRESETS, formatCueBlock, formatSrt, isCaptionOverlay, parseSubtitlesDetailed, planCaptionImport,
   type CaptionCue, type CaptionImportResult, type CaptionStyle,
 } from "@/lib/auto-captions";
+import { exportSubtitleFile, parseSubtitles, pickSubtitleFile, type SubtitleFormat } from "@/lib/srt-subtitles";
+import { InterchangeExportError } from "@/lib/export-interchange";
 import type { TextOverlay } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import { CAPTION_ENTRANCE_PRESETS, captionEntranceIdOf, type CaptionEntrancePreset, type WordHighlightStyle } from "@/lib/text-animation";
@@ -21,6 +23,8 @@ import { filterCaptionsByQuery, hiddenSelectedCount, isCuttableCaption, summariz
 export type CaptionMotionPatch = Partial<Pick<TextOverlay, "animationIn" | "wordHighlight">>;
 
 type CaptionPanelProps = {
+  projectTitle: string;
+  projectDuration?: number;
   colors: ThemeColorPalette;
   overlays: readonly TextOverlay[];
   onImport: (cues: readonly CaptionCue[], style: CaptionStyle) => CaptionImportResult;
@@ -192,7 +196,7 @@ function TextBasedEditSection({ colors, overlays, onCutCaptions, onSeekToTime }:
   );
 }
 
-export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selectedCaption, onApplyStyle, onApplyMotion, onCutCaptions, onSeekToTime }: CaptionPanelProps) {
+export function CaptionPanel({ projectTitle, projectDuration, colors, overlays, onImport, onTranscribe, selectedCaption, onApplyStyle, onApplyMotion, onCutCaptions, onSeekToTime }: CaptionPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<{ id: string; style: CaptionStyle }>({ id: CAPTION_STYLE_PRESETS[0].id, style: CAPTION_STYLE_PRESETS[0] });
   const captionCount = overlays.filter(isCaptionOverlay).length;
@@ -242,6 +246,54 @@ export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selecte
   const report = (message: string) => {
     setStatus(message);
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  };
+
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileStatus, setFileStatus] = useState({ text: "", error: false });
+  const fileRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => fileRequest.current?.abort(), []);
+  const hasText = overlays.some(({ text }) => text.trim());
+  const runFileAction = async (action: "import" | SubtitleFormat) => {
+    if (fileRequest.current) return;
+    const controller = new AbortController();
+    fileRequest.current = controller;
+    setFileBusy(true);
+    let text = "";
+    let error = false;
+    try {
+      if (action === "import") {
+        const input = await pickSubtitleFile();
+        if (input === null || controller.signal.aborted) return;
+        const result = parseSubtitles(input, { maxDurationSec: projectDuration });
+        if (!result.ok) {
+          error = true;
+          text = result.error;
+        } else {
+          // Use the same single undo step, legacy text preservation and ID allocation as pasted cues.
+          const cues = result.overlays.map(({ startTime, endTime, text }) => ({ start: startTime, end: endTime, text }));
+          const { addedCount, skippedCues } = latestImport.current(cues, CAPTION_STYLE_PRESETS[0]);
+          error = addedCount === 0;
+          text = [`字幕を ${addedCount} 件追加しました。`, ...result.warnings,
+            skippedCues.length ? `動画の範囲外の ${skippedCues.length} 件を除外しました。` : ""].filter(Boolean).join("\n");
+        }
+      } else {
+        const { filename, cueCount } = await exportSubtitleFile({
+          title: projectTitle, duration: projectDuration ?? 3, textOverlays: overlays,
+        }, action);
+        text = `${filename} に字幕を ${cueCount} 件書き出しました。`;
+      }
+    } catch (cause) {
+      error = true;
+      text = cause instanceof InterchangeExportError || cause instanceof RangeError
+        ? cause.message : action === "import" ? "字幕ファイルを読み込めませんでした。" : "字幕を書き出せませんでした。";
+    } finally {
+      fileRequest.current = null;
+      if (!controller.signal.aborted) {
+        setFileBusy(false);
+        setFileStatus({ text, error });
+        if (text && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+      }
+    }
   };
 
   const generateCaptions = () => {
@@ -310,6 +362,32 @@ export function CaptionPanel({ colors, overlays, onImport, onTranscribe, selecte
       </Pressable>
       {expanded && (
         <View style={styles.form}>
+          <Text style={[styles.label, { color: colors.foreground }]}>字幕ファイル (SRT / VTT)</Text>
+          <View style={styles.presets}>
+            {(["import", "srt", "vtt"] as const).map((action) => {
+              const disabled = fileBusy || (action !== "import" && !hasText);
+              return (
+                <Pressable
+                  key={action}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled }}
+                  disabled={disabled}
+                  onPress={() => void runFileAction(action)}
+                  style={({ pressed }) => [styles.action, {
+                    borderColor: pressed ? colors.primary : colors.border, backgroundColor: colors.surface,
+                  }, disabled && styles.disabledLine]}
+                >
+                  <Text style={[styles.label, { color: colors.foreground }]}>
+                    {action === "import" ? "SRT/VTT 読込" : `${action.toUpperCase()} 書き出し`}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {!hasText && <Text style={[styles.hint, { color: colors.muted }]}>テキストや字幕を追加すると書き出せます。</Text>}
+          <Text accessibilityLiveRegion="polite" role="status" style={[styles.hint, { color: fileStatus.error ? colors.error : colors.foreground }]}>
+            {fileBusy ? "字幕ファイルを処理中…" : fileStatus.text || "読込上限 2MB・2,000 件"}
+          </Text>
           <Text style={[styles.label, { color: colors.foreground }]}>文字起こしの言語</Text>
           <View style={styles.presets} accessibilityRole="radiogroup" accessibilityLabel="文字起こしの言語">
             {languages.map(({ value, label }) => (

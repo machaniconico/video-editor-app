@@ -1,3 +1,4 @@
+import { byteLength, isNativeRuntime, pickTextFile } from "./text-file-picker";
 import {
   COLOR_ADJUSTMENT_LABELS,
   DEFAULT_COLOR_ADJUSTMENTS,
@@ -51,9 +52,6 @@ function cleanClone(value: unknown, depth = 0): unknown {
   }
   return value;
 }
-
-const byteLength = (text: string): number =>
-  typeof TextEncoder === "function" ? new TextEncoder().encode(text).length : text.length * 3;
 
 /** @throws RangeError when the serialized backup would exceed MAX_BACKUP_BYTES (it could not be re-imported). */
 export function serializeProjectBackup(project: VideoProject, exportedAt: string = new Date().toISOString()): string {
@@ -332,9 +330,6 @@ export class ProjectBackupFileError extends Error {
   }
 }
 
-const isNativeRuntime = () =>
-  process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android" || globalThis.navigator?.product === "ReactNative";
-
 const TOO_LARGE_MESSAGE = "バックアップファイルが大きすぎます（上限 5MB）。";
 
 export async function exportProjectBackupFile(project: VideoProject): Promise<{ filename: string }> {
@@ -359,36 +354,5 @@ export async function exportProjectBackupFile(project: VideoProject): Promise<{ 
 
 /** Resolves to the picked file's text, or `null` when the user cancels. */
 export async function pickProjectBackupJson(): Promise<string | null> {
-  if (isNativeRuntime()) {
-    const DocumentPicker = await import("expo-document-picker");
-    const result = await DocumentPicker.getDocumentAsync({ type: "*/*", copyToCacheDirectory: true, multiple: false });
-    const asset = result.canceled ? null : result.assets?.[0];
-    if (!asset) return null;
-    if (typeof asset.size === "number" && asset.size > MAX_BACKUP_BYTES) throw new ProjectBackupFileError(TOO_LARGE_MESSAGE);
-    const { File } = await import("expo-file-system");
-    const file = new File(asset.uri);
-    if (file.size > MAX_BACKUP_BYTES) throw new ProjectBackupFileError(TOO_LARGE_MESSAGE);
-    return file.text();
-  }
-  if (typeof document === "undefined") return null;
-  return new Promise<string | null>((resolve, reject) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.style.display = "none";
-    const cleanup = () => input.remove();
-    input.addEventListener("cancel", () => {
-      cleanup();
-      resolve(null);
-    });
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      cleanup();
-      if (!file) return resolve(null);
-      if (file.size > MAX_BACKUP_BYTES) return reject(new ProjectBackupFileError(TOO_LARGE_MESSAGE));
-      file.text().then(resolve, reject);
-    });
-    document.body.appendChild(input);
-    input.click();
-  });
+  return pickTextFile(".json,application/json", MAX_BACKUP_BYTES, new ProjectBackupFileError(TOO_LARGE_MESSAGE));
 }

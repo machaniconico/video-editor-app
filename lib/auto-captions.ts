@@ -68,7 +68,7 @@ function parseTimestamp(value: string, vtt: boolean): number {
 }
 
 const normalizeSubtitleInput = (input: string): string => input.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").trim();
-const isVttText = (normalized: string): boolean => /^WEBVTT(?:[ \t]|\n|$)/u.test(normalized);
+export const isVttText = (normalized: string): boolean => /^WEBVTT(?:[ \t]|\n|$)/u.test(normalized);
 
 /**
  * Parses SRT / VTT text. Every non-empty cue block that cannot become a valid cue (malformed or
@@ -109,7 +109,7 @@ export function parseSubtitles(input: string): CaptionCue[] {
   return parseSubtitlesDetailed(input).cues;
 }
 
-function formatTimestamp(ms: number, separator: "," | "."): string {
+export function formatTimestamp(ms: number, separator: "," | "."): string {
   const hours = Math.floor(ms / 3_600_000);
   const minutes = Math.floor(ms / 60_000) % 60;
   const seconds = Math.floor(ms / 1000) % 60;
@@ -120,7 +120,7 @@ function formatTimestamp(ms: number, separator: "," | "."): string {
 function subtitleEntries(overlays: readonly TextOverlay[], separator: "," | "."): string[] {
   return overlays
     .filter(({ startTime, endTime }) => startTime >= 0 && endTime > startTime)
-    .sort((a, b) => a.startTime - b.startTime)
+    .sort((a, b) => a.startTime - b.startTime || a.endTime - b.endTime)
     .flatMap(({ startTime, endTime, text }) => {
       const start = Math.round(startTime * 1000);
       const end = Math.round(endTime * 1000);

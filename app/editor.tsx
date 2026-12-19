@@ -1520,7 +1520,7 @@ export default function EditorScreen() {
     text: {
       textOverlays, setTextOverlays, selectedTextId, setSelectedTextId, selectedOverlay,
       textInput, setTextInput, textColor, setTextColor, textSize, setTextSize, setTextPosition,
-      projectDuration: timelineTotalDuration, addTextOverlay, updateSelectedText, deleteSelectedText,
+      projectTitle: project.title, projectDuration: timelineTotalDuration, addTextOverlay, updateSelectedText, deleteSelectedText,
       onImportCaptions: importCaptions, onTranscribeCaptions: transcribeCaptions,
       onCutCaptions: cutCaptions, onSeekToTime: seekToTimelineTime,
     },

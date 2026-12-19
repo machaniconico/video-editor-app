@@ -131,6 +131,7 @@ type TextPanelProps = {
   textSize: number;
   setTextSize: Dispatch<SetStateAction<number>>;
   setTextPosition: Dispatch<SetStateAction<TextOverlayType["position"]>>;
+  projectTitle: string;
   projectDuration: number | undefined;
   addTextOverlay: () => void;
   updateSelectedText: (updates: Partial<TextOverlayType>) => void;
@@ -157,6 +158,7 @@ export function TextPanel({
   textSize,
   setTextSize,
   setTextPosition,
+  projectTitle,
   projectDuration,
   addTextOverlay,
   updateSelectedText,
@@ -243,6 +245,8 @@ export function TextPanel({
 
         <CaptionPanel
           colors={colors}
+          projectTitle={projectTitle}
+          projectDuration={projectDuration}
           overlays={exportableOverlays}
           selectedCaption={selectedOverlay && isCaptionOverlay(selectedOverlay) ? selectedOverlay : undefined}
           onImport={onImportCaptions}
