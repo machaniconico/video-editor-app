@@ -38,8 +38,9 @@ export function ShortcutsHelpModal({ visible, onClose }: Props) {
                       <Text style={[s.label, { color: colors.foreground }]}>{item.label}</Text>
                       <View style={s.keys}>
                         {keys.map(key => (
-                          <Text key={key} style={[s.cap, { color: colors.foreground, backgroundColor: colors.surface,
-                            borderColor: colors.border }]}>{key}</Text>
+                          <View key={key} style={[s.cap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                            <Text numberOfLines={1} style={[s.capText, { color: colors.foreground }]}>{key}</Text>
+                          </View>
                         ))}
                       </View>
                     </View>
@@ -62,10 +63,11 @@ const s = StyleSheet.create({
   close: { minHeight: 48, minWidth: 60, alignItems: "center", justifyContent: "center", borderRadius: 8 },
   content: { padding: 16, gap: 18 },
   section: { fontWeight: "700", fontSize: 14, marginBottom: 4 },
-  row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, paddingVertical: 5 },
-  label: { flexGrow: 1, flexBasis: 130, fontSize: 14, lineHeight: 21 },
-  keys: { marginLeft: "auto", flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" },
-  cap: { minWidth: 30, paddingHorizontal: 7, paddingVertical: 4, textAlign: "center", borderRadius: 6,
-    borderWidth: 1, borderBottomWidth: 2, fontSize: 13, fontVariant: ["tabular-nums"],
+  row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, paddingVertical: 6 },
+  label: { flexGrow: 1, flexShrink: 1, flexBasis: 130, fontSize: 14, lineHeight: 21 },
+  keys: { marginLeft: "auto", flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end", flexShrink: 0 },
+  cap: { minWidth: 30, paddingHorizontal: 8, paddingVertical: 4, alignItems: "center", justifyContent: "center",
+    borderRadius: 6, borderWidth: 1, borderBottomWidth: 2, flexShrink: 0 },
+  capText: { fontSize: 13, lineHeight: 18, textAlign: "center", fontVariant: ["tabular-nums"],
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" },
 });
