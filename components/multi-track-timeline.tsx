@@ -153,6 +153,10 @@ interface MultiTrackTimelineProps {
   onMarkOut?: () => void;
   onClearWorkArea?: () => void;
   onToggleWorkAreaLoop?: () => void;
+  onJumpPrevEditPoint?: () => void;
+  onJumpNextEditPoint?: () => void;
+  canJumpPrevEditPoint?: boolean;
+  canJumpNextEditPoint?: boolean;
   /** Timeline markers for ruler navigation and clip snapping */
   markers?: TimelineMarker[];
   /** Beat markers shown as subtle ticks on the ruler and used for snapping */
@@ -493,6 +497,7 @@ export function MultiTrackTimeline({
   selectedTextId,
   onSeek,
   workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop,
+  onJumpPrevEditPoint, onJumpNextEditPoint, canJumpPrevEditPoint, canJumpNextEditPoint,
   markers,
   beatMarkers,
   projectVideoUri = "",
@@ -1873,6 +1878,8 @@ export function MultiTrackTimeline({
   const inLeft = Math.min(areaLeft - 22, outLeft - 44);
   const rulerHeight = onMarkIn || onMarkOut || workArea ? 44 : 28;
   const areaControls = [
+    { text: "|< 前へ", label: "前の編集点へ移動", press: onJumpPrevEditPoint, disabled: !canJumpPrevEditPoint, testID: "timeline-prev-edit" },
+    { text: "次へ >|", label: "次の編集点へ移動", press: onJumpNextEditPoint, disabled: !canJumpNextEditPoint, testID: "timeline-next-edit" },
     { text: "IN", label: "イン点を設定", press: onMarkIn, disabled: currentTime > totalDuration - MIN_WORK_AREA_SPAN },
     { text: "OUT", label: "アウト点を設定", press: onMarkOut, disabled: currentTime < MIN_WORK_AREA_SPAN || totalDuration < MIN_WORK_AREA_SPAN },
     ...(workArea ? [
@@ -2695,17 +2702,18 @@ export function MultiTrackTimeline({
           {areaControls.map(item => {
             const { text, label, press, disabled } = item;
             if (!press) return null;
+            const testID = "testID" in item ? item.testID : undefined;
             const toggle = "checked" in item;
             const active = toggle && item.checked;
             return (
-              <Pressable key={text} disabled={disabled} onPress={press} accessibilityLabel={label}
+              <Pressable key={text} testID={testID} disabled={disabled} onPress={press} accessibilityLabel={label}
                 accessibilityRole={toggle ? "switch" : "button"}
                 accessibilityState={{ disabled, checked: toggle ? active : undefined }}
-                style={({ pressed }) => [st.areaButton, {
-                  borderColor: active || pressed ? colors.primary : colors.border,
+                style={({ hovered, pressed }) => [st.areaButton, {
+                  borderColor: active || pressed || (testID && hovered) ? colors.primary : colors.border,
                   backgroundColor: active ? colors.primary + "40" : colors.background,
-                }]}>
-                <Text numberOfLines={1} style={[st.areaText, { color: disabled ? colors.muted : colors.foreground }]}>{text}</Text>
+                }, testID && disabled && { opacity: 0.4 }]}>
+                <Text numberOfLines={1} style={[st.areaText, { color: disabled && !testID ? colors.muted : colors.foreground }]}>{text}</Text>
               </Pressable>
             );
           })}

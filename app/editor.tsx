@@ -65,6 +65,7 @@ import { trpc } from "@/lib/trpc";
 import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
+import { collectEditPoints, findAdjacentEditPoint } from "@/lib/edit-points";
 import { sanitizeBezierPoints } from "@/lib/keyframes";
 import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineWorkArea, type TimelineTrack, type TransitionType, type VideoEffect, type VideoFilter } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
@@ -522,6 +523,11 @@ export default function EditorScreen() {
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
   const normalizedWorkArea = useMemo(() => normalizeWorkArea(project?.workArea, timelineTotalDuration),
     [project?.workArea, timelineTotalDuration]);
+  const editPoints = useMemo(() => collectEditPoints({
+    tracks, markers: project?.markers, workArea: normalizedWorkArea, duration: timelineTotalDuration,
+  }), [tracks, project?.markers, normalizedWorkArea, timelineTotalDuration]);
+  const prevEditPoint = findAdjacentEditPoint(editPoints, currentPlaybackTime, -1);
+  const nextEditPoint = findAdjacentEditPoint(editPoints, currentPlaybackTime, 1);
   const loopArea = normalizedWorkArea?.loop ? normalizedWorkArea : undefined;
   const reverseShuttleTarget = useRef({ seek: seekTransport, minTime: 0, maxTime: 0, loop: false });
   reverseShuttleTarget.current = {
@@ -1388,6 +1394,14 @@ export default function EditorScreen() {
     const start = Number.isFinite(currentPlaybackTime) ? currentPlaybackTime : 0;
     seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
   };
+  const handleJumpPrevEditPoint = () => {
+    if (prevEditPoint !== null) seekToTimelineTime(prevEditPoint);
+  };
+  const handleJumpNextEditPoint = () => {
+    if (nextEditPoint !== null) seekToTimelineTime(nextEditPoint);
+  };
+  const handleJumpTimelineStart = () => seekToTimelineTime(0);
+  const handleJumpTimelineEnd = () => seekToTimelineTime(timelineTotalDuration);
   const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
   const handleToggleClipDisabled = () => {
     if (!selected) return;
@@ -1422,6 +1436,10 @@ export default function EditorScreen() {
     stepForward: () => seekBy(1),
     stepFrameBackward: () => seekBy(-1 / EDITOR_FPS),
     stepFrameForward: () => seekBy(1 / EDITOR_FPS),
+    jumpPrevEditPoint: handleJumpPrevEditPoint,
+    jumpNextEditPoint: handleJumpNextEditPoint,
+    jumpTimelineStart: handleJumpTimelineStart,
+    jumpTimelineEnd: handleJumpTimelineEnd,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
@@ -1645,6 +1663,10 @@ export default function EditorScreen() {
       onMarkOut={handleMarkOut}
       onClearWorkArea={handleClearWorkArea}
       onToggleWorkAreaLoop={handleToggleWorkAreaLoop}
+      onJumpPrevEditPoint={handleJumpPrevEditPoint}
+      onJumpNextEditPoint={handleJumpNextEditPoint}
+      canJumpPrevEditPoint={prevEditPoint !== null}
+      canJumpNextEditPoint={nextEditPoint !== null}
       markers={markers}
       beatMarkers={beatMarkers}
       projectVideoUri={project.videoUri}

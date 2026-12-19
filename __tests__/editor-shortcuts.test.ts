@@ -271,6 +271,10 @@ const shortcuts = [
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
+  ["jumpPrevEditPoint", { key: "ArrowUp" }],
+  ["jumpNextEditPoint", { key: "ArrowDown" }],
+  ["jumpTimelineStart", { key: "Home" }],
+  ["jumpTimelineEnd", { key: "End" }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
   ["openTimelineIndex", { key: "K", ctrlKey: true }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
@@ -348,13 +352,14 @@ describe("extended editor shortcuts", () => {
     const { press, actions } = setup();
     const run = vi.fn();
     for (const [id] of shortcuts) Object.assign(actions, { [id]: run });
-    for (const key of ["j", "l", "s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?"]) {
+    const editJumpKeys = ["ArrowUp", "ArrowDown", "Home", "End"];
+    for (const key of ["j", "l", "s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?", ...editJumpKeys]) {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
     // Without a capture handler Shift+S still belongs to the browser.
     Object.assign(actions, { captureStillFrame: undefined, shuttleStop: undefined });
-    for (const key of ["S", "M", "Delete", "Backspace", "k"]) {
+    for (const key of ["S", "M", "Delete", "Backspace", "k", ...editJumpKeys]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }
     for (const chord of [{ key: "k" }, { key: "k", ctrlKey: true }, { key: "k", metaKey: true, shiftKey: true }]) {
@@ -382,5 +387,13 @@ describe("extended editor shortcuts", () => {
     }
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });
+  });
+
+  it.each([
+    ["jumpPrevEditPoint", "↑"], ["jumpNextEditPoint", "↓"],
+    ["jumpTimelineStart", "Home"], ["jumpTimelineEnd", "End"],
+  ])("lists %s in playback shortcuts with label %s", (id, key) => {
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
+    expect(playback?.items.find(item => item.id === id)).toMatchObject({ keysApple: [key], keysOther: [key] });
   });
 });
