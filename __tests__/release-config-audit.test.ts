@@ -118,6 +118,7 @@ describe("release configuration", () => {
     for (const key of Object.keys(permissions)) {
       expect(nativeInfoPlist[key], key).toBe(config.ios?.infoPlist?.[key]);
     }
+    expect(nativeInfoPlist.NSCameraUsageDescription).toBeUndefined();
   });
 
   it.each([
