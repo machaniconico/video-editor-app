@@ -32,11 +32,15 @@ import {
   TrackType,
   TextOverlay,
   TimelineMarker,
+  TimelineWorkArea,
   BeatMarker,
   getNextTrackColor,
   TRANSITION_PRESETS,
 } from "@/lib/editor-context";
 import { extractBeatSnapAnchors } from "@/lib/beat-sync";
+import {
+  MIN_WORK_AREA_SPAN, formatTimelineTime as formatTime, formatWorkAreaDuration, formatWorkAreaLabel, workAreaSnapTimes,
+} from "@/lib/work-area";
 import { describeFlag, layoutRulerMarkers, markerSnapTimes, summaryTicks, MARKER_FLAG_WIDTH } from "@/lib/timeline-markers";
 import { loadAudioWaveform, getWaveformBars, type AudioWaveform } from "@/lib/audio-waveform";
 import { collectSnapAnchors, snapClipGesture, type SnapPatch } from "@/lib/timeline-snap";
@@ -135,6 +139,11 @@ interface MultiTrackTimelineProps {
   selectedTextId?: string | null;
   /** Callback when user drags the playhead to seek */
   onSeek?: (time: number) => void;
+  workArea?: TimelineWorkArea;
+  onMarkIn?: () => void;
+  onMarkOut?: () => void;
+  onClearWorkArea?: () => void;
+  onToggleWorkAreaLoop?: () => void;
   /** Timeline markers for ruler navigation and clip snapping */
   markers?: TimelineMarker[];
   /** Beat markers shown as subtle ticks on the ruler and used for snapping */
@@ -319,12 +328,6 @@ const ClipWaveform = React.memo(function ClipWaveform({
   );
 });
 
-const formatTime = (seconds: number): string => {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-};
-
 type ScrollListener = (x: number) => void;
 
 /**
@@ -480,6 +483,7 @@ export function MultiTrackTimeline({
   onTextOverlaySelect,
   selectedTextId,
   onSeek,
+  workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop,
   markers,
   beatMarkers,
   projectVideoUri = "",
@@ -588,8 +592,8 @@ export function MultiTrackTimeline({
 
   const beatAnchors = useMemo(() => extractBeatSnapAnchors(beatMarkers), [beatMarkers]);
   const extraAnchors = useMemo(
-    () => [...beatAnchors, ...markerSnapTimes(markers, extent.maxTime)],
-    [beatAnchors, markers, extent.maxTime],
+    () => [...beatAnchors, ...markerSnapTimes(markers, extent.maxTime), ...workAreaSnapTimes(workArea, extent.maxTime)],
+    [beatAnchors, markers, workArea, extent.maxTime],
   );
   const captureSnapAnchors = (trackId: string, clipId: string) =>
     snapEnabled ? collectSnapAnchors(tracks, trackId, clipId, currentTime, extraAnchors) : null;
@@ -1831,6 +1835,20 @@ export function MultiTrackTimeline({
     const inRange = beatAnchors.filter((time) => time >= 0 && time <= extent.maxTime);
     return inRange.length > BEAT_RULER_MAX_MARKERS ? inRange.slice(0, BEAT_RULER_MAX_MARKERS) : inRange;
   }, [beatAnchors, extent.maxTime]);
+  const areaSpan = workArea && timelineSpan(workArea.inPoint, workArea.outPoint - workArea.inPoint, pixelsPerSecond, extent.width);
+  const areaLeft = TIMELINE_LEADING + (areaSpan?.left ?? 0);
+  // Keep adjacent 44dp targets separate even at minimum zoom and at the right edge.
+  const outLeft = Math.min(contentWidth - 44, areaLeft + (areaSpan?.width ?? 0) - 22);
+  const inLeft = Math.min(areaLeft - 22, outLeft - 44);
+  const rulerHeight = onMarkIn || onMarkOut || workArea ? 44 : 28;
+  const areaControls = [
+    { text: "IN", label: "イン点を設定", press: onMarkIn, disabled: currentTime > totalDuration - MIN_WORK_AREA_SPAN },
+    { text: "OUT", label: "アウト点を設定", press: onMarkOut, disabled: currentTime < MIN_WORK_AREA_SPAN || totalDuration < MIN_WORK_AREA_SPAN },
+    ...(workArea ? [
+      { text: "ループ", label: "範囲ループ再生", press: onToggleWorkAreaLoop, disabled: false, checked: !!workArea.loop },
+      { text: "解除", label: "イン／アウト範囲を解除", press: onClearWorkArea, disabled: false },
+    ] : []),
+  ];
   const markerFlags = layoutRulerMarkers(markers, extent.maxTime, pixelsPerSecond, contentWidth);
   const markerRows = markerFlags.reduce((rows, f) => Math.max(rows, f.row + 1), 0);
   const markerTicks = markerFlags.flatMap(summaryTicks);
@@ -2591,6 +2609,35 @@ export function MultiTrackTimeline({
         </View>
       )}
 
+      {!multiSelect && areaControls.some(item => item.press) && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.areaRow}
+          contentContainerStyle={st.areaControls}>
+          {areaControls.map(item => {
+            const { text, label, press, disabled } = item;
+            if (!press) return null;
+            const toggle = "checked" in item;
+            const active = toggle && item.checked;
+            return (
+              <Pressable key={text} disabled={disabled} onPress={press} accessibilityLabel={label}
+                accessibilityRole={toggle ? "switch" : "button"}
+                accessibilityState={{ disabled, checked: toggle ? active : undefined }}
+                style={({ pressed }) => [st.areaButton, {
+                  borderColor: active || pressed ? colors.primary : colors.border,
+                  backgroundColor: active ? colors.primary + "40" : colors.background,
+                }]}>
+                <Text numberOfLines={1} style={[st.areaText, { color: disabled ? colors.muted : colors.foreground }]}>{text}</Text>
+              </Pressable>
+            );
+          })}
+          {workArea && (
+            <Text numberOfLines={1} accessibilityLabel={formatWorkAreaLabel(workArea)}
+              style={[st.areaText, st.areaDuration, { color: colors.foreground, backgroundColor: colors.border }]}>
+              {formatWorkAreaDuration(workArea)}
+            </Text>
+          )}
+        </ScrollView>
+      )}
+
       {/* Why a ripple / roll did not write. Overlaid so the tracks don't shift. */}
       {trimNotice && (
         <View style={st.noticeAnchor} pointerEvents="none">
@@ -2617,12 +2664,18 @@ export function MultiTrackTimeline({
         <View style={{ width: contentWidth }}>
           {/* Time ruler with pinch zoom */}
           <View
-            style={[st.ruler, { borderBottomColor: colors.border }]}
+            style={[st.ruler, { borderBottomColor: colors.border, height: rulerHeight }]}
             onTouchStart={onRulerTouchStart}
             onTouchMove={onRulerTouchMove}
             onTouchEnd={onRulerTouchEnd}
             onTouchCancel={onRulerTouchEnd}
           >
+            {areaSpan && (
+              <View pointerEvents="none" style={[st.areaHighlight, {
+                left: areaLeft, width: areaSpan.width, backgroundColor: colors.primary + "30",
+                borderColor: colors.primary, borderRightWidth: areaSpan.endClipped ? 0 : 2,
+              }]} />
+            )}
             <RulerMarks
               subscribeScroll={subscribeScroll}
               viewportWidth={viewportWidth}
@@ -2655,6 +2708,18 @@ export function MultiTrackTimeline({
                 ))}
               </View>
             )}
+            {areaSpan && workArea && [
+              { text: "IN", label: "イン点へ移動", time: workArea.inPoint, left: inLeft },
+              { text: "OUT", label: "アウト点へ移動", time: workArea.outPoint, left: outLeft },
+            ].map(({ text, label, time, left }) => time <= extent.maxTime && (
+              <Pressable key={text} disabled={!onSeek} onPress={() => onSeek?.(time)}
+                accessibilityRole={onSeek ? "button" : "image"} accessibilityLabel={label}
+                style={[st.areaMarker, { left }]}>
+                <Text numberOfLines={1} style={[st.areaFlag, { color: colors.foreground, backgroundColor: colors.background }]}>
+                  {text}
+                </Text>
+              </Pressable>
+            ))}
             {/* Pinch hint */}
             <View style={st.pinchHint}>
               <Text style={[st.pinchHintText, { color: `${colors.muted}80` }]}>⇔ ピンチでズーム</Text>
@@ -2728,7 +2793,7 @@ export function MultiTrackTimeline({
           {/* Tracks */}
           <ScrollView
             // Give up the marker lane's height so the bottom track is not clipped
-            style={[st.tracksScroll, { maxHeight: TRACKS_MAX_HEIGHT - markerLaneHeight }]}
+            style={[st.tracksScroll, { maxHeight: TRACKS_MAX_HEIGHT - markerLaneHeight - (rulerHeight - 28) }]}
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
             scrollEnabled={!activeDrag && !ripple && !rollPreview && bodyTrimTouch !== "dragging"}
@@ -3301,8 +3366,18 @@ const st = StyleSheet.create({
   scrollH: {
     maxHeight: 320,
   },
+  areaRow: { flexGrow: 0, flexShrink: 0, height: 48 },
+  areaControls: { alignItems: "center", gap: 6, paddingHorizontal: 8 },
+  areaButton: {
+    height: 44, minWidth: 44, paddingHorizontal: 10, alignItems: "center", justifyContent: "center",
+    borderRadius: 8, borderWidth: 1,
+  },
+  areaText: { fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  areaDuration: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 },
+  areaHighlight: { position: "absolute", top: 0, bottom: 0, borderLeftWidth: 2, borderBottomWidth: 2 },
+  areaMarker: { position: "absolute", bottom: 0, height: 44, width: 44, alignItems: "center", justifyContent: "flex-end" },
+  areaFlag: { fontSize: 10, fontWeight: "700", paddingHorizontal: 4, marginBottom: 2, borderRadius: 3 },
   ruler: {
-    height: 28,
     position: "relative",
     borderBottomWidth: 0.5,
   },

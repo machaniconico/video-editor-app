@@ -1,3 +1,4 @@
+import { rulerTimelineDuration } from "./timeline-ruler";
 import { byteLength, isNativeRuntime, pickTextFile } from "./text-file-picker";
 import {
   COLOR_ADJUSTMENT_LABELS,
@@ -53,9 +54,22 @@ function cleanClone(value: unknown, depth = 0): unknown {
   return value;
 }
 
+// Backup validation is strict. Never turn a corrupt range into a different selection.
+function backupWorkArea(project: VideoProject) {
+  const area = project.workArea;
+  if (!isRecord(area)) return undefined;
+  const { inPoint, outPoint, loop } = area;
+  if (!isFiniteNumber(inPoint) || !isFiniteNumber(outPoint) || inPoint < 0 || inPoint >= outPoint ||
+      (loop !== undefined && typeof loop !== "boolean")) return undefined;
+  const duration = rulerTimelineDuration(project.tracks ?? [], project.duration);
+  if (outPoint > duration) return undefined;
+  return loop ? { inPoint, outPoint, loop } : { inPoint, outPoint };
+}
+
 /** @throws RangeError when the serialized backup would exceed MAX_BACKUP_BYTES (it could not be re-imported). */
 export function serializeProjectBackup(project: VideoProject, exportedAt: string = new Date().toISOString()): string {
-  const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt, project },
+  const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt,
+    project: { ...project, workArea: backupWorkArea(project) } },
     (key, value) => key === "isLocked" && value !== true ? undefined : value, 2);
   if (byteLength(json) > MAX_BACKUP_BYTES) {
     throw new RangeError("プロジェクトのデータが大きすぎるため、バックアップを作成できません（上限 5MB）。");
@@ -302,6 +316,10 @@ export function parseProjectBackup(rawJson: string, options: ParseProjectBackupO
   }
 
   const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+  const workArea = backupWorkArea(project);
+  if (workArea) project.workArea = workArea;
+  else delete project.workArea;
+
   const clampTime = (value: number) => Math.min(duration, Math.max(0, value));
   project.trimStart = finite(project.trimStart) ? clampTime(project.trimStart) : 0;
   project.trimEnd = finite(project.trimEnd) ? clampTime(project.trimEnd) : duration;

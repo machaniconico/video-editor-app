@@ -917,7 +917,14 @@ export interface AdjustmentLayer {
   colorAdjustments: ColorAdjustments;
 }
 
+export interface TimelineWorkArea {
+  inPoint: number;
+  outPoint: number;
+  loop?: boolean;
+}
+
 export interface VideoProject {
+  workArea?: TimelineWorkArea;
   id: string;
   title: string;
   videoUri: string;

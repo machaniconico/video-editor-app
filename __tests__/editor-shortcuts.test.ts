@@ -233,6 +233,10 @@ describe("editor keyboard shortcuts", () => {
 });
 
 const shortcuts = [
+  ["markIn", { key: "i" }],
+  ["markOut", { key: "O" }],
+  ["clearWorkArea", { key: "x" }],
+  ["toggleWorkAreaLoop", { key: "L" }],
   ["splitAtPlayhead", { key: "s" }],
   ["addMarker", { key: "M" }],
   ["deleteSelected", { key: "Backspace" }],
@@ -301,6 +305,8 @@ describe("extended editor shortcuts", () => {
       expect(group.items.length).toBeGreaterThan(0);
       return group.items;
     });
+    const chords = items.flatMap(item => item.keys.map(key => JSON.stringify([key, item.modifier, item.shift])));
+    expect(new Set(chords).size).toBe(chords.length);
     const ids = new Set(["togglePlay", "undo", "redo", ...shortcuts.map(([id]) => id)]);
     expect(items.map(item => item.id).sort()).toEqual([...ids].sort());
     for (const { label, keysApple, keysOther } of items) {

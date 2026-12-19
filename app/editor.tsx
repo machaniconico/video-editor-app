@@ -64,7 +64,7 @@ import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage 
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { sanitizeBezierPoints } from "@/lib/keyframes";
-import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineTrack, type TransitionType, type VideoEffect, type VideoFilter } from "@/lib/editor-context";
+import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjustments, type ColorAdjustmentKey, type FrameLayout, type FrameSlot, type Keyframe, type KeyframeProperty, type LoudnessTarget, type StickerOverlay, type TextOverlay, type TimelineClip, type TimelineMarker, type TimelineWorkArea, type TimelineTrack, type TransitionType, type VideoEffect, type VideoFilter } from "@/lib/editor-context";
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyFromTracks, mirrorProjectUpdates, pickSyncFields, stagedEditsOverwrittenBy, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
@@ -72,6 +72,10 @@ import { EDITOR_FPS, adjacentFrame, createFrameTransport, displayFrame, formatTi
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
+import {
+  normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, shouldLoopWorkArea,
+  toggleWorkAreaLoop, workAreaPlaybackStartTime,
+} from "@/lib/work-area";
 import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 /** Stable empty timeline while no project is open. */
@@ -486,10 +490,46 @@ export default function EditorScreen() {
     // Keep a frame step or seek already performed on this player.
     if (!transport.hasSought(player)) seekToStart({ delayedInit: true });
   };
-  const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay } = useRoutedTransport({
+  const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay: toggleTransport } = useRoutedTransport({
     realtime, routing, player, transport, fallbackIsPlaying: isPlaying, currentPlaybackTime, setCurrentPlaybackTime,
     fallback: { togglePlay: toggleFallback, seekToTimelineTime: seekFallback, stepFrame: stepFallback },
   });
+
+  // Work area points use output time, including any speed changes.
+  const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
+  const normalizedWorkArea = useMemo(() => normalizeWorkArea(project?.workArea, timelineTotalDuration),
+    [project?.workArea, timelineTotalDuration]);
+  const lastLoopSeek = useRef(-Infinity);
+  const previousPlayingTime = useRef<number | null>(null);
+  const togglePlay = useCallback(() => {
+    if (!previewIsPlaying) {
+      const start = workAreaPlaybackStartTime(normalizedWorkArea, currentPlaybackTime);
+      if (start !== null) {
+        lastLoopSeek.current = Date.now();
+        seekToTimelineTime(start);
+      }
+    }
+    toggleTransport();
+  }, [previewIsPlaying, normalizedWorkArea, currentPlaybackTime, seekToTimelineTime, toggleTransport]);
+
+  useEffect(() => {
+    if (!previewIsPlaying || !normalizedWorkArea?.loop) {
+      previousPlayingTime.current = null;
+      lastLoopSeek.current = -Infinity;
+      return;
+    }
+    const { inPoint, outPoint } = normalizedWorkArea;
+    // A one-frame range is shorter than the default seek tolerance.
+    const epsilon = Math.min(0.05, (outPoint - inPoint) / 2);
+    const previous = previousPlayingTime.current;
+    previousPlayingTime.current = currentPlaybackTime;
+    // The source can wrap between preview samples before we observe its end.
+    const wrapped = previous !== null && previous >= inPoint && currentPlaybackTime < inPoint - epsilon;
+    const target = wrapped ? inPoint : shouldLoopWorkArea(normalizedWorkArea, currentPlaybackTime, epsilon);
+    if (target === null || Date.now() - lastLoopSeek.current < 80) return;
+    lastLoopSeek.current = Date.now();
+    seekToTimelineTime(target);
+  }, [previewIsPlaying, normalizedWorkArea, currentPlaybackTime, seekToTimelineTime]);
 
   // Both preview engines can rebuild on a source change. Restore the paused timeline position
   // after the player's initial seek without dispatching an edit.
@@ -863,9 +903,6 @@ export default function EditorScreen() {
     } as any);
   }, [applyChanges, getWebVideoElement, player, router, realtime.controller]);
 
-  // Timeline length in output time: speed changes stretch/shrink clips beyond the source duration.
-  const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
-
   const transcribeCaptions = async (language: CaptionLanguage | undefined, signal: AbortSignal) => {
     const current = latestLocal.current;
     if (!project || !current) throw new WhisperCaptionError("NO_AUDIO");
@@ -1200,7 +1237,24 @@ export default function EditorScreen() {
     seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
   };
   const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const updateProject = (workArea: TimelineWorkArea | undefined) =>
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload: { workArea } });
+  const handleMarkIn = () => {
+    const next = setWorkAreaIn(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration);
+    if (next) updateProject(next);
+  };
+  const handleMarkOut = () => {
+    const next = setWorkAreaOut(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration);
+    if (next) updateProject(next);
+  };
+  const handleClearWorkArea = () => updateProject(undefined);
+  const handleToggleWorkAreaLoop = () => {
+    if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
+  };
+
   shortcutActions.current = project ? {
+    markIn: handleMarkIn, markOut: handleMarkOut,
+    clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     togglePlay, undo, redo, canUndo, canRedo,
     stepBackward: () => seekBy(-1),
     stepForward: () => seekBy(1),
@@ -1417,6 +1471,11 @@ export default function EditorScreen() {
       tracks={tracks}
       totalDuration={timelineTotalDuration}
       currentTime={currentPlaybackTime}
+      workArea={normalizedWorkArea}
+      onMarkIn={handleMarkIn}
+      onMarkOut={handleMarkOut}
+      onClearWorkArea={handleClearWorkArea}
+      onToggleWorkAreaLoop={handleToggleWorkAreaLoop}
       markers={markers}
       beatMarkers={beatMarkers}
       projectVideoUri={project.videoUri}

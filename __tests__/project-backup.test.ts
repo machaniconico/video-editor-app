@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { VideoProject } from "../lib/editor-context";
+import { editorReducer, type VideoProject } from "../lib/editor-context";
 import {
   MAX_BACKUP_BYTES,
   PROJECT_BACKUP_SCHEMA,
@@ -429,5 +429,58 @@ describe("project backup", () => {
     const tracks = result.project.tracks!;
     expect(tracks[0].clips[0].name).toBe("");
     expect(tracks.map((t) => t.volume)).toEqual([1, 1, 0.4]);
+  });
+});
+
+describe("work area backup", () => {
+  it("preserves output-time ranges on slowed tracks", () => {
+    const workArea = { inPoint: 14, outPoint: 20, loop: true };
+    const clip = { id: "slow", sourceUri: "v.mp4", duration: 10, trimStart: 0, trimEnd: 10,
+      timelineOffset: 0, speed: 0.5, volume: 1 };
+    const result = parseProjectBackup(envelope({ ...makeProject(), workArea,
+      tracks: [{ id: "v", type: "video", label: "V", clips: [clip] }] }));
+    expect(result.ok && result.project.workArea).toStrictEqual(workArea);
+    if (result.ok) expect(JSON.parse(serializeProjectBackup(result.project)).project.workArea).toStrictEqual(workArea);
+  });
+
+  it("restores a cleared range and loop in one undo step and omits it after redo", () => {
+    const project = makeProject();
+    const workArea = { inPoint: 1, outPoint: 8, loop: true };
+    const marked = editorReducer({
+      currentProject: project, projects: [project], past: [], future: [], isLoading: false,
+      activePanel: "none", historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    }, { type: "SYNC_CURRENT_PROJECT", payload: { workArea } });
+    const cleared = editorReducer(marked, { type: "SYNC_CURRENT_PROJECT", payload: { workArea: undefined } });
+    expect(cleared.past).toHaveLength(2);
+    const undone = editorReducer(cleared, { type: "UNDO" });
+    expect(undone.currentProject?.workArea).toEqual(workArea);
+    const redone = editorReducer(undone, { type: "REDO" });
+    expect(redone.currentProject?.workArea).toBeUndefined();
+    expect(JSON.parse(serializeProjectBackup(redone.projects[0])).project).not.toHaveProperty("workArea");
+  });
+
+  it.each([true, false])("round trips loop %s with canonical fields", loop => {
+    const points = { inPoint: 1, outPoint: 8 };
+    const expected = loop ? { ...points, loop } : points;
+    const project = makeProject({ workArea: { ...points, loop } });
+    const json = serializeProjectBackup(project);
+    expect(JSON.parse(json).project.workArea).toStrictEqual(expected);
+    for (const input of [json, envelope(project)]) {
+      const result = parseProjectBackup(input);
+      expect(result.ok && result.project.workArea).toStrictEqual(expected);
+    }
+  });
+
+  it("drops invalid ranges on both paths and leaves legacy projects untouched", () => {
+    for (const workArea of [undefined, null, "bad", { inPoint: "1", outPoint: 2 },
+      { inPoint: NaN, outPoint: 3 }, { inPoint: 1, outPoint: Infinity },
+      { inPoint: 1, outPoint: 2, loop: "true" }, { inPoint: -1, outPoint: 2 },
+      { inPoint: 1, outPoint: 13 }, { inPoint: 4, outPoint: 4 }, { inPoint: 5, outPoint: 2 }]) {
+      const project = makeProject({ workArea: workArea as VideoProject["workArea"] });
+      expect(JSON.parse(serializeProjectBackup(project)).project).not.toHaveProperty("workArea");
+      const result = parseProjectBackup(envelope(project));
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.project).not.toHaveProperty("workArea");
+    }
   });
 });

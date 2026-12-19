@@ -1,0 +1,70 @@
+import type { TimelineWorkArea } from "./editor-context";
+import { EDITOR_FPS } from "./editor-timing";
+
+export const MIN_WORK_AREA_SPAN = 1 / EDITOR_FPS;
+
+const clamp = (time: number, duration: number) => Math.max(0, Math.min(time, duration));
+
+function range(inPoint: number, outPoint: number, loop?: boolean): TimelineWorkArea {
+  return loop === true ? { inPoint, outPoint, loop } : { inPoint, outPoint };
+}
+
+export function normalizeWorkArea(value: Partial<TimelineWorkArea> | null | undefined, duration: number) {
+  if (!value || !Number.isFinite(duration) || duration <= 0) return undefined;
+  const { inPoint, outPoint, loop } = value;
+  if (inPoint === undefined || outPoint === undefined || !Number.isFinite(inPoint) || !Number.isFinite(outPoint)) return undefined;
+  const span = Math.min(duration, MIN_WORK_AREA_SPAN);
+  const start = clamp(inPoint, duration - span);
+  const end = Math.min(duration, Math.max(start + span, outPoint));
+  return end > start ? range(start, end, loop) : undefined;
+}
+
+export function setWorkAreaIn(current: TimelineWorkArea | undefined, time: number, duration: number) {
+  if (!Number.isFinite(time) || !Number.isFinite(duration) || duration < MIN_WORK_AREA_SPAN) return undefined;
+  const start = clamp(time, duration);
+  if (start > duration - MIN_WORK_AREA_SPAN) return undefined;
+  const end = current && start < current.outPoint - MIN_WORK_AREA_SPAN ? Math.min(current.outPoint, duration) : duration;
+  return range(start, end, current?.loop);
+}
+
+export function setWorkAreaOut(current: TimelineWorkArea | undefined, time: number, duration: number) {
+  if (!Number.isFinite(time) || !Number.isFinite(duration)) return undefined;
+  const end = clamp(time, duration);
+  if (end < MIN_WORK_AREA_SPAN) return undefined;
+  const start = current && end > current.inPoint + MIN_WORK_AREA_SPAN ? Math.max(0, current.inPoint) : 0;
+  return range(start, end, current?.loop);
+}
+
+export function toggleWorkAreaLoop(current: TimelineWorkArea | undefined, duration: number) {
+  const area = normalizeWorkArea(current, duration);
+  return area && range(area.inPoint, area.outPoint, !area.loop);
+}
+
+export function shouldLoopWorkArea(area: TimelineWorkArea | undefined, currentTime: number, epsilon = 0.05) {
+  return area?.loop === true && Number.isFinite(currentTime) && currentTime >= area.outPoint - epsilon
+    ? area.inPoint : null;
+}
+
+export function workAreaPlaybackStartTime(area: TimelineWorkArea | undefined, currentTime: number, epsilon = 0.05) {
+  if (area?.loop === true && Number.isFinite(currentTime) && currentTime < area.inPoint - epsilon) return area.inPoint;
+  return shouldLoopWorkArea(area, currentTime, epsilon);
+}
+
+export function workAreaSnapTimes(area: TimelineWorkArea | undefined, maxTime: number) {
+  return area ? [area.inPoint, area.outPoint].filter(t => Number.isFinite(t) && t >= 0 && t <= maxTime) : [];
+}
+
+export function formatWorkAreaDuration(area: TimelineWorkArea) {
+  const seconds = area.outPoint - area.inPoint;
+  return seconds.toFixed(seconds < 0.1 ? 2 : 1) + "秒";
+}
+
+export function formatTimelineTime(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function formatWorkAreaLabel(area: TimelineWorkArea) {
+  return `IN ${formatTimelineTime(area.inPoint)} – OUT ${formatTimelineTime(area.outPoint)} (${formatWorkAreaDuration(area)})`;
+}

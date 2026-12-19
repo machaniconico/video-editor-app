@@ -1,5 +1,9 @@
 export interface EditorShortcutActions {
   togglePlay: () => void;
+  markIn?: () => void;
+  markOut?: () => void;
+  clearWorkArea?: () => void;
+  toggleWorkAreaLoop?: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -37,6 +41,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("stepForward", "1秒進む", ["ArrowRight"]),
     binding("stepFrameBackward", "1フレーム戻る", ["ArrowLeft"], false, true),
     binding("stepFrameForward", "1フレーム進む", ["ArrowRight"], false, true),
+    binding("markIn", "イン点を設定", ["I"]),
+    binding("markOut", "アウト点を設定", ["O"]),
+    binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
+    binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"]),
   ] },
   { id: "editing", title: "編集・履歴", items: [
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
