@@ -1199,23 +1199,36 @@ async function runProxyCase(dir: Directory, native: KeyNative, name: string) {
     let settled = false;
     let cancelRequested = false;
     let partialBytesAtCancel = 0;
+    let progressAtCancel = 0;
     let cancelError: ReturnType<typeof errorRecord> | undefined;
-    const pending = transcode(source.uri, output.uri, spec.resolution, spec.quality, jobId)
-      .then((result) => ({ result, error: undefined }), (error: unknown) => ({ result: undefined, error: errorRecord(error) }))
-      .finally(() => { settled = true; });
-    if (spec.name === "cancel") {
-      // Wait for the muxer to write media so cancellation exercises partial-file cleanup.
-      while (!settled && !(partialBytesAtCancel = partial.size ?? 0)) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
+    const canCancelOnProgress = Platform.OS === "ios";
+    const sub = canCancelOnProgress && spec.name === "cancel" && typeof native.addListener === "function"
+      ? native.addListener("onProgress", (event) => {
+        if (!cancelRequested && event.jobId === jobId && typeof event.progress === "number" && event.progress > progressAtCancel) {
+          progressAtCancel = event.progress;
+        }
+      })
+      : undefined;
+    try {
+      const pending = transcode(source.uri, output.uri, spec.resolution, spec.quality, jobId)
+        .then((result) => ({ result, error: undefined }), (error: unknown) => ({ result: undefined, error: errorRecord(error) }))
+        .finally(() => { settled = true; });
+      if (spec.name === "cancel") {
+        // iOS can report encoded frames before AVAssetWriter flushes bytes to the partial file.
+        while (!settled && !(partialBytesAtCancel = partial.size ?? 0) && !(canCancelOnProgress && progressAtCancel > 0)) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        if (!settled) {
+          cancelRequested = true;
+          try { await native.cancel(jobId); } catch (error) { cancelError = errorRecord(error); }
+        }
       }
-      if (!settled) {
-        cancelRequested = true;
-        try { await native.cancel(jobId); } catch (error) { cancelError = errorRecord(error); }
-      }
+      const outcome = await pending;
+      return { ...outcome, jobId, output: output.name, outputExists: output.exists, partialExists: partial.exists,
+        cancelRequested, partialBytesAtCancel, progressAtCancel, cancelError };
+    } finally {
+      sub?.remove();
     }
-    const outcome = await pending;
-    return { ...outcome, jobId, output: output.name, outputExists: output.exists, partialExists: partial.exists,
-      cancelRequested, partialBytesAtCancel, cancelError };
   }
 
   const primary = await attempt(entry, runId);

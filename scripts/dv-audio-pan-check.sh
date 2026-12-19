@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run AP-DV-01..06 on emulator-5554 using the installed development build and Metro on port 8081.
-# Usage: scripts/dv-audio-pan-check.sh --android | <run-directory>
+# Run AP-DV-01..06 using the installed development build and Metro on port 8081.
+# Usage: scripts/dv-audio-pan-check.sh --android | --ios | <run-directory>
+# DV_IOS_DEVICE defaults to booted.
 # Keep the printed run directory to recheck its native exports, plans, and source fixtures offline.
 # Exit 0 on pass, 1 on a failed gate, 2 on missing prerequisites or invalid run data.
 set -eu
 
 if [ "$#" -ne 1 ]; then
-  echo "usage: $0 --android | <run-directory>" >&2
+  echo "usage: $0 --android | --ios | <run-directory>" >&2
   exit 2
 fi
 for tool in node ffmpeg ffprobe; do
@@ -14,6 +15,8 @@ for tool in node ffmpeg ffprobe; do
 done
 if [ "$1" = --android ]; then
   command -v adb >/dev/null || { echo "missing tool: adb" >&2; exit 2; }
+elif [ "$1" = --ios ]; then
+  command -v xcrun >/dev/null || { echo "missing tool: xcrun" >&2; exit 2; }
 fi
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
@@ -27,7 +30,9 @@ const path = require("node:path");
 const { setTimeout: sleep } = require("node:timers/promises");
 
 const [mode, vectors] = process.argv.slice(2);
-const device = "emulator-5554";
+const androidDevice = "emulator-5554";
+const ios = mode === "--ios";
+const device = ios ? process.env.DV_IOS_DEVICE || "booted" : androidDevice;
 const appId = "space.manus.video.editor.app.t20260214001357";
 const metro = "http://localhost:8081";
 const duration = 4;
@@ -209,13 +214,29 @@ function makeFixtures(dir) {
   }
 }
 
-async function connectRuntime() {
-  assert(typeof WebSocket === "function", "Android mode requires Node.js 22 or newer");
+async function connectRuntime(platform, expectedDeviceName) {
+  assert(typeof WebSocket === "function", `${platform === "ios" ? "iOS" : "Android"} mode requires Node.js 22 or newer`);
   const response = await fetch(`${metro}/json/list`, { signal: AbortSignal.timeout(5000) });
   assert(response.ok, `Metro inspector returned HTTP ${response.status}`);
-  const targets = (await response.json()).filter((target) =>
+  const available = await response.json();
+  let targets = available.filter((target) =>
     target.appId === appId && /React Native Bridgeless/.test(target.description));
-  assert(targets.length === 1, `expected one Metro Hermes target for ${appId}; open the dev build on ${device}`);
+  if (targets.length > 1) {
+    const exactMatches = expectedDeviceName ? targets.filter((target) =>
+      target.deviceName === expectedDeviceName || target.title?.includes(`(${expectedDeviceName})`)) : [];
+    if (exactMatches.length) {
+      targets = exactMatches;
+    } else {
+      const androidLabel = /Android|emulator|sdk_gphone/i;
+      const iosLabel = /\b(?:iOS|iPhone|iPad|Simulator)\b/i;
+      targets = targets.filter((target) => {
+        const label = `${target.deviceName ?? ""} ${target.title ?? ""}`;
+        return platform === "ios" ? iosLabel.test(label) || !androidLabel.test(label) : androidLabel.test(label);
+      });
+    }
+  }
+  assert(targets.length === 1, `expected one Metro Hermes target for ${appId}; open the dev build on ${device}. ` +
+    `Available targets: ${JSON.stringify(available)}`);
   const url = new URL(targets[0].webSocketDebuggerUrl);
   assert(url.pathname === "/inspector/debug", "unexpected Metro inspector path");
   const socket = new WebSocket(`ws://localhost:8081${url.pathname}${url.search}`);
@@ -310,17 +331,29 @@ async function nativeExport(runtime, plan, outputUri, jobId) {
   }
 }
 
-async function android() {
-  assert(adb(["get-state"]).toString().trim() === "device", `${device} is unavailable`);
-  const appHome = adb(["shell", "run-as", appId, "pwd"]).toString().trim();
-  assert(appHome === `/data/user/0/${appId}` || appHome === `/data/data/${appId}`, "unexpected Android app data path");
+async function runLive() {
+  let appHome;
+  let deviceName;
+  if (ios) {
+    appHome = run("xcrun", ["simctl", "get_app_container", device, appId, "data"]).toString().trim();
+    assert(path.isAbsolute(appHome), "unexpected iOS app data path");
+    const { devices } = JSON.parse(run("xcrun", ["simctl", "list", "devices", "-j"]));
+    const simulator = Object.values(devices).flat().find((d) =>
+      device === "booted" ? d.state === "Booted" : d.udid === device || d.name === device);
+    deviceName = simulator?.name;
+  } else {
+    assert(adb(["get-state"]).toString().trim() === "device", `${device} is unavailable`);
+    appHome = adb(["shell", "run-as", appId, "pwd"]).toString().trim();
+    assert(appHome === `/data/user/0/${appId}` || appHome === `/data/data/${appId}`, "unexpected Android app data path");
+  }
   const stack = JSON.parse(readJson(vectors).plans.valid.find(({ id }) => id === "pan_with_eq_fade_duck").plan);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dv-audio-pan-"));
   const runId = path.basename(dir);
-  const relative = `cache/${runId}`;
-  const deviceUri = `file://${appHome}/${relative}`;
+  const relative = `${ios ? "Library/Caches" : "cache"}/${runId}`;
+  const deviceDir = path.join(appHome, relative);
+  const deviceUri = `file://${deviceDir}`;
   console.log(`AP-DV run directory ${dir}`);
-  const runtime = await connectRuntime();
+  const runtime = await connectRuntime(ios ? "ios" : "android", deviceName);
   try {
     const capabilities = JSON.parse(await runtime.evaluate(`(() => {
       const native = globalThis.expo?.modules?.NativeExport;
@@ -337,12 +370,19 @@ async function android() {
     const digests = Object.fromEntries(fixtures.map((name) => [name, hash(path.join(dir, name))]));
     checkFixtures(dir, digests);
     // mkdir must create a new directory; no prior output can satisfy a case in this run.
-    adb(["shell", "run-as", appId, "mkdir", relative]);
+    if (ios) fs.mkdirSync(deviceDir);
+    else adb(["shell", "run-as", appId, "mkdir", relative]);
     for (const name of fixtures) {
-      adb(["shell", "-T", `run-as ${appId} sh -c 'cat > ${relative}/${name}'`],
-        { input: fs.readFileSync(path.join(dir, name)) });
-      const remote = adb(["exec-out", "run-as", appId, "cat", `${relative}/${name}`]);
-      assert(digests[name] === createHash("sha256").update(remote).digest("hex"), `${name}: Android upload mismatch`);
+      if (ios) {
+        const target = path.join(deviceDir, name);
+        fs.copyFileSync(path.join(dir, name), target);
+        assert(digests[name] === hash(target), `${name}: iOS upload mismatch`);
+      } else {
+        adb(["shell", "-T", `run-as ${appId} sh -c 'cat > ${relative}/${name}'`],
+          { input: fs.readFileSync(path.join(dir, name)) });
+        const remote = adb(["exec-out", "run-as", appId, "cat", `${relative}/${name}`]);
+        assert(digests[name] === createHash("sha256").update(remote).digest("hex"), `${name}: Android upload mismatch`);
+      }
     }
     const manifest = { device, runId, deviceUri, capabilities, fixtures: digests };
     writeJson(path.join(dir, "run.json"), manifest);
@@ -360,8 +400,12 @@ async function android() {
         writeJson(logFile, log);
         throw new GateFailure(`${entry.id ?? entry.name} FAIL: ${log.error?.code ?? "missing native result"} ${log.error?.message ?? ""}`.trim());
       }
-      const bytes = adb(["exec-out", "run-as", appId, "cat", `${relative}/${name}`]);
-      fs.writeFileSync(path.join(dir, name), bytes, { flag: "wx" });
+      if (ios) {
+        fs.copyFileSync(path.join(deviceDir, name), path.join(dir, name), fs.constants.COPYFILE_EXCL);
+      } else {
+        const bytes = adb(["exec-out", "run-as", appId, "cat", `${relative}/${name}`]);
+        fs.writeFileSync(path.join(dir, name), bytes, { flag: "wx" });
+      }
       log.sha256 = hash(path.join(dir, name));
       writeJson(logFile, log);
       checkExport(dir, manifest, entry, results);
@@ -373,13 +417,17 @@ async function android() {
 
 async function main() {
   console.log(`AP-DV per-channel RMS window ${windowStart}–${windowEnd} s`);
-  if (mode === "--android") {
-    await android();
+  if (mode === "--android" || ios) {
+    await runLive();
   } else {
     const manifest = readJson(path.join(mode, "run.json"));
-    assert(manifest.device === device && /^dv-audio-pan-[A-Za-z0-9]+$/.test(manifest.runId) &&
-      manifest.deviceUri.endsWith(`/cache/${manifest.runId}`) &&
-      stackFeatures.every((feature) => manifest.capabilities.includes(feature)), "invalid Android run manifest");
+    const validDevice = typeof manifest.deviceUri === "string" && (
+      (manifest.deviceUri.endsWith(`/cache/${manifest.runId}`) && manifest.device === androidDevice) ||
+      (manifest.deviceUri.startsWith("file:///") && manifest.deviceUri.endsWith(`/Library/Caches/${manifest.runId}`) &&
+        typeof manifest.device === "string" && manifest.device.trim().length > 0)
+    );
+    assert(validDevice && /^dv-audio-pan-[A-Za-z0-9]+$/.test(manifest.runId) &&
+      stackFeatures.every((feature) => manifest.capabilities.includes(feature)), "invalid run manifest");
     checkFixtures(mode, manifest.fixtures);
     const results = new Map();
     for (const entry of cases) checkExport(mode, manifest, entry, results);
