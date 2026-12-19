@@ -201,13 +201,14 @@ type EditorHeaderProps = {
   canRedo: boolean;
   goToExport: () => void;
   onOpenIndex: () => void;
+  onOpenShortcuts: () => void;
 };
 
 export function EditorHeader({
-  colors, isLandscape, title, onBack, undo, redo, canUndo, canRedo, goToExport, onOpenIndex,
+  colors, isLandscape, title, onBack, undo, redo, canUndo, canRedo, goToExport, onOpenIndex, onOpenShortcuts,
 }: EditorHeaderProps) {
   const { width, fontScale } = useWindowDimensions();
-  const compact = width < 300 + 100 * fontScale;
+  const compact = width < 344 + 100 * fontScale;
   return (
     <View style={[isLandscape ? styles.topBarLandscape : styles.topBar, { borderBottomColor: colors.border }]}>
       <Pressable
@@ -227,6 +228,11 @@ export function EditorHeader({
         style={({ pressed }) => [styles.topBarBtn, pressed && { opacity: 0.6 }]}>
         <MaterialIcons name="search" size={21} color={colors.foreground} />
         {!compact && <Text style={{ color: colors.foreground, fontSize: 11 }}>索引</Text>}
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="キーボードショートカット一覧"
+        testID="editor-shortcuts-help-button" onPress={onOpenShortcuts}
+        style={({ pressed }) => [styles.topBarBtn, pressed && { opacity: 0.6 }]}>
+        <Text style={{ color: colors.foreground, fontSize: 20, fontWeight: "600" }}>?</Text>
       </Pressable>
       <View style={styles.undoRedoGroup}>
         <Pressable

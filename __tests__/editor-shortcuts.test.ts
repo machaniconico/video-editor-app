@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { listenForEditorShortcuts, type EditorShortcutActions } from "../lib/editor-shortcuts";
+import { EDITOR_SHORTCUT_GROUPS, listenForEditorShortcuts, type EditorShortcutActions } from "../lib/editor-shortcuts";
 
 function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
   const body = { isContentEditable: false };
@@ -229,5 +229,86 @@ describe("editor keyboard shortcuts", () => {
     subscribe();
     expect(press({ repeat: true }).preventDefault).not.toHaveBeenCalled();
     expect(calls()).toEqual([1, 0, 0]);
+  });
+});
+
+const shortcuts = [
+  ["splitAtPlayhead", { key: "s" }],
+  ["addMarker", { key: "M" }],
+  ["deleteSelected", { key: "Backspace" }],
+  ["deleteSelected", { key: "Delete" }],
+  ["stepBackward", { key: "ArrowLeft" }],
+  ["stepForward", { key: "ArrowRight" }],
+  ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
+  ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
+  ["openTimelineIndex", { key: "k", metaKey: true }],
+  ["openTimelineIndex", { key: "K", ctrlKey: true }],
+  ["toggleShortcutsHelp", { key: "?" }],
+  ["toggleShortcutsHelp", { key: "?", shiftKey: true }],
+] as const;
+
+describe("extended editor shortcuts", () => {
+  it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {
+    const { press, actions, release, calls } = setup({ platform: "ctrlKey" in chord ? "Win32" : "MacIntel" });
+    expect(press(chord).preventDefault).not.toHaveBeenCalled();
+    const run = vi.fn();
+    Object.assign(actions, { [id]: run });
+    const repeat = { ...chord, repeat: true };
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    release(chord.key);
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls()).toEqual([0, 0, 0]);
+  });
+
+  it.each(shortcuts)("protects focused controls, dialogs and IME for %s %o", (id, chord) => {
+    const { press, actions, dialogs } = setup({ platform: "ctrlKey" in chord ? "Linux" : "iPad" });
+    const run = vi.fn();
+    Object.assign(actions, { [id]: run });
+    for (const guard of [
+      { target: { tagName: "INPUT" } }, { target: { isContentEditable: true } },
+      { isComposing: true }, { keyCode: 229 }, { altKey: true }, { defaultPrevented: true },
+      { ctrlKey: true, metaKey: true },
+    ]) expect(press({ ...chord, ...guard }).preventDefault).not.toHaveBeenCalled();
+    dialogs.push({ getClientRects: () => [{}], visibility: "visible" });
+    expect(press(chord).preventDefault).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("leaves unrelated modifier combinations to the browser", () => {
+    const { press, actions } = setup();
+    const run = vi.fn();
+    for (const [id] of shortcuts) Object.assign(actions, { [id]: run });
+    for (const key of ["s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?"]) {
+      expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    for (const key of ["S", "M", "Delete", "Backspace", "k"]) {
+      expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    for (const chord of [{ key: "k" }, { key: "k", ctrlKey: true }, { key: "k", metaKey: true, shiftKey: true }]) {
+      expect(press(chord).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("lists each action exactly once with Japanese headings and both platform labels", () => {
+    expect(EDITOR_SHORTCUT_GROUPS.map(g => g.title)).toEqual(["再生・シーク", "編集・履歴", "ナビゲーション"]);
+    const items = EDITOR_SHORTCUT_GROUPS.flatMap(group => {
+      expect(group.id.trim()).toBeTruthy();
+      expect(group.items.length).toBeGreaterThan(0);
+      return group.items;
+    });
+    const ids = new Set(["togglePlay", "undo", "redo", ...shortcuts.map(([id]) => id)]);
+    expect(items.map(item => item.id).sort()).toEqual([...ids].sort());
+    for (const { label, keysApple, keysOther } of items) {
+      expect(label.trim()).toBeTruthy();
+      expect(keysApple.length).toBeGreaterThan(0);
+      expect(keysOther).toHaveLength(keysApple.length);
+      for (const key of [...keysApple, ...keysOther]) expect(key.trim()).toBeTruthy();
+    }
+    expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
   });
 });

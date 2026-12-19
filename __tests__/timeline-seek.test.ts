@@ -11,6 +11,7 @@ import {
   computeDraggedPlayheadTime,
   rulerMarkTimes,
   safeTimelineDuration,
+  splitClipAtPlayhead,
   splitSourceTime,
   splitTimelineClip,
   activeClipPlaybackRate,
@@ -435,6 +436,20 @@ describe("timeline and player edge cases", () => {
     expect(snapClipGesture({
       mode: "move", clip: fast, dx: 97, pixelsPerSecond: 100, anchors: [1.625],
     })).toEqual({ timelineOffset: 1 });
+  });
+
+  it("splits only the selected track when clip IDs repeat and skips invalid cuts", () => {
+    const original = videoClip(clip("same", 0, 10, 0));
+    const tracks: TimelineTrack[] = ["first", "second"].map(id => ({
+      id, type: "video", label: id, clips: [original], isMuted: false, isSolo: false, volume: 1, color: "#000000",
+    }));
+    expect(splitClipAtPlayhead(tracks, "second", "same", 0)).toBe(tracks);
+    expect(splitClipAtPlayhead(tracks, "missing", "same", 4)).toBe(tracks);
+    expect(splitClipAtPlayhead(tracks, "second", "missing", 4)).toBe(tracks);
+    const next = splitClipAtPlayhead(tracks, "second", "same", 4);
+    expect(next[0]).toBe(tracks[0]);
+    expect(next[1].clips).toEqual(splitTimelineClip(original, 4));
+    expect(tracks[1].clips).toEqual([original]);
   });
 
   it("keeps audio fades only at the original clip edges after a split", () => {

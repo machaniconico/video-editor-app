@@ -1,13 +1,57 @@
-// Web keyboard shortcuts of the editor screen: Space = play/pause,
-// Cmd+Z / Cmd+Shift+Z (Apple) or Ctrl+Z / Ctrl+Shift+Z (others) = undo / redo.
-
 export interface EditorShortcutActions {
   togglePlay: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  stepBackward?: () => void;
+  stepForward?: () => void;
+  stepFrameBackward?: () => void;
+  stepFrameForward?: () => void;
+  splitAtPlayhead?: () => void;
+  addMarker?: () => void;
+  deleteSelected?: () => void;
+  openTimelineIndex?: () => void;
+  toggleShortcutsHelp?: () => void;
 }
+
+export function isApplePlatform(platform: string) {
+  return /^(Mac|iPhone|iPad|iPod)/.test(platform);
+}
+
+type ActionId = Exclude<keyof EditorShortcutActions, "canUndo" | "canRedo">;
+const keyNames: Record<string, string> = { " ": "Space", ArrowLeft: "←", ArrowRight: "→" };
+
+function binding(id: ActionId, label: string, keys: string[], modifier = false, shift = false) {
+  const display = (apple: boolean) => keys.map(key =>
+    (modifier ? (apple ? "⌘" : "Ctrl+") : "") +
+    (shift ? (apple ? "⇧" : "Shift+") : "") + (keyNames[key] ?? key));
+  return { id, label, keysApple: display(true), keysOther: display(false),
+    keys: keys.map(key => key.toLowerCase()), modifier, shift };
+}
+
+export const EDITOR_SHORTCUT_GROUPS = [
+  { id: "playback", title: "再生・シーク", items: [
+    binding("togglePlay", "再生・一時停止", [" "]),
+    binding("stepBackward", "1秒戻る", ["ArrowLeft"]),
+    binding("stepForward", "1秒進む", ["ArrowRight"]),
+    binding("stepFrameBackward", "1フレーム戻る", ["ArrowLeft"], false, true),
+    binding("stepFrameForward", "1フレーム進む", ["ArrowRight"], false, true),
+  ] },
+  { id: "editing", title: "編集・履歴", items: [
+    binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
+    binding("addMarker", "再生位置にマーカーを追加", ["M"]),
+    binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
+    binding("undo", "元に戻す", ["Z"], true),
+    binding("redo", "やり直す", ["Z"], true, true),
+  ] },
+  { id: "navigation", title: "ナビゲーション", items: [
+    binding("openTimelineIndex", "タイムライン索引", ["K"], true),
+    binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
+  ] },
+];
+
+const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -23,7 +67,7 @@ function hasVisibleDialog(win: Window): boolean {
  * Returns the unsubscribe function.
  */
 export function listenForEditorShortcuts(win: Window, getActions: () => EditorShortcutActions | null): () => void {
-  const isApple = /^(Mac|iPhone|iPad|iPod)/.test(win.navigator.platform);
+  const isApple = isApplePlatform(win.navigator.platform);
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
@@ -36,11 +80,12 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // keyCode 229: some browsers report IME keys this way without setting isComposing.
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return;
 
-    const isSpace = event.key === " " && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-    const isHistory =
-      key === "z" &&
-      (isApple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
-    if (!isSpace && !isHistory) return;
+    if (isApple ? event.ctrlKey : event.metaKey) return;
+    const modifier = isApple ? event.metaKey : event.ctrlKey;
+    // Layouts differ in whether typing "?" requires Shift.
+    const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier &&
+      (key === "?" || b.shift === event.shiftKey));
+    if (!item) return;
 
     // A focused element owns its keys (inputs, editable content, pressables with or without
     // a role, dialog controls), so only act when the page itself is the target.
@@ -50,6 +95,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
     const actions = getActions();
     if (!actions) return;
+    const action = actions[item.id];
+    if (!action) return;
 
     // Repeats never run an action. An owned press stays consumed so that holding it neither
     // scrolls the page nor reaches the browser's own undo once history runs out.
@@ -58,12 +105,10 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
       return;
     }
 
-    if (isHistory && !(event.shiftKey ? actions.canRedo : actions.canUndo)) return;
+    if ((item.id === "undo" && !actions.canUndo) || (item.id === "redo" && !actions.canRedo)) return;
     ownedKeys.add(key);
     event.preventDefault();
-    if (isSpace) actions.togglePlay();
-    else if (event.shiftKey) actions.redo();
-    else actions.undo();
+    action();
   };
 
   // Ownership follows the physical key, so releasing only Cmd/Ctrl keeps a held Z owned.

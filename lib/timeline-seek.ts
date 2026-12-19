@@ -3,7 +3,7 @@
  * trimStart / trimEnd are source seconds; timelineOffset and clip ends are timeline seconds.
  */
 import { sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
-import type { TimelineClip } from "./editor-context";
+import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
 import {
   computeSpeedRampDuration, mapSourceToTimelineTime, mapTimelineToSourceTime,
@@ -325,4 +325,17 @@ export function rulerMarkTimes(totalDuration: number, interval: number): number[
   const marks: number[] = [];
   for (let i = 0; i < count; i++) marks.push(i * interval);
   return marks;
+}
+
+// Shared by the timeline button and keyboard command. Clip IDs can repeat across tracks.
+export function splitClipAtPlayhead(tracks: TimelineTrack[], trackId: string, clipId: string, time: number) {
+  const track = tracks.find(t => t.id === trackId);
+  if (!track) return tracks;
+  const index = track.clips.findIndex(c => c.id === clipId);
+  if (index === -1) return tracks;
+  const halves = splitTimelineClip(track.clips[index], time);
+  if (!halves) return tracks;
+  const clips = [...track.clips];
+  clips.splice(index, 1, ...halves);
+  return tracks.map(t => t === track ? { ...t, clips } : t);
 }

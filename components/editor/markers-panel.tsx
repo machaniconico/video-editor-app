@@ -7,7 +7,7 @@ import type { ThemeColorPalette } from "@/constants/theme";
 import type { TimelineMarker } from "@/lib/editor-context";
 import { MARKER_COLORS } from "@/lib/editor-context";
 import {
-  appendMarker, filterMarkersByColor, findAdjacentMarker, formatYouTubeChapters,
+  filterMarkersByColor, findAdjacentMarker, formatYouTubeChapters,
   projectMarkers, removeMarker, updateMarker, type MarkerView,
 } from "@/lib/timeline-markers";
 import { readableTextOn } from "@/lib/editor-layout";
@@ -29,6 +29,7 @@ type MarkersPanelProps = {
   colors: ThemeColorPalette;
   styles: MarkersPanelStyles;
   onApply: () => void;
+  onAddMarker: () => void;
   /** Timeline markers as stored (may be unsorted or malformed in old projects). */
   markers: TimelineMarker[];
   setMarkers: Dispatch<SetStateAction<TimelineMarker[]>>;
@@ -44,6 +45,7 @@ export function MarkersPanel({
   colors,
   styles,
   onApply,
+  onAddMarker,
   markers,
   setMarkers,
   markerColor,
@@ -161,12 +163,7 @@ export function MarkersPanel({
         <Text style={[styles.subLabel, { color: colors.muted }]}>マーカーカラー</Text>
         {palette(MARKER_COLORS, markerColor, (color) => color && setMarkerColor(color), "追加する色")}
         {action("現在位置にマーカー追加", () => {
-          const marker = {
-            id: `mk_${Date.now()}`, time: currentPlaybackTime, color: markerColor,
-            label: markerLabel || `マーカー ${rows.length + 1}`,
-          };
-          setMarkers((prev) => appendMarker(prev, marker));
-          setMarkerLabel("");
+          onAddMarker();
           setFilter(null);
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         }, !Number.isFinite(currentPlaybackTime) || currentPlaybackTime < 0, true)}

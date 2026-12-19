@@ -97,7 +97,7 @@ import {
   type SlidePatches,
   type SlideSession,
 } from "@/lib/timeline-slide";
-import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitTimelineClip } from "@/lib/timeline-seek";
+import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
   TIMELINE_LEADING,
   clampMoveOffset,
@@ -883,19 +883,9 @@ export function MultiTrackTimeline({
   };
 
   // ---- Split clip at playhead ----
-  const splitClipAtPlayhead = (trackId: string, clipId: string) => {
+  const splitSelected = (trackId: string, clipId: string) => {
     haptic(Haptics.ImpactFeedbackStyle.Medium);
-    onTracksChange(tracks.map((t) => {
-      if (t.id !== trackId) return t;
-      const clipIndex = t.clips.findIndex((c) => c.id === clipId);
-      if (clipIndex === -1) return t;
-      const clips = splitTimelineClip(t.clips[clipIndex], currentTime);
-      if (!clips) return t;
-
-      const newClips = [...t.clips];
-      newClips.splice(clipIndex, 1, ...clips);
-      return { ...t, clips: newClips };
-    }));
+    onTracksChange(splitClipAtPlayhead(tracks, trackId, clipId, currentTime));
   };
 
   // ---- Cut / Copy / Paste ----
@@ -2940,7 +2930,7 @@ export function MultiTrackTimeline({
                 {/* Split button */}
                 {canSplit && (
                   <Pressable
-                    onPress={() => splitClipAtPlayhead(selectedTrack!.id, selectedClip!.id)}
+                    onPress={() => splitSelected(trackId, clipId)}
                     style={({ pressed }) => [st.actionBtn, { backgroundColor: `${colors.primary}15`, borderColor: colors.primary }, pressed && { opacity: 0.7 }]}
                   >
                     <IconSymbol name="divide" size={11} color={colors.primary} />

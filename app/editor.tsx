@@ -11,6 +11,8 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } 
 import { launchImageLibraryAsync } from "expo-image-picker";
 
 import { FeedbackToast, useToast } from "@/components/feedback-toast";
+import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
+import { appendMarker, projectMarkers } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
@@ -24,7 +26,7 @@ import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
-import { clipEndTime, sanitizeClipTiming } from "@/lib/timeline-seek";
+import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
@@ -66,8 +68,8 @@ import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjust
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyFromTracks, mirrorProjectUpdates, pickSyncFields, stagedEditsOverwrittenBy, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
-import { adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
-import { applySlip, planSlipSeek, type SlipCommand } from "@/lib/timeline-slip";
+import { EDITOR_FPS, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
+import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 
@@ -237,6 +239,7 @@ export default function EditorScreen() {
   const [beatMarkers, setBeatMarkers] = useState<BeatMarker[]>(initial?.beatMarkers ?? []);
 
   // Timeline markers
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
   const [markers, setMarkers] = useState<TimelineMarker[]>(initial?.markers ?? []);
   const [markerColor, setMarkerColor] = useState("#FF3B30");
@@ -502,7 +505,6 @@ export default function EditorScreen() {
 
   // Web keyboard shortcuts, active only while this screen is in front.
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
-  shortcutActions.current = project ? { togglePlay, undo, redo, canUndo, canRedo } : null;
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "web") return;
@@ -1195,7 +1197,45 @@ export default function EditorScreen() {
     setColorAdj((prev) => ({ ...prev, [key]: value }));
   }, []);
 
-  // ---- Markers Panel ----
+  const addMarker = (live: boolean) => {
+    const current = latestLocal.current;
+    if (!current || !Number.isFinite(currentPlaybackTime) || currentPlaybackTime < 0) return;
+    const marker = {
+      id: `mk_${Date.now()}`, time: currentPlaybackTime, color: markerColor,
+      label: markerLabel || `マーカー ${projectMarkers(current.markers).length + 1}`,
+    };
+    if (live) commitLiveEdit(current, { markers: appendMarker(current.markers, marker) });
+    else setMarkers(prev => appendMarker(prev, marker));
+    setMarkerLabel("");
+  };
+
+  const seekBy = (seconds: number) => {
+    const start = Number.isFinite(currentPlaybackTime) ? currentPlaybackTime : 0;
+    seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
+  };
+  const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  shortcutActions.current = project ? {
+    togglePlay, undo, redo, canUndo, canRedo,
+    stepBackward: () => seekBy(-1),
+    stepForward: () => seekBy(1),
+    stepFrameBackward: () => seekBy(-1 / EDITOR_FPS),
+    stepFrameForward: () => seekBy(1 / EDITOR_FPS),
+    splitAtPlayhead: selected ? () => {
+      const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
+      if (next === tracks) return;
+      setTracks(next, "separate");
+      selectClip(null, next, null);
+    } : undefined,
+    addMarker: () => addMarker(true),
+    deleteSelected: selected ? () => {
+      const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
+      commitBatch(batchDeleteClips, "削除", target);
+      selectClip(null, tracks, null);
+    } : undefined,
+    openTimelineIndex: () => setIndexOpen(true),
+    toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
+  } : null;
+
   if (!project) {
     return (
       <ScreenContainer containerClassName="bg-background" edges={["top", "bottom", "left", "right"]}>
@@ -1225,15 +1265,15 @@ export default function EditorScreen() {
   const count = selectedTracks.reduce((sum, track) => sum + (selection?.get(track.id)?.size ?? 0), 0);
   // Video supports every category. The paste helper filters unsupported fields per destination.
   const pasteTrack = selection ? selectedTracks.find(track => track.type === "video") ?? selectedTracks[0] : clipTrack;
-  function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string) {
-    if (!selection) return;
-    const result = applyTrackSelection(tracks, selection, edit);
+  function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
+    if (!selectionOverride) return;
+    const result = applyTrackSelection(tracks, selectionOverride, edit);
     if (!result.count) {
       showToast("変更できるクリップがありません");
       return;
     }
     // A discrete command must not coalesce with adjacent edits or rapid repeat taps.
-    setTracks(prev => prev === tracks ? result.tracks : applyTrackSelection(prev, selection, edit).tracks, "separate");
+    setTracks(prev => prev === tracks ? result.tracks : applyTrackSelection(prev, selectionOverride, edit).tracks, "separate");
     showToast(`${result.count}件のクリップを${action}しました`, "success");
   }
   const attributeFeedback = (
@@ -1332,9 +1372,11 @@ export default function EditorScreen() {
     />
   );
 
-  const header = !isFullscreenPreview && (
+  const header = (
     <>
-      <EditorHeader
+      <ShortcutsHelpModal visible={shortcutsHelpOpen} onClose={() => setShortcutsHelpOpen(false)} />
+      {!isFullscreenPreview && <EditorHeader
+        onOpenShortcuts={() => setShortcutsHelpOpen(true)}
         onOpenIndex={() => setIndexOpen(true)}
         colors={colors}
         isLandscape={isLandscape}
@@ -1345,7 +1387,7 @@ export default function EditorScreen() {
         canUndo={canUndo}
         canRedo={canRedo}
         goToExport={goToExport}
-      />
+      />}
       {indexOpen && (
         <TimelineIndexModal
           colors={colors}
@@ -1507,7 +1549,7 @@ export default function EditorScreen() {
       onExtractAudio: extractProjectAudio, beatSource, silenceSource, onCutSilence: cutSilence,
       onAddDetectedBeats: addDetectedBeats, onSplitSelectedClipAtBeats: splitSelectedClipAtBeats,
     },
-    markers: { markers, setMarkers, markerColor, setMarkerColor, markerLabel, setMarkerLabel },
+    markers: { markers, setMarkers, onAddMarker: () => addMarker(false), markerColor, setMarkerColor, markerLabel, setMarkerLabel },
     loudness: { loudnessTarget, setLoudnessTarget },
     template: { onApplyTemplate: applyTemplate, revision: `${state.openRevision}:${state.historyRevision}` },
   });
