@@ -101,6 +101,8 @@ import {
   type SlidePatches,
   type SlideSession,
 } from "@/lib/timeline-slide";
+import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
+import { defaultTrackLabel, updateTrackMeta } from "@/lib/track-meta";
 import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
@@ -495,6 +497,8 @@ export function MultiTrackTimeline({
   onUnnestCommit,
 }: MultiTrackTimelineProps) {
   const colors = useColors();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editingTrack = tracks.find(track => track.id === editingId);
   const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
   const nestId = useRef("");
   useEffect(() => {
@@ -811,7 +815,7 @@ export function MultiTrackTimeline({
           const asset = result.assets[0];
           const dur = pickedVideoDuration(asset.duration, Platform.OS);
           const existingCount = tracks.filter((t) => t.type === type).length;
-          const label = type === "video" ? `ビデオ ${existingCount + 1}` : `音声 ${existingCount + 1}`;
+          const label = defaultTrackLabel(type, existingCount);
           const newTrack: TimelineTrack = {
             id: `track_${type[0]}${existingCount + 1}_${Date.now()}`,
             type,
@@ -841,7 +845,7 @@ export function MultiTrackTimeline({
       const newTrack: TimelineTrack = {
         id: `track_bgm${existingCount + 1}_${Date.now()}`,
         type: "bgm",
-        label: `BGM ${existingCount + 1}`,
+        label: defaultTrackLabel("bgm", existingCount),
         clips: [],
         isMuted: false,
         isSolo: false,
@@ -1865,6 +1869,20 @@ export function MultiTrackTimeline({
     }
   };
 
+  const renderTrackLabel = (track: TimelineTrack) => (
+    <View style={st.trackLabelRow}>
+      <Pressable testID={`track-settings-${track.id}`} accessibilityRole="button"
+        accessibilityLabel={`${track.label}の設定を変更`} onPress={() => setEditingId(track.id)}
+        style={({ pressed }) => [st.trackSettings, pressed && { backgroundColor: colors.surface }]}>
+        <IconSymbol name={getTrackIcon(track.type)} size={14} color={track.color} />
+        <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
+          {track.label}
+        </Text>
+      </Pressable>
+      {renderLockButton(track)}
+    </View>
+  );
+
   const renderLockButton = (track: TimelineTrack) => {
     const locked = isTrackLocked(track);
     return (
@@ -2528,6 +2546,17 @@ export function MultiTrackTimeline({
         return false;
       } : undefined}
     >
+      {editingTrack && (
+        <TrackSettingsModal key={editingTrack.id} colors={colors} track={editingTrack}
+          index={tracks.filter(track => track.type === editingTrack.type).indexOf(editingTrack)}
+          onClose={() => setEditingId(null)}
+          onSave={patch => {
+            const next = updateTrackMeta(tracks, editingTrack.id, patch);
+            if (next !== tracks) onTracksChange(next);
+            setEditingId(null);
+          }}
+        />
+      )}
       {/* Header */}
       <View style={[st.header, { borderBottomColor: colors.border }]}>
         <View style={st.headerTitleRow}>
@@ -2810,13 +2839,7 @@ export function MultiTrackTimeline({
               <View key={track.id} style={[st.trackRow, { borderBottomColor: colors.border }]}>
                 {/* Track header */}
                 <View style={[st.trackHeader, { backgroundColor: `${track.color}15`, borderRightColor: colors.border }]}>
-                  <View style={st.trackLabelRow}>
-                    <IconSymbol name={getTrackIcon(track.type)} size={14} color={track.color} />
-                    <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
-                      {track.label}
-                    </Text>
-                    {renderLockButton(track)}
-                  </View>
+                  {renderTrackLabel(track)}
                   <View style={st.trackControls}>
                     <Pressable
                       onPress={() => toggleVisibility(track.id)}
@@ -2897,13 +2920,7 @@ export function MultiTrackTimeline({
               <View key={track.id} style={[st.trackRow, { borderBottomColor: colors.border }]}>
                 {/* Track header */}
                 <View style={[st.trackHeader, { backgroundColor: `${track.color}15`, borderRightColor: colors.border }]}>
-                  <View style={st.trackLabelRow}>
-                    <IconSymbol name={getTrackIcon(track.type)} size={14} color={track.color} />
-                    <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
-                      {track.label}
-                    </Text>
-                    {renderLockButton(track)}
-                  </View>
+                  {renderTrackLabel(track)}
                   <View style={st.trackControls}>
                     <Pressable
                       onPress={() => toggleMute(track.id)}
@@ -3501,6 +3518,13 @@ const st = StyleSheet.create({
     paddingVertical: 4,
     borderRightWidth: 0.5,
     justifyContent: "center",
+  },
+  trackSettings: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   trackLabelRow: {
     flexDirection: "row",

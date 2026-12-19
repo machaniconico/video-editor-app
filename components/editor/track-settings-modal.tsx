@@ -1,0 +1,107 @@
+import { useState } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { IconSymbol } from "@/components/ui/icon-symbol";
+import type { ThemeColorPalette } from "@/constants/theme";
+import type { TimelineTrack } from "@/lib/editor-context";
+import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import {
+  defaultTrackColor, defaultTrackLabel, MAX_TRACK_LABEL_LENGTH, sanitizeTrackLabel, TRACK_COLOR_PALETTE,
+} from "@/lib/track-meta";
+
+type Props = {
+  colors: ThemeColorPalette;
+  track: TimelineTrack;
+  index: number;
+  onClose: () => void;
+  onSave: (patch: Pick<TimelineTrack, "label" | "color">) => void;
+};
+
+export function TrackSettingsModal({ colors, track, index, onClose, onSave }: Props) {
+  const [label, setLabel] = useState(track.label);
+  const [color, setColor] = useState(track.color);
+  const initialName = defaultTrackLabel(track.type, index);
+  const accent = readableAccentOn(colors.surface, colors.primary);
+  const ink = { color: colors.foreground };
+  const selectedName = TRACK_COLOR_PALETTE.find(item => item.color === color.toUpperCase())?.label;
+
+  function action(title: string, onPress: () => void, primary = false) {
+    return (
+      <Pressable accessibilityRole="button" onPress={onPress}
+        style={({ pressed }) => [s.button, primary && { backgroundColor: colors.primary }, pressed && s.pressed]}>
+        <Text style={{ color: primary ? readableTextOn(colors.primary) : accent, fontWeight: "600" }}>{title}</Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <Modal visible={!!track} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.backdrop}>
+        <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={[s.dialog, { backgroundColor: colors.surface }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+            <View style={[s.row, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+              <Text accessibilityRole="header" style={[s.title, ink]}>トラック設定</Text>
+              {action("閉じる", onClose)}
+            </View>
+            <View style={s.row}>
+              <Text style={[s.heading, ink]}>トラック名</Text>
+              <Text style={ink}>{MAX_TRACK_LABEL_LENGTH}文字以内</Text>
+            </View>
+            <View style={[s.inputRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <TextInput accessibilityLabel="トラック名" value={label} onChangeText={setLabel}
+                maxLength={MAX_TRACK_LABEL_LENGTH} placeholder={initialName}
+                placeholderTextColor={readableAccentOn(colors.background, colors.muted)} style={[s.input, ink]} />
+              {label.length > 0 && action("クリア", () => setLabel(""))}
+            </View>
+            <View style={s.row}>
+              <Text style={[s.heading, ink]}>カラータグ</Text>
+              <View style={[s.dot, { backgroundColor: color }]} />
+              <Text style={ink}>{selectedName ?? color}</Text>
+            </View>
+            <View accessibilityRole="radiogroup" accessibilityLabel="カラータグ" style={s.grid}>
+              {TRACK_COLOR_PALETTE.map(item => {
+                const selected = color.toUpperCase() === item.color;
+                return (
+                  <Pressable key={item.color} accessibilityRole="radio" accessibilityLabel={item.label}
+                    accessibilityState={{ selected, checked: selected }} onPress={() => setColor(item.color)}
+                    style={({ pressed }) => [s.ring, { borderColor: selected ? accent : "transparent" }, pressed && s.pressed]}>
+                    <View style={[s.swatch, { backgroundColor: item.color }]}>
+                      {selected && <IconSymbol name="checkmark" size={20} color={readableTextOn(item.color)} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={[s.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+              {action("初期値に戻す", () => {
+                setLabel(initialName);
+                setColor(defaultTrackColor(track.type));
+              })}
+              <View style={s.actions}>
+                {action("キャンセル", onClose)}
+                {action("保存", () => onSave({ label: sanitizeTrackLabel(label, initialName), color }), true)}
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center", padding: 12 },
+  dialog: { width: "100%", maxWidth: 420, maxHeight: "92%", borderRadius: 14, overflow: "hidden" },
+  body: { padding: 16, gap: 12 },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  title: { flexGrow: 1, fontSize: 19, fontWeight: "700" },
+  heading: { flexGrow: 1, fontSize: 15, fontWeight: "600" },
+  inputRow: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 8 },
+  input: { flex: 1, minHeight: 48, paddingHorizontal: 10, fontSize: 16 },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+  grid: { alignSelf: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12, maxWidth: 228 },
+  ring: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  swatch: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  actions: { marginLeft: "auto", flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  button: { minWidth: 48, minHeight: 48, paddingHorizontal: 10, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.7 },
+});

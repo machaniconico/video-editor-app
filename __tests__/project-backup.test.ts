@@ -484,3 +484,28 @@ describe("work area backup", () => {
     }
   });
 });
+
+describe("track metadata in backups", () => {
+  it("round-trips custom labels and arbitrary valid colors", () => {
+    const track = { id: "voice", type: "audio" as const, label: "台詞 🎙", color: "#aB120c",
+      clips: [], isMuted: false, isSolo: false, volume: 1, isLocked: true };
+    const result = parseProjectBackup(serializeProjectBackup(makeProject({ tracks: [track] })));
+    expect(result.ok && result.project.tracks).toEqual([track]);
+  });
+
+  it("repairs malformed metadata using per-type numbering", () => {
+    const tracks = [
+      { type: "video", clips: [], label: 42, color: null },
+      { type: "audio", clips: [], label: " \t ", color: "#abc" },
+      { type: "video", clips: [], label: "", color: "red" },
+      { type: "bgm", clips: [], label: " A\nB ", color: [] },
+    ];
+    const result = parseProjectBackup(envelope({ ...makeProject(), tracks }));
+    expect(result.ok && result.project.tracks).toMatchObject([
+      { label: "ビデオ 1", color: "#6366F1" },
+      { label: "音声 1", color: "#F59E0B" },
+      { label: "ビデオ 2", color: "#6366F1" },
+      { label: "A B", color: "#10B981" },
+    ]);
+  });
+});

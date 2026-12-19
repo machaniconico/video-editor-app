@@ -6,7 +6,9 @@ import {
   type ColorAdjustmentKey,
   type ColorAdjustments,
   type VideoProject,
+  type TrackType,
 } from "./editor-context";
+import { defaultTrackColor, defaultTrackLabel, isValidTrackColor, sanitizeTrackLabel } from "./track-meta";
 import { normalizeTrackPan } from "./audio-mixer";
 import { sanitizeAdjustmentLayers } from "./adjustment-layers";
 import { newProjectId } from "./autosave";
@@ -170,6 +172,7 @@ function sanitizeClipList(clips: unknown[], depth: number): { clips: Rec[]; drop
 
 /** Keeps tracks that are plain objects with a valid `type` and a `clips` array; sanitizes their clips. */
 function sanitizeTrackList(tracks: unknown[], depth: number): { tracks: Rec[]; droppedTracks: number; dropped: number } {
+  const counts = { video: 0, audio: 0, bgm: 0 };
   let droppedTracks = 0;
   let dropped = 0;
   const out: Rec[] = [];
@@ -182,7 +185,10 @@ function sanitizeTrackList(tracks: unknown[], depth: number): { tracks: Rec[]; d
     dropped += inner.dropped;
     // Track volume is rendered/mixed numerically; fall back to unity gain when missing or invalid.
     const volume = isFiniteNumber(track.volume) && track.volume >= 0 ? track.volume : 1;
-    const clean: Rec = { ...track, volume, clips: inner.clips };
+    const type = track.type as TrackType;
+    const label = sanitizeTrackLabel(track.label, defaultTrackLabel(type, counts[type]++));
+    const color = isValidTrackColor(track.color) ? track.color : defaultTrackColor(type);
+    const clean: Rec = { ...track, label, color, volume, clips: inner.clips };
     if (clean.isLocked !== true) delete clean.isLocked;
     const pan = normalizeTrackPan(track.pan);
     if (pan) clean.pan = pan;
