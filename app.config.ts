@@ -120,6 +120,7 @@ const configureApp = ({ config }: ConfigContext): ExpoConfig => ({
     [
       "expo-image-picker",
       {
+        cameraPermission: false,
         photosPermission,
         microphonePermission,
       },

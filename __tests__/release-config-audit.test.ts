@@ -73,13 +73,14 @@ describe("release configuration", () => {
     expect(nextConfig.android?.versionCode).toBe(nextAndroidVersionCode);
   });
 
-  it("keeps localized permission descriptions in sync with their Expo plugins", () => {
+  it("keeps Expo plugin permissions in sync and disables image picker camera access", () => {
     expect(config.ios?.infoPlist).toMatchObject(permissions);
     expect(config.plugins).toEqual(
       expect.arrayContaining([
         [
           "expo-image-picker",
           expect.objectContaining({
+            cameraPermission: false,
             photosPermission: permissions.NSPhotoLibraryUsageDescription,
             microphonePermission: permissions.NSMicrophoneUsageDescription,
           }),
@@ -145,7 +146,7 @@ describe("release configuration", () => {
         appVersionSource: "local",
       },
       build: {
-        development: { distribution: "internal" },
+        development: { distribution: "internal", developmentClient: true },
         preview: { distribution: "internal", android: { buildType: "apk" } },
         production: {
           distribution: "store",
