@@ -28,6 +28,44 @@ export function defaultTrackLabel(type: TrackType, index: number): string {
   return `${defaults[type].label} ${index + 1}`;
 }
 
+export type TrackMoveDirection = "up" | "down";
+
+export type TrackReorderInfo = {
+  index: number;
+  total: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+};
+
+export function trackSection(type: TrackType): "video" | "audio" {
+  return type === "video" ? "video" : "audio";
+}
+
+export function getTrackReorderInfo(tracks: TimelineTrack[], trackId: string): TrackReorderInfo | null {
+  const target = tracks.find(track => track.id === trackId);
+  if (!target) return null;
+  const section = trackSection(target.type);
+  const sectionTracks = tracks.filter(track => trackSection(track.type) === section);
+  const index = sectionTracks.indexOf(target);
+  const total = sectionTracks.length;
+  return { index, total, canMoveUp: index > 0, canMoveDown: index < total - 1 };
+}
+
+export function moveTrack(tracks: TimelineTrack[], trackId: string, direction: TrackMoveDirection): TimelineTrack[] {
+  const index = tracks.findIndex(track => track.id === trackId);
+  if (index < 0) return tracks;
+  const section = trackSection(tracks[index].type);
+  const step = direction === "up" ? -1 : 1;
+  for (let neighbor = index + step; neighbor >= 0 && neighbor < tracks.length; neighbor += step) {
+    if (trackSection(tracks[neighbor].type) !== section) continue;
+    const next = [...tracks];
+    next[index] = tracks[neighbor];
+    next[neighbor] = tracks[index];
+    return next;
+  }
+  return tracks;
+}
+
 export function sanitizeTrackLabel(raw: unknown, fallback: string): string {
   if (typeof raw !== "string") return fallback;
   const cleaned = raw.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim();

@@ -102,7 +102,7 @@ import {
   type SlideSession,
 } from "@/lib/timeline-slide";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
-import { defaultTrackLabel, updateTrackMeta } from "@/lib/track-meta";
+import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
@@ -2535,8 +2535,8 @@ export function MultiTrackTimeline({
   };
 
   // Separate video and audio tracks
-  const videoTracks = tracks.filter((t) => t.type === "video");
-  const audioTracks = tracks.filter((t) => t.type === "audio" || t.type === "bgm");
+  const videoTracks = tracks.filter((t) => trackSection(t.type) === "video");
+  const audioTracks = tracks.filter((t) => trackSection(t.type) === "audio");
 
   return (
     <View
@@ -2549,6 +2549,14 @@ export function MultiTrackTimeline({
       {editingTrack && (
         <TrackSettingsModal key={editingTrack.id} colors={colors} track={editingTrack}
           index={tracks.filter(track => track.type === editingTrack.type).indexOf(editingTrack)}
+          reorderInfo={getTrackReorderInfo(tracks, editingTrack.id)}
+          onMoveTrack={direction => {
+            const next = moveTrack(tracks, editingTrack.id, direction);
+            if (next !== tracks) {
+              haptic();
+              onTracksChange(next);
+            }
+          }}
           onClose={() => setEditingId(null)}
           onSave={patch => {
             const next = updateTrackMeta(tracks, editingTrack.id, patch);

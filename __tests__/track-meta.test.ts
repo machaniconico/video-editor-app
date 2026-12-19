@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultTracks, getNextTrackColor } from "../lib/editor-context";
 import {
-  defaultTrackColor, defaultTrackLabel, isValidTrackColor, MAX_TRACK_LABEL_LENGTH,
-  sanitizeTrackLabel, TRACK_COLOR_PALETTE, updateTrackMeta,
+  defaultTrackColor, defaultTrackLabel, getTrackReorderInfo, isValidTrackColor, MAX_TRACK_LABEL_LENGTH,
+  moveTrack, sanitizeTrackLabel, TRACK_COLOR_PALETTE, trackSection, updateTrackMeta,
 } from "../lib/track-meta";
 
 describe("track metadata", () => {
@@ -62,5 +62,76 @@ describe("track metadata", () => {
     expect(original.label).toBe("ビデオ 1");
     expect(updateTrackMeta(next, original.id, { label: "声", color: "bad" })[0]).toMatchObject({ label: "声", color: "#ab1234" });
     expect(updateTrackMeta(next, original.id, { color: "#112233" })[0]).toMatchObject({ label: "台詞", color: "#112233" });
+  });
+});
+
+describe("track reorder", () => {
+  it("groups BGM with audio and reports a single track's section boundaries", () => {
+    expect(trackSection("video")).toBe("video");
+    expect(trackSection("audio")).toBe("audio");
+    expect(trackSection("bgm")).toBe("audio");
+    const tracks = createDefaultTracks("main", 10);
+    const [video, audio] = tracks;
+    for (const track of tracks) {
+      expect(getTrackReorderInfo(tracks, track.id)).toEqual({
+        index: 0, total: 1, canMoveUp: false, canMoveDown: false,
+      });
+    }
+    expect(moveTrack(tracks, video.id, "down")).toBe(tracks);
+    expect(moveTrack(tracks, audio.id, "up")).toBe(tracks);
+  });
+
+  it("reports first and last positions within the section and preserves boundary and missing no-ops", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const };
+    const tracks = [audio, video, bgm];
+    expect(getTrackReorderInfo(tracks, audio.id)).toEqual({
+      index: 0, total: 2, canMoveUp: false, canMoveDown: true,
+    });
+    expect(getTrackReorderInfo(tracks, bgm.id)).toEqual({
+      index: 1, total: 2, canMoveUp: true, canMoveDown: false,
+    });
+    expect(getTrackReorderInfo(tracks, "missing")).toBeNull();
+    expect(moveTrack(tracks, audio.id, "up")).toBe(tracks);
+    expect(moveTrack(tracks, bgm.id, "down")).toBe(tracks);
+    expect(moveTrack(tracks, "missing", "up")).toBe(tracks);
+    expect(moveTrack(tracks, "missing", "down")).toBe(tracks);
+  });
+
+  it("swaps same-section slots across mixed track types and keeps track and clip references", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const, isLocked: true };
+    const secondVideo = { ...video, id: "v2", clips: [] };
+    const before = [video, audio, secondVideo, bgm];
+    const tracks = [...before];
+    const next = moveTrack(tracks, bgm.id, "up");
+    expect(next).not.toBe(tracks);
+    [video, bgm, secondVideo, audio].forEach((track, index) => {
+      expect(next[index]).toBe(track);
+      expect(next[index].clips).toBe(track.clips);
+    });
+    before.forEach((track, index) => expect(tracks[index]).toBe(track));
+
+    const videoMoved = moveTrack(next, video.id, "down");
+    [secondVideo, bgm, video, audio].forEach((track, index) => {
+      expect(videoMoved[index]).toBe(track);
+    });
+  });
+
+  it("moves one position at a time using the latest order", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const, clips: [] };
+    const secondAudio = { ...audio, id: "a2", clips: [] };
+    const tracks = [audio, video, bgm, secondAudio];
+    const firstMove = moveTrack(tracks, audio.id, "down");
+    expect(firstMove).toEqual([bgm, video, audio, secondAudio]);
+    expect(getTrackReorderInfo(firstMove, audio.id)).toEqual({
+      index: 1, total: 3, canMoveUp: true, canMoveDown: true,
+    });
+
+    const secondMove = moveTrack(firstMove, audio.id, "down");
+    expect(secondMove).toEqual([bgm, video, secondAudio, audio]);
+    expect(moveTrack(secondMove, audio.id, "down")).toBe(secondMove);
+    expect(moveTrack(secondMove, audio.id, "up")).toEqual(firstMove);
   });
 });
