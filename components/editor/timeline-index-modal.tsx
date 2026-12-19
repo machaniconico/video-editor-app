@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import type { ThemeColorPalette } from "@/constants/theme";
 import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
@@ -19,22 +19,26 @@ type Props = Parameters<typeof buildTimelineIndex>[0] & {
   colors: ThemeColorPalette;
   onClose: () => void;
   onSelectEntry: (entry: TimelineIndexEntry) => void;
+  onOpenProjectStats?: () => void;
 };
 
-export function TimelineIndexModal({ colors, tracks, textOverlays, markers, onClose, onSelectEntry }: Props) {
+export function TimelineIndexModal({ colors, tracks, textOverlays, markers, onClose, onSelectEntry, onOpenProjectStats }: Props) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [effectsOnly, setEffectsOnly] = useState(false);
+  const [openingStats, setOpeningStats] = useState(false);
   const list = useRef<FlatList<TimelineIndexEntry>>(null);
   const entries = useMemo(() => buildTimelineIndex({ tracks, textOverlays, markers }), [tracks, textOverlays, markers]);
   const results = useMemo(() => filterTimelineIndex(entries, { query, kind, effectsOnly }), [entries, query, kind, effectsOnly]);
   const accent = readableAccentOn(colors.background, colors.primary);
+  const statsAccent = readableAccentOn(colors.surface, colors.primary);
   const updateQuery = (value: string) => {
     setQuery(value);
     list.current?.scrollToOffset({ offset: 0, animated: false });
   };
   return (
-    <Modal visible onRequestClose={onClose} supportedOrientations={["portrait", "landscape"]}>
+    <Modal visible={!openingStats} onRequestClose={onClose}
+      onDismiss={openingStats ? onOpenProjectStats : undefined} supportedOrientations={["portrait", "landscape"]}>
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: Platform.OS === "ios" ? 48 : 16, paddingBottom: 16 }} accessibilityViewIsModal onAccessibilityEscape={onClose}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.body}>
           <View style={s.line}>
@@ -44,6 +48,22 @@ export function TimelineIndexModal({ colors, tracks, textOverlays, markers, onCl
               <MaterialIcons name="close" size={22} color={colors.foreground} />
             </Pressable>
           </View>
+          {onOpenProjectStats && (
+            <Pressable testID="open-project-stats-button" accessibilityRole="button"
+              accessibilityLabel="プロジェクト情報・診断を開く"
+              onPress={() => {
+                Keyboard.dismiss();
+                // Wait for UIKit to finish dismissing the index before presenting the next modal.
+                if (Platform.OS === "ios") setOpeningStats(true);
+                else onOpenProjectStats();
+              }}
+              style={({ pressed }) => [s.statsButton, {
+                backgroundColor: pressed ? colors.background : colors.surface,
+              }]}>
+              <MaterialIcons aria-hidden name="analytics" size={20} color={statsAccent} />
+              <Text style={{ color: statsAccent, fontWeight: "600", flexShrink: 1 }}>プロジェクト情報</Text>
+            </Pressable>
+          )}
           <View style={[s.line, { backgroundColor: colors.surface, borderRadius: 8, paddingLeft: 12 }]}>
             <MaterialIcons name="search" size={20} color={colors.muted} />
             <TextInput accessibilityLabel="タイムラインを検索" placeholder="名前、字幕、メモ、効果で検索"
@@ -111,6 +131,8 @@ const s = StyleSheet.create({
   body: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 12 },
   line: { flexDirection: "row", alignItems: "center" },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  statsButton: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", minHeight: 48,
+    gap: 8, paddingHorizontal: 12, marginBottom: 8, borderRadius: 8 },
   chip: { flexGrow: 1, borderRadius: 8, paddingHorizontal: 6 },
   row: { flexDirection: "row", gap: 12, paddingVertical: 12, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth },
   time: { fontVariant: ["tabular-nums"], fontSize: 15, maxWidth: "40%" },

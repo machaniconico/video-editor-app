@@ -12,6 +12,8 @@ import { launchImageLibraryAsync } from "expo-image-picker";
 
 import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
+import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
+import { computeProjectStats } from "@/lib/project-stats";
 import { appendMarker, projectMarkers } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
@@ -252,9 +254,17 @@ export default function EditorScreen() {
   // Timeline markers
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [markers, setMarkers] = useState<TimelineMarker[]>(initial?.markers ?? []);
   const [markerColor, setMarkerColor] = useState("#FF3B30");
   const [markerLabel, setMarkerLabel] = useState("");
+  const projectStats = useMemo(() => {
+    if (!statsOpen) return null;
+    return computeProjectStats(
+      project ? { ...project, tracks, markers, stickers, textOverlays, adjustmentLayers } : project,
+      { missingMediaCount: missingMedia.length },
+    );
+  }, [statsOpen, project, tracks, markers, stickers, textOverlays, adjustmentLayers, missingMedia.length]);
 
   // Loudness
   const [loudnessTarget, setLoudnessTarget] = useState<LoudnessTarget>(project?.loudnessSettings?.target ?? "streaming");
@@ -1627,13 +1637,17 @@ export default function EditorScreen() {
         canRedo={canRedo}
         goToExport={goToExport}
       />}
-      {indexOpen && (
+      {indexOpen && !statsOpen && (
         <TimelineIndexModal
           colors={colors}
           tracks={tracks}
           textOverlays={textOverlays}
           markers={markers}
           onClose={() => setIndexOpen(false)}
+          onOpenProjectStats={() => {
+            setIndexOpen(false);
+            setStatsOpen(true);
+          }}
           onSelectEntry={entry => {
             seekToTimelineTime(entry.time);
             if (entry.kind === "clip" && entry.trackId && entry.clipId) {
@@ -1642,6 +1656,9 @@ export default function EditorScreen() {
             }
           }}
         />
+      )}
+      {projectStats && (
+        <ProjectStatsModal visible={statsOpen} onClose={() => setStatsOpen(false)} colors={colors} stats={projectStats} />
       )}
     </>
   );
