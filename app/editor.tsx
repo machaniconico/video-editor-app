@@ -547,6 +547,7 @@ export default function EditorScreen() {
   }, [latestProxies, previewIsPlaying]);
 
   // Web keyboard shortcuts, active only while this screen is in front.
+  const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -1320,6 +1321,7 @@ export default function EditorScreen() {
       selectClip(null, tracks, null);
     } : undefined,
     openTimelineIndex: () => setIndexOpen(true),
+    fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
 
@@ -1520,6 +1522,7 @@ export default function EditorScreen() {
     <MultiTrackTimeline
       tracks={tracks}
       totalDuration={timelineTotalDuration}
+      fitZoomTrigger={fitZoomTrigger}
       currentTime={currentPlaybackTime}
       workArea={normalizedWorkArea}
       onMarkIn={handleMarkIn}

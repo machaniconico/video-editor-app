@@ -17,6 +17,7 @@ export interface EditorShortcutActions {
   addMarker?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
+  fitTimelineZoom?: () => void;
   toggleShortcutsHelp?: () => void;
 }
 
@@ -57,6 +58,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
   ] },
   { id: "navigation", title: "ナビゲーション", items: [
     binding("openTimelineIndex", "タイムライン索引", ["K"], true),
+    binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
   ] },
 ];

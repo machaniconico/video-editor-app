@@ -107,8 +107,13 @@ import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
   TIMELINE_LEADING,
+  TIMELINE_ZOOM_BASE_WIDTH,
+  TIMELINE_ZOOM_DEFAULT,
+  TIMELINE_ZOOM_MAX,
+  TIMELINE_ZOOM_MIN,
   clampMoveOffset,
   drawableTrimRoom,
+  fitSecondsPerScreen,
   maxContentWidth,
   rulerMarkTimes,
   snapStaysDrawable,
@@ -129,6 +134,7 @@ interface MultiTrackTimelineProps {
   onClipSelect?: (trackId: string, clipId: string) => void;
   selectedClipId?: string | null;
   isLandscape?: boolean;
+  fitZoomTrigger?: number;
   /** Current playback position in seconds (for playhead display) */
   currentTime?: number;
   /** Text overlays to show on timeline (video category) */
@@ -161,9 +167,8 @@ interface MultiTrackTimelineProps {
 }
 
 // Zoom: continuous seconds-per-screen (not discrete levels)
-const ZOOM_MIN = 3;
-const ZOOM_MAX = 300;
-const ZOOM_PRESETS = [5, 10, 20, 30, 60, 120, 300];
+const ZOOM_PRESETS = [5, 10, 20, TIMELINE_ZOOM_DEFAULT, 60, 120, TIMELINE_ZOOM_MAX];
+const FIT_ZOOM_LABEL = "タイムライン全体を表示";
 const TRACK_ROW_HEIGHT = 54;
 const HANDLE_HIT_SLOP = 20; // extra touch area for handles
 const LONG_PRESS_DELAY = 350;
@@ -479,6 +484,7 @@ export function MultiTrackTimeline({
   onClipSelect,
   selectedClipId,
   isLandscape = false,
+  fitZoomTrigger = 0,
   currentTime = 0,
   textOverlays = [],
   onTextOverlaysChange,
@@ -507,8 +513,8 @@ export function MultiTrackTimeline({
   const nestCandidate = useMemo(() => nestDraft
     ? nestClips(tracks, nestDraft.trackId, nestDraft.ids, { id: nestId.current })
     : null, [tracks, nestDraft]);
-  const [secondsPerScreen, setSecondsPerScreen] = useState(30);
-  const pixelsPerSecond = 300 / secondsPerScreen;
+  const [secondsPerScreen, setSecondsPerScreen] = useState(TIMELINE_ZOOM_DEFAULT);
+  const pixelsPerSecond = TIMELINE_ZOOM_BASE_WIDTH / secondsPerScreen;
   const [slidePreview, setSlidePreview] = useState<{
     session: SlideSession;
     patches: SlidePatches | null;
@@ -528,6 +534,7 @@ export function MultiTrackTimeline({
 
   // Horizontal viewport, which bounds the mounted ruler marks.
   const [viewportWidth, setViewportWidth] = useState(() => Dimensions.get("window").width);
+  const scrollRef = useRef<ScrollView>(null);
   const scrollXRef = useRef(0);
   const scrollListenerRef = useRef<ScrollListener | null>(null);
   const subscribeScroll = useCallback((listener: ScrollListener) => {
@@ -728,8 +735,27 @@ export function MultiTrackTimeline({
   useEffect(() => () => cancelRoll(), [cancelRoll]);
 
   // ---- Zoom controls ----
+  const fitTimelineToWindow = useCallback(() => {
+    setSecondsPerScreen(fitSecondsPerScreen({
+      duration: totalDuration,
+      viewportWidth,
+      leadingWidth: TIMELINE_LEADING,
+    }));
+    scrollRef.current?.scrollTo({ x: 0, animated: false });
+    haptic();
+  }, [haptic, totalDuration, viewportWidth]);
+
+  // The editor can remount the timeline with a counter it has already handled.
+  const previousFitZoomTrigger = useRef(fitZoomTrigger);
+  useEffect(() => {
+    const previous = previousFitZoomTrigger.current;
+    previousFitZoomTrigger.current = fitZoomTrigger;
+    if (fitZoomTrigger > previous) fitTimelineToWindow();
+  }, [fitTimelineToWindow, fitZoomTrigger]);
+
   const zoomIn = () => {
     setSecondsPerScreen((prev) => {
+      if (prev <= ZOOM_PRESETS[0]) return prev;
       const idx = ZOOM_PRESETS.findIndex((v) => v >= prev);
       const newIdx = Math.max(0, (idx <= 0 ? 0 : idx - 1));
       return ZOOM_PRESETS[newIdx];
@@ -773,7 +799,7 @@ export function MultiTrackTimeline({
     if (pinchRef.current.initialDistance === 0) return;
 
     const scale = currentDistance / pinchRef.current.initialDistance;
-    const newZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinchRef.current.initialZoom / scale));
+    const newZoom = Math.max(TIMELINE_ZOOM_MIN, Math.min(TIMELINE_ZOOM_MAX, pinchRef.current.initialZoom / scale));
     setSecondsPerScreen(newZoom);
   };
 
@@ -2632,7 +2658,10 @@ export function MultiTrackTimeline({
           <Pressable onPress={zoomIn} style={({ pressed }) => [st.zoomBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}>
             <Text style={{ color: colors.foreground, fontWeight: "700", fontSize: 16 }}>+</Text>
           </Pressable>
-          <Text style={[st.zoomLabel, { color: colors.muted }]}>{zoomLabel}</Text>
+          <Pressable onPress={fitTimelineToWindow} accessibilityRole="button" accessibilityLabel={FIT_ZOOM_LABEL}
+            style={({ hovered, pressed }) => [st.zoomLabelButton, (hovered || pressed) && { backgroundColor: colors.background }]}>
+            <Text style={[st.zoomLabel, { color: colors.foreground }]}>{zoomLabel}</Text>
+          </Pressable>
           <Pressable onPress={zoomOut} style={({ pressed }) => [st.zoomBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}>
             <Text style={{ color: colors.foreground, fontWeight: "700", fontSize: 16 }}>−</Text>
           </Pressable>
@@ -2646,7 +2675,7 @@ export function MultiTrackTimeline({
         </View>
       )}
 
-      {!multiSelect && areaControls.some(item => item.press) && (
+      {!multiSelect && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.areaRow}
           contentContainerStyle={st.areaControls}>
           {areaControls.map(item => {
@@ -2672,6 +2701,14 @@ export function MultiTrackTimeline({
               {formatWorkAreaDuration(workArea)}
             </Text>
           )}
+          <Pressable testID="timeline-fit-zoom" onPress={fitTimelineToWindow}
+            accessibilityRole="button" accessibilityLabel={FIT_ZOOM_LABEL}
+            style={({ hovered, pressed }) => [st.areaButton, {
+              borderColor: hovered || pressed ? colors.primary : colors.border,
+              backgroundColor: colors.background,
+            }]}>
+            <Text numberOfLines={1} style={[st.areaText, { color: colors.foreground }]}>全体表示</Text>
+          </Pressable>
         </ScrollView>
       )}
 
@@ -2690,6 +2727,7 @@ export function MultiTrackTimeline({
 
       {/* Timeline content */}
       <ScrollView
+        ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={st.scrollH}
@@ -3382,10 +3420,16 @@ const st = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  zoomLabelButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 8,
+  },
   zoomLabel: {
     fontSize: 11,
     fontWeight: "600",
-    minWidth: 32,
     textAlign: "center",
   },
   scrollH: {
@@ -3394,7 +3438,7 @@ const st = StyleSheet.create({
   areaRow: { flexGrow: 0, flexShrink: 0, height: 48 },
   areaControls: { alignItems: "center", gap: 6, paddingHorizontal: 8 },
   areaButton: {
-    height: 44, minWidth: 44, paddingHorizontal: 10, alignItems: "center", justifyContent: "center",
+    minHeight: 44, minWidth: 44, paddingHorizontal: 10, alignItems: "center", justifyContent: "center",
     borderRadius: 8, borderWidth: 1,
   },
   areaText: { fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },

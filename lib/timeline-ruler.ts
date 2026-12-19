@@ -10,6 +10,40 @@ import { computeTimelineDuration, MAX_TIMELINE_SECONDS, sanitizeClipTiming } fro
 export const TIMELINE_LEADING = 120;
 /** The time area is never narrower than this (existing layout). */
 export const TIMELINE_MIN_WIDTH = 300;
+export const TIMELINE_ZOOM_BASE_WIDTH = 300;
+export const TIMELINE_ZOOM_DEFAULT = 30;
+export const TIMELINE_ZOOM_MIN = 3;
+export const TIMELINE_ZOOM_MAX = 300;
+
+/** Fit the project duration in the time area, within the timeline's zoom limits. */
+export function fitSecondsPerScreen({
+  duration,
+  viewportWidth,
+  leadingWidth,
+  trailingPadding = 0,
+  minSeconds = TIMELINE_ZOOM_MIN,
+  maxSeconds = TIMELINE_ZOOM_MAX,
+  baseWidth = TIMELINE_ZOOM_BASE_WIDTH,
+}: {
+  duration: number;
+  viewportWidth: number;
+  leadingWidth: number;
+  trailingPadding?: number;
+  minSeconds?: number;
+  maxSeconds?: number;
+  baseWidth?: number;
+}): number {
+  const min = Number.isFinite(minSeconds) && minSeconds > 0 ? minSeconds : TIMELINE_ZOOM_MIN;
+  const max = Number.isFinite(maxSeconds) && maxSeconds >= min
+    ? maxSeconds
+    : Math.max(min, TIMELINE_ZOOM_MAX);
+  const availableWidth = viewportWidth - leadingWidth - trailingPadding;
+  const valid = Number.isFinite(duration) && duration > 0
+    && Number.isFinite(availableWidth) && availableWidth > 0
+    && Number.isFinite(baseWidth) && baseWidth > 0;
+  const seconds = valid ? (duration / availableWidth) * baseWidth : TIMELINE_ZOOM_DEFAULT;
+  return Math.min(max, Math.max(min, seconds));
+}
 
 /**
  * Native views position and draw in float32 device pixels (Yoga, Android RenderNode, Core

@@ -98,6 +98,26 @@ describe("editor keyboard shortcuts", () => {
     expect(calls()).toEqual([0, 1, 1]);
   });
 
+  it.each([
+    ["MacIntel", cmdZ],
+    ["Win32", ctrlZ],
+  ] as const)("fits with Shift+Z and keeps modified Shift+Z for redo on %s", (platform, redoChord) => {
+    const { press, actions } = setup({ platform });
+    const fitTimelineZoom = vi.fn();
+    Object.assign(actions, { fitTimelineZoom });
+    expect(press({ key: "z" }).preventDefault).not.toHaveBeenCalled();
+    const fitChord = { key: "Z", shiftKey: true };
+    expect(press(fitChord).preventDefault).toHaveBeenCalled();
+    expect(press({ ...fitChord, repeat: true }).preventDefault).toHaveBeenCalled();
+    expect(fitTimelineZoom).toHaveBeenCalledTimes(1);
+    expect(actions.redo).not.toHaveBeenCalled();
+
+    expect(press({ ...redoChord, ...fitChord }).preventDefault).toHaveBeenCalled();
+    expect(actions.redo).toHaveBeenCalledTimes(1);
+    expect(fitTimelineZoom).toHaveBeenCalledTimes(1);
+    expect(actions.undo).not.toHaveBeenCalled();
+  });
+
   it.each<[string, boolean]>([
     ["undo", false],
     ["redo", true],
@@ -248,6 +268,7 @@ const shortcuts = [
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
   ["openTimelineIndex", { key: "K", ctrlKey: true }],
+  ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["toggleShortcutsHelp", { key: "?" }],
   ["toggleShortcutsHelp", { key: "?", shiftKey: true }],
 ] as const;

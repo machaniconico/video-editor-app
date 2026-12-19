@@ -6,6 +6,7 @@ import {
   TIMELINE_LEADING,
   clampMoveOffset,
   drawableTrimRoom,
+  fitSecondsPerScreen,
   maxContentWidth,
   rulerMarkTimes,
   rulerOverscan,
@@ -36,6 +37,45 @@ function query(over: Partial<RulerQuery> & { duration?: number }): RulerQuery {
 }
 
 const xOf = (t: number, pps = PPS) => TIMELINE_LEADING + t * pps;
+
+describe("fitSecondsPerScreen", () => {
+  const viewport = { viewportWidth: 360, leadingWidth: TIMELINE_LEADING };
+
+  it.each([4, 239])("fits a %s-second project across the time area", (duration) => {
+    const seconds = fitSecondsPerScreen({ ...viewport, duration });
+    expect(xOf(duration, 300 / seconds)).toBeCloseTo(viewport.viewportWidth);
+  });
+
+  it("accounts for trailing padding and a custom base width", () => {
+    const seconds = fitSecondsPerScreen({ ...viewport, duration: 55, trailingPadding: 20, baseWidth: 400 });
+    expect(seconds).toBe(100);
+    expect(xOf(55, 400 / seconds)).toBe(340);
+  });
+
+  it.each([[0.2, 3], [900, 300], [Number.MAX_VALUE, 300]])("clamps a %s-second project to %s", (duration, expected) => {
+    expect(fitSecondsPerScreen({ ...viewport, duration })).toBe(expected);
+  });
+
+  it.each([NaN, Infinity, 0, -1])("falls back for an invalid duration (%s)", (duration) => {
+    expect(fitSecondsPerScreen({ ...viewport, duration })).toBe(30);
+  });
+
+  it.each([0, 100, 120, NaN, Infinity])("falls back when the viewport width is unusable (%s)", (viewportWidth) => {
+    expect(fitSecondsPerScreen({ ...viewport, viewportWidth, duration: 60 })).toBe(30);
+  });
+
+  it("uses the zoom limit when only one layout unit is available", () => {
+    expect(fitSecondsPerScreen({ ...viewport, viewportWidth: 121, duration: 2 })).toBe(300);
+  });
+
+  it("honors custom limits for both the fit and fallback", () => {
+    const params = { ...viewport, minSeconds: 40, maxSeconds: 80 };
+    expect(fitSecondsPerScreen({ ...params, duration: 60 })).toBe(75);
+    expect(fitSecondsPerScreen({ ...params, duration: 1 })).toBe(40);
+    expect(fitSecondsPerScreen({ ...params, duration: 100 })).toBe(80);
+    expect(fitSecondsPerScreen({ ...params, duration: 0 })).toBe(40);
+  });
+});
 
 describe("ruler marks", () => {
   it("bounds marks by the viewport, not the duration (300 units / 50-unit spacing)", () => {
