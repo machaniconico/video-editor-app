@@ -237,6 +237,7 @@ const shortcuts = [
   ["markOut", { key: "O" }],
   ["clearWorkArea", { key: "x" }],
   ["toggleWorkAreaLoop", { key: "L" }],
+  ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["addMarker", { key: "M" }],
   ["deleteSelected", { key: "Backspace" }],
@@ -281,6 +282,20 @@ describe("extended editor shortcuts", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("distinguishes Shift+S from S even with Caps Lock", () => {
+    const { press, actions, release } = setup();
+    const splitAtPlayhead = vi.fn();
+    const captureStillFrame = vi.fn();
+    Object.assign(actions, { splitAtPlayhead, captureStillFrame });
+    press({ key: "S" });
+    expect(splitAtPlayhead).toHaveBeenCalledOnce();
+    expect(captureStillFrame).not.toHaveBeenCalled();
+    release("S");
+    press({ key: "s", shiftKey: true });
+    expect(captureStillFrame).toHaveBeenCalledOnce();
+    expect(splitAtPlayhead).toHaveBeenCalledOnce();
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -289,6 +304,8 @@ describe("extended editor shortcuts", () => {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
+    // Without a capture handler Shift+S still belongs to the browser.
+    Object.assign(actions, { captureStillFrame: undefined });
     for (const key of ["S", "M", "Delete", "Backspace", "k"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }

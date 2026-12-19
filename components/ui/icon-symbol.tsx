@@ -20,6 +20,7 @@ const MAPPING = {
   "play.fill": "play-arrow",
   "pause.fill": "pause",
   "scissors": "content-cut",
+  "camera": "photo-camera",
   "camera.filters": "filter",
   "textformat": "text-fields",
   "music.note": "music-note",

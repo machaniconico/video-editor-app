@@ -12,6 +12,7 @@ export interface EditorShortcutActions {
   stepForward?: () => void;
   stepFrameBackward?: () => void;
   stepFrameForward?: () => void;
+  captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   addMarker?: () => void;
   deleteSelected?: () => void;
@@ -47,6 +48,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"]),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),

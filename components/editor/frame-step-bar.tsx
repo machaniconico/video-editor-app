@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
@@ -11,10 +11,17 @@ interface FrameStepBarProps {
   reason: string | null;
   canStepBack: boolean;
   canStepForward: boolean;
+  onCaptureFrame?: () => void;
+  canCaptureFrame?: boolean;
+  isCapturingFrame?: boolean;
   onStep: (direction: -1 | 1) => void;
 }
 
-export function FrameStepBar({ timecode, reason, canStepBack, canStepForward, onStep }: FrameStepBarProps) {
+export function FrameStepBar({
+  timecode, reason, canStepBack, canStepForward, onStep,
+  onCaptureFrame, canCaptureFrame = true, isCapturingFrame = false,
+}: FrameStepBarProps) {
+  const disabled = !canCaptureFrame || isCapturingFrame;
   const colors = useColors();
 
   const renderButton = (label: string, icon: "backward.frame.fill" | "forward.frame.fill", enabled: boolean, direction: -1 | 1) => (
@@ -42,6 +49,7 @@ export function FrameStepBar({ timecode, reason, canStepBack, canStepForward, on
         {/* Not a live region: it changes with every frame during playback. */}
         <Text
           accessibilityLabel={timecode ? `タイムコード ${timecode}` : "タイムコードは表示できません"}
+          adjustsFontSizeToFit
           style={[st.timecode, { color: timecode ? colors.foreground : colors.muted }]}
           numberOfLines={1}
         >
@@ -57,6 +65,24 @@ export function FrameStepBar({ timecode, reason, canStepBack, canStepForward, on
         </Text>
       </View>
       {renderButton("次のフレーム", "forward.frame.fill", canStepForward, 1)}
+      {onCaptureFrame && (
+        <Pressable
+          testID="editor-capture-frame-button"
+          accessibilityRole="button"
+          accessibilityLabel="現在フレームを静止画保存"
+          accessibilityState={{ disabled, busy: isCapturingFrame }}
+          disabled={disabled}
+          onPress={onCaptureFrame}
+          style={({ pressed }) => [
+            st.button,
+            { borderColor: colors.border, backgroundColor: pressed ? colors.border : "transparent" },
+            disabled && !isCapturingFrame && st.disabled,
+          ]}
+        >
+          {isCapturingFrame ? <ActivityIndicator color={colors.foreground} />
+            : <IconSymbol name="camera" size={22} color={colors.foreground} />}
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -66,7 +92,7 @@ const st = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 12,
+    gap: 8,
     borderTopWidth: 0.5,
     paddingHorizontal: 12,
     paddingVertical: 2,
@@ -83,10 +109,11 @@ const st = StyleSheet.create({
   disabled: {
     opacity: 0.35,
   },
-  // Fixed basis: the buttons must not move when the text under the timecode changes.
+  // Bound the readout: the buttons must not move when the text under the timecode changes.
   readout: {
-    width: 200,
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 120,
+    maxWidth: 180,
     alignItems: "center",
   },
   timecode: {

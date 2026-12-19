@@ -30,6 +30,8 @@ import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/time
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
+import { captureStillFrameToLibrary, resolveStillFrameFallbackSource } from "@/lib/still-frame";
+import { frameIndexAt } from "@/lib/preview/paused-frame";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
 import { MissingMediaBanner } from "@/components/editor/missing-media-banner";
 import { buildRelinkSyncPayload, collectProjectMediaRefs, defaultCheckMediaExists, detectMissingMedia, pickReplacementMedia, type MediaRef } from "@/lib/media-relink";
@@ -981,6 +983,50 @@ export default function EditorScreen() {
     splitCompare ? gradedPreviewProject ?? previewProject : previewProject, currentPlaybackTime, previewIsPlaying,
     effectivePlayerState.videoHidden, nativePreview, { includeLook: splitCompare },
   );
+  const [isCapturingFrame, setIsCapturingFrame] = useState(false);
+  const captureBusy = useRef(false);
+  const activeProjectId = useRef(project?.id);
+  activeProjectId.current = project?.id;
+  const handleCaptureStillFrame = async () => {
+    if (!project || captureBusy.current) return;
+    captureBusy.current = true;
+    setIsCapturingFrame(true);
+    try {
+      // While scrubbing the preview can still show the previous request.
+      const pausedImageUri = pausedImage && pausedImage.frameIndex === frameIndexAt(currentPlaybackTime, EDITOR_FPS, timelineTotalDuration)
+        ? pausedImage.uri : null;
+      const result = await captureStillFrameToLibrary({
+        projectTitle: project.title, currentTime: currentPlaybackTime, pausedImageUri,
+        fallbackSource: pausedImageUri ? null : resolveStillFrameFallbackSource(tracks, currentPlaybackTime, project.videoUri),
+      });
+      if (Platform.OS === "web") {
+        window.alert(result.ok ? `静止画のダウンロードを開始しました。\n${result.filename}` : result.message);
+        return;
+      }
+      if (!result.ok) {
+        Alert.alert("静止画を保存できませんでした", result.message);
+        return;
+      }
+      const Sharing = await import("expo-sharing").catch(() => null);
+      const canShare = Sharing && result.assetUri.startsWith("file:") && await Sharing.isAvailableAsync().catch(() => false);
+      const destination = result.albumFailed ? "写真（アルバムへの追加はできませんでした）" : "写真 / VideoEdit Pro";
+      Alert.alert("静止画を保存しました", `${result.filename}\n保存先　${destination}`, [
+        { text: "OK" },
+        ...(Sharing && canShare ? [{ text: "共有", onPress: () => {
+          void Sharing.shareAsync(result.assetUri).catch(() => Alert.alert("静止画を共有できませんでした"));
+        } }] : []),
+        { text: "サムネイルに設定", onPress: () => {
+          if (activeProjectId.current === project.id) {
+            dispatch({ type: "SYNC_CURRENT_PROJECT", payload: { thumbnailUri: result.assetUri } });
+          }
+        } },
+      ]);
+    } finally {
+      captureBusy.current = false;
+      setIsCapturingFrame(false);
+    }
+  };
+
   const beforePausedImage = useEditorPausedFrame(
     splitCompare ? bypassedPreviewProject : null, currentPlaybackTime, previewIsPlaying,
     effectivePlayerState.videoHidden, nativePreview, { includeLook: false },
@@ -1253,6 +1299,7 @@ export default function EditorScreen() {
   };
 
   shortcutActions.current = project ? {
+    captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     togglePlay, undo, redo, canUndo, canRedo,
@@ -1462,6 +1509,9 @@ export default function EditorScreen() {
           ? nativeDurationSec === null || currentPlaybackTime < nativeDurationSec - 1 / REALTIME_PREVIEW_SETTINGS.fps
           : !!transportMap && adjacentFrame(transportMap, currentPlaybackTime, 1) !== null
       }
+      onCaptureFrame={handleCaptureStillFrame}
+      canCaptureFrame={!!pausedImage || !!project.videoUri || tracks.some(t => t.type === "video" && !t.isHidden && t.clips.length > 0)}
+      isCapturingFrame={isCapturingFrame}
       onStep={stepFrame}
     />
   );
