@@ -1,5 +1,8 @@
 export interface EditorShortcutActions {
   togglePlay: () => void;
+  shuttleReverse?: () => void;
+  shuttleStop?: () => void;
+  shuttleForward?: () => void;
   markIn?: () => void;
   markOut?: () => void;
   clearWorkArea?: () => void;
@@ -40,6 +43,9 @@ function binding(id: ActionId, label: string, keys: string[], modifier = false, 
 export const EDITOR_SHORTCUT_GROUPS = [
   { id: "playback", title: "再生・シーク", items: [
     binding("togglePlay", "再生・一時停止", [" "]),
+    binding("shuttleReverse", "逆方向シャトル再生", ["J"]),
+    binding("shuttleStop", "シャトル停止", ["K"]),
+    binding("shuttleForward", "順方向シャトル再生", ["L"]),
     binding("stepBackward", "1秒戻る", ["ArrowLeft"]),
     binding("stepForward", "1秒進む", ["ArrowRight"]),
     binding("stepFrameBackward", "1フレーム戻る", ["ArrowLeft"], false, true),
@@ -47,7 +53,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("markIn", "イン点を設定", ["I"]),
     binding("markOut", "アウト点を設定", ["O"]),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
-    binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"]),
+    binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),

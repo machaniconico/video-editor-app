@@ -38,6 +38,7 @@ type EditorPlaybackOptions = {
   tracks: TimelineTrack[];
   currentPlaybackTime?: number;
   setCurrentPlaybackTime: Dispatch<SetStateAction<number>>;
+  shuttleMultiplier?: 1 | 2 | 4;
   /**
    * True while the realtime native preview is shown (SPEC 3A §10): position polling, trim seeks
    * and rate changes stop and the expo player is muted. False keeps the previous behavior.
@@ -46,7 +47,8 @@ type EditorPlaybackOptions = {
 };
 
 export function useEditorPlayback({
-  player, isPlaying, transport, project, tracks, currentPlaybackTime = 0, setCurrentPlaybackTime, suspended = false,
+  player, isPlaying, transport, project, tracks, currentPlaybackTime = 0, setCurrentPlaybackTime,
+  shuttleMultiplier = 1, suspended = false,
 }: EditorPlaybackOptions) {
   // Read by the trim effect without re-running it when suspension ends.
   const suspendedRef = useRef(suspended);
@@ -106,21 +108,25 @@ export function useEditorPlayback({
     activeVideoClipIdRef.current = id;
     setActiveVideoClipId(id);
   }, []);
-  const playbackRate = useMemo(() => {
+  const clipPlaybackRate = useMemo(() => {
     const videoTrack = tracks.find((t) => t.type === "video" && !t.isHidden);
     return activeClipPlaybackRate(videoTrack?.clips ?? [], activeVideoClipId, effectivePlayerState.speed);
   }, [tracks, activeVideoClipId, effectivePlayerState.speed]);
+  const playbackRate = shuttleMultiplier === 1 ? clipPlaybackRate
+    : Math.min(16, Math.max(0.25, clipPlaybackRate * shuttleMultiplier));
 
   // A clip rate the preview refused (it then plays at 1x). Only the preview changes: the stored
   // clip speed is never touched.
-  const [rateRefusal, setRateRefusal] = useState<{ player: typeof player; rate: number } | null>(null);
+  const [rateRefusal, setRateRefusal] = useState<{
+    player: typeof player; rate: number; multiplier: typeof shuttleMultiplier;
+  } | null>(null);
 
   // Apply speed changes to player (rate of the clip being played)
   useEffect(() => {
     if (suspended || !player || !Number.isFinite(playbackRate) || playbackRate <= 0) return;
     // On iOS, assigning playbackRate sets AVPlayer.rate and starts a paused player, so only
     // assign while playing. isPlaying is always scoped to the current player instance.
-    let assignPlayer = false;
+    let assignPlayer = Platform.OS === "web";
     if (isPlaying) {
       try {
         assignPlayer = Platform.OS !== "ios" || player.playing;
@@ -134,8 +140,8 @@ export function useEditorPlayback({
       playbackRate,
       { platform: Platform.OS, accepts: webAcceptsRate },
     );
-    setRateRefusal(applied ? null : { player, rate: playbackRate });
-  }, [player, isPlaying, playbackRate, getWebVideoElement, suspended]);
+    setRateRefusal(applied ? null : { player, rate: playbackRate, multiplier: shuttleMultiplier });
+  }, [player, isPlaying, playbackRate, shuttleMultiplier, getWebVideoElement, suspended]);
 
   const applyPreviewVolume = useCallback(() => {
     if (!player) return;
@@ -251,7 +257,10 @@ export function useEditorPlayback({
     () => resolveTiming(tracks, project?.videoUri ?? "", loadedSource ?? { ready: false, failed: false, duration: 0 }),
     [tracks, project?.videoUri, loadedSource],
   );
-  const timing = gateTimingByPreviewRate(resolvedTiming, rateRefusal?.player === player ? rateRefusal.rate : null);
+  const currentRefusal = rateRefusal?.player === player ? rateRefusal : null;
+  const timing = gateTimingByPreviewRate(resolvedTiming, currentRefusal?.multiplier === 1 ? currentRefusal.rate : null);
+  const shuttleRateRefused = shuttleMultiplier > 1 && currentRefusal?.multiplier === shuttleMultiplier
+    && currentRefusal.rate === playbackRate;
   const timingMap = timing.map;
 
   // A held seek target is only valid for this project, player and mapping, and only while paused.
@@ -451,17 +460,18 @@ export function useEditorPlayback({
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    if (isPlaying) {
+    const video = getWebVideoElement();
+    if (video ? !video.paused : isPlaying) {
       player.pause();
     } else {
       transport.cancel();
       player.play();
     }
-  }, [isPlaying, player, transport]);
+  }, [isPlaying, player, transport, getWebVideoElement]);
 
   return {
     applyPreviewVolume,
     effectivePlayerState, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
-    transportMap, timing, timeUnreadable, seekToStart, seekToTimelineTime, stepFrame, togglePlay,
+    transportMap, timing, timeUnreadable, shuttleRateRefused, seekToStart, seekToTimelineTime, stepFrame, togglePlay,
   };
 }

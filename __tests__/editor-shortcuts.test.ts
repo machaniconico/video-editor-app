@@ -256,7 +256,10 @@ const shortcuts = [
   ["markIn", { key: "i" }],
   ["markOut", { key: "O" }],
   ["clearWorkArea", { key: "x" }],
-  ["toggleWorkAreaLoop", { key: "L" }],
+  ["shuttleReverse", { key: "j" }],
+  ["shuttleStop", { key: "K" }],
+  ["shuttleForward", { key: "l" }],
+  ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["toggleClipDisabled", { key: "d" }],
@@ -319,16 +322,38 @@ describe("extended editor shortcuts", () => {
     expect(splitAtPlayhead).toHaveBeenCalledOnce();
   });
 
+  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
+    "keeps L, Shift+L, K and modified K independent on %s", (platform, modifier) => {
+      const { actions, press } = setup({ platform });
+      const shuttleForward = vi.fn();
+      const toggleWorkAreaLoop = vi.fn();
+      const shuttleStop = vi.fn();
+      const openTimelineIndex = vi.fn();
+      Object.assign(actions, { shuttleForward, toggleWorkAreaLoop, shuttleStop, openTimelineIndex });
+      const counts = () => [shuttleForward, toggleWorkAreaLoop, shuttleStop, openTimelineIndex]
+        .map(action => action.mock.calls.length);
+
+      press({ key: "L" });
+      expect(counts()).toEqual([1, 0, 0, 0]);
+      press({ key: "l", shiftKey: true });
+      expect(counts()).toEqual([1, 1, 0, 0]);
+      press({ key: "k" });
+      expect(counts()).toEqual([1, 1, 1, 0]);
+      press({ key: "K", ...modifier });
+      expect(counts()).toEqual([1, 1, 1, 1]);
+    },
+  );
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
     for (const [id] of shortcuts) Object.assign(actions, { [id]: run });
-    for (const key of ["s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?"]) {
+    for (const key of ["j", "l", "s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?"]) {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
     // Without a capture handler Shift+S still belongs to the browser.
-    Object.assign(actions, { captureStillFrame: undefined });
+    Object.assign(actions, { captureStillFrame: undefined, shuttleStop: undefined });
     for (const key of ["S", "M", "Delete", "Backspace", "k"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }
@@ -356,5 +381,6 @@ describe("extended editor shortcuts", () => {
       for (const key of [...keysApple, ...keysOther]) expect(key.trim()).toBeTruthy();
     }
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
+    expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });
   });
 });

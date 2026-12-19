@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { useColors } from "@/hooks/use-colors";
+import { readableAccentOn } from "@/lib/editor-layout";
 import { EDITOR_FPS } from "@/lib/editor-timing";
 
 interface FrameStepBarProps {
@@ -9,6 +10,7 @@ interface FrameStepBarProps {
   timecode: string | null;
   /** Why timing is unavailable. */
   reason: string | null;
+  shuttleLabel?: string | null;
   canStepBack: boolean;
   canStepForward: boolean;
   onCaptureFrame?: () => void;
@@ -18,11 +20,14 @@ interface FrameStepBarProps {
 }
 
 export function FrameStepBar({
-  timecode, reason, canStepBack, canStepForward, onStep,
+  timecode, reason, shuttleLabel, canStepBack, canStepForward, onStep,
   onCaptureFrame, canCaptureFrame = true, isCapturingFrame = false,
 }: FrameStepBarProps) {
   const disabled = !canCaptureFrame || isCapturingFrame;
   const colors = useColors();
+  const showShuttle = !reason && !!shuttleLabel;
+  const captionColor = showShuttle ? readableAccentOn(colors.surface, colors.primary)
+    : reason ? colors.warning : colors.foreground;
 
   const renderButton = (label: string, icon: "backward.frame.fill" | "forward.frame.fill", enabled: boolean, direction: -1 | 1) => (
     <Pressable
@@ -58,10 +63,10 @@ export function FrameStepBar({
         {/* The reason replaces the caption instead of adding a line, so the timeline does not jump. */}
         <Text
           accessibilityLiveRegion="polite"
-          style={[st.caption, { color: reason ? colors.warning : colors.foreground }]}
-          numberOfLines={2}
+          style={[st.caption, { color: captionColor }, showShuttle && st.shuttleCaption]}
+          numberOfLines={reason ? 2 : 1}
         >
-          {reason ?? `タイムライン ${EDITOR_FPS} fps`}
+          {reason || shuttleLabel || `タイムライン ${EDITOR_FPS} fps`}
         </Text>
       </View>
       {renderButton("次のフレーム", "forward.frame.fill", canStepForward, 1)}
@@ -124,6 +129,10 @@ const st = StyleSheet.create({
   },
   caption: {
     fontSize: 11,
+    lineHeight: 15,
     textAlign: "center",
+  },
+  shuttleCaption: {
+    fontWeight: "700",
   },
 });

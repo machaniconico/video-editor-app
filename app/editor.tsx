@@ -70,7 +70,8 @@ import { DEFAULT_COLOR_ADJUSTMENTS, useEditor, type BeatMarker, type ColorAdjust
 import { PORTRAIT_LAYOUT_DEFAULTS, computePortraitLayoutBudget } from "@/lib/editor-layout";
 import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyFromTracks, mirrorProjectUpdates, pickSyncFields, stagedEditsOverwrittenBy, transitionPanelState, type EditorLocalState, type SyncFields } from "@/lib/editor-sync";
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
-import { EDITOR_FPS, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
+import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
+import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
@@ -374,6 +375,9 @@ export default function EditorScreen() {
   });
   // Frame stepping / timeline seeking (rules: lib/editor-timing.ts)
   const [transport] = useState(() => createFrameTransport());
+  const [shuttleRate, setShuttleRate] = useState<ShuttleRate>(0);
+  const shuttleRateRef = useRef<ShuttleRate>(0);
+  const reverseShuttleTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const initializePreviewRef = useRef<(() => void) | null>(null);
 
@@ -496,11 +500,12 @@ export default function EditorScreen() {
   }, [compareMode, realtimeController]);
   const {
     effectivePlayerState, applyPreviewVolume, getWebVideoElement, activeVideoClipIdRef, slipSeekRef,
-    transportMap, timing, timeUnreadable, seekToStart,
+    transportMap, timing, timeUnreadable, shuttleRateRefused, seekToStart,
     seekToTimelineTime: seekFallback, stepFrame: stepFallback, togglePlay: toggleFallback,
   } = useEditorPlayback({
     player, isPlaying, transport, project: playbackProject, tracks: previewTracks,
     currentPlaybackTime, setCurrentPlaybackTime, suspended: nativePreview,
+    shuttleMultiplier: shuttleRate === 2 || shuttleRate === 4 ? shuttleRate : 1,
   });
   initializePreviewRef.current = () => {
     if (nativePreview) return;
@@ -508,7 +513,7 @@ export default function EditorScreen() {
     // Keep a frame step or seek already performed on this player.
     if (!transport.hasSought(player)) seekToStart({ delayedInit: true });
   };
-  const { isPlaying: previewIsPlaying, seekToTimelineTime, stepFrame, togglePlay: toggleTransport } = useRoutedTransport({
+  const { isPlaying: previewIsPlaying, seekToTimelineTime: seekTransport, stepFrame: stepTransport, togglePlay: toggleTransport } = useRoutedTransport({
     realtime, routing, player, transport, fallbackIsPlaying: isPlaying, currentPlaybackTime, setCurrentPlaybackTime,
     fallback: { togglePlay: toggleFallback, seekToTimelineTime: seekFallback, stepFrame: stepFallback },
   });
@@ -517,21 +522,97 @@ export default function EditorScreen() {
   const timelineTotalDuration = rulerTimelineDuration(tracks, project?.duration ?? 0);
   const normalizedWorkArea = useMemo(() => normalizeWorkArea(project?.workArea, timelineTotalDuration),
     [project?.workArea, timelineTotalDuration]);
+  const loopArea = normalizedWorkArea?.loop ? normalizedWorkArea : undefined;
+  const reverseShuttleTarget = useRef({ seek: seekTransport, minTime: 0, maxTime: 0, loop: false });
+  reverseShuttleTarget.current = {
+    seek: seekTransport,
+    minTime: loopArea?.inPoint ?? 0,
+    maxTime: loopArea?.outPoint ?? timelineTotalDuration,
+    loop: !!loopArea,
+  };
+  const clearReverseShuttle = useCallback(() => {
+    if (reverseShuttleTimer.current === null) return;
+    clearInterval(reverseShuttleTimer.current);
+    reverseShuttleTimer.current = null;
+  }, []);
+  const resetShuttle = useCallback(() => {
+    clearReverseShuttle();
+    shuttleRateRef.current = stopShuttle();
+    setShuttleRate(shuttleRateRef.current);
+  }, [clearReverseShuttle]);
+  useEffect(() => {
+    resetShuttle();
+    return clearReverseShuttle;
+  }, [player, project?.id, resetShuttle, clearReverseShuttle]);
+
+  const seekToTimelineTime = useCallback((time: number) => {
+    resetShuttle();
+    seekTransport(time);
+  }, [resetShuttle, seekTransport]);
+  const stepFrame = useCallback((direction: -1 | 1) => {
+    resetShuttle();
+    stepTransport(direction);
+  }, [resetShuttle, stepTransport]);
+
   const lastLoopSeek = useRef(-Infinity);
   const previousPlayingTime = useRef<number | null>(null);
-  const togglePlay = useCallback(() => {
-    if (!previewIsPlaying) {
+  const isTransportPlaying = useCallback(() => {
+    const video = getWebVideoElement();
+    return video ? !video.paused : previewIsPlaying;
+  }, [getWebVideoElement, previewIsPlaying]);
+  const toggleWorkAreaPlayback = useCallback(() => {
+    if (!isTransportPlaying()) {
       const start = workAreaPlaybackStartTime(normalizedWorkArea, currentPlaybackTime);
       if (start !== null) {
         lastLoopSeek.current = Date.now();
-        seekToTimelineTime(start);
+        seekTransport(start);
       }
     }
     toggleTransport();
-  }, [previewIsPlaying, normalizedWorkArea, currentPlaybackTime, seekToTimelineTime, toggleTransport]);
+  }, [isTransportPlaying, normalizedWorkArea, currentPlaybackTime, seekTransport, toggleTransport]);
+  const togglePlay = useCallback(() => {
+    resetShuttle();
+    toggleWorkAreaPlayback();
+  }, [resetShuttle, toggleWorkAreaPlayback]);
+
+  const handleShuttleStop = () => {
+    if (previewIsPlaying) toggleTransport();
+    else player.pause(); // Cancel a Web play request awaiting its event.
+    resetShuttle();
+  };
+  const applyShuttle = (rate: ShuttleRate) => {
+    if (rate === 0) {
+      handleShuttleStop();
+      return;
+    }
+    shuttleRateRef.current = rate;
+    setShuttleRate(rate);
+    if (rate > 0) {
+      clearReverseShuttle();
+      if (!isTransportPlaying()) toggleWorkAreaPlayback();
+      return;
+    }
+    if (reverseShuttleTimer.current !== null) return;
+    player.pause();
+    // Keep a continuous timeline position even when the preview rounds a seek to the last frame.
+    let time = currentPlaybackTime;
+    let lastTick = performance.now();
+    reverseShuttleTimer.current = setInterval(() => {
+      const now = performance.now();
+      const target = reverseShuttleTarget.current;
+      const next = advanceReverseShuttle(Math.min(time, target.maxTime), shuttleRateRef.current,
+        (now - lastTick) / 1000, target);
+      lastTick = now;
+      time = next.time;
+      target.seek(time);
+      if (next.stop) resetShuttle();
+    }, 60);
+  };
+  const handleShuttleForward = () => applyShuttle(stepShuttleForward(shuttleRateRef.current));
+  const handleShuttleReverse = () => applyShuttle(stepShuttleReverse(shuttleRateRef.current));
 
   useEffect(() => {
-    if (!previewIsPlaying || !normalizedWorkArea?.loop) {
+    if (!previewIsPlaying || shuttleRateRef.current < 0 || !normalizedWorkArea?.loop) {
       previousPlayingTime.current = null;
       lastLoopSeek.current = -Infinity;
       return;
@@ -546,8 +627,8 @@ export default function EditorScreen() {
     const target = wrapped ? inPoint : shouldLoopWorkArea(normalizedWorkArea, currentPlaybackTime, epsilon);
     if (target === null || Date.now() - lastLoopSeek.current < 80) return;
     lastLoopSeek.current = Date.now();
-    seekToTimelineTime(target);
-  }, [previewIsPlaying, normalizedWorkArea, currentPlaybackTime, seekToTimelineTime]);
+    seekTransport(target);
+  }, [previewIsPlaying, normalizedWorkArea, currentPlaybackTime, seekTransport]);
 
   // Both preview engines can rebuild on a source change. Restore the paused timeline position
   // after the player's initial seek without dispatching an edit.
@@ -555,9 +636,9 @@ export default function EditorScreen() {
   useEffect(() => {
     if (previousProxies.current !== proxies) {
       previousProxies.current = proxies;
-      if (!previewIsPlaying && currentPlaybackTime > 0) seekToTimelineTime(currentPlaybackTime);
+      if (!previewIsPlaying && currentPlaybackTime > 0) seekTransport(currentPlaybackTime);
     }
-  }, [proxies, previewIsPlaying, currentPlaybackTime, seekToTimelineTime]);
+  }, [proxies, previewIsPlaying, currentPlaybackTime, seekTransport]);
   useEffect(() => {
     setProxies(applied => nextPreviewProxies(applied, latestProxies, previewIsPlaying));
   }, [latestProxies, previewIsPlaying]);
@@ -568,8 +649,12 @@ export default function EditorScreen() {
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "web") return;
-      return listenForEditorShortcuts(window, () => shortcutActions.current);
-    }, [])
+      const unsubscribe = listenForEditorShortcuts(window, () => shortcutActions.current);
+      return () => {
+        unsubscribe();
+        resetShuttle();
+      };
+    }, [resetShuttle])
   );
 
   // Portrait vertical budget: the preview keeps a guaranteed height, the panel and the timeline
@@ -753,9 +838,10 @@ export default function EditorScreen() {
   const wasPreviewPlayingRef = useRef(previewIsPlaying);
   useEffect(() => {
     const wasPlaying = wasPreviewPlayingRef.current;
-    wasPreviewPlayingRef.current = previewIsPlaying;
     if (shouldExitSplitOnPlay(compareMode, wasPlaying, previewIsPlaying)) setCompareMode("off");
-  }, [compareMode, previewIsPlaying]);
+    if (shouldResetShuttleOnPause(wasPlaying, previewIsPlaying, shuttleRateRef.current)) resetShuttle();
+    wasPreviewPlayingRef.current = previewIsPlaying;
+  }, [compareMode, previewIsPlaying, resetShuttle]);
 
   const cutSilence = useCallback((source: TimelineClip, ranges: TimeRange[], syncAllTracks: boolean) => {
     const current = latestLocal.current;
@@ -1330,6 +1416,7 @@ export default function EditorScreen() {
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
+    shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,
     stepBackward: () => seekBy(-1),
     stepForward: () => seekBy(1),
@@ -1532,7 +1619,8 @@ export default function EditorScreen() {
   const frameStepBar = !isFullscreenPreview && (
     <FrameStepBar
       timecode={transportMap ? formatTimecode(displayFrame(transportMap, currentPlaybackTime)) : null}
-      reason={nativePreview ? null : timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : null)}
+      reason={nativePreview ? null : timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : shuttleRateRefused ? PREVIEW_RATE_REFUSED : null)}
+      shuttleLabel={formatShuttleLabel(shuttleRate)}
       canStepBack={nativePreview ? currentPlaybackTime > 0 : !!transportMap && adjacentFrame(transportMap, currentPlaybackTime, -1) !== null}
       canStepForward={
         nativePreview
