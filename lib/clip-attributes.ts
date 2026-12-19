@@ -1,3 +1,4 @@
+import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { compoundSpeedRange } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
@@ -112,6 +113,7 @@ export function pasteAttributesToTracks(
   const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
   if (!targetClipIds.size || !selectedCategories.length) return unchanged;
   const result = tracks.map((track) => {
+    if (isTrackLocked(track)) return track;
     const allowed = selectedCategories.filter((key) => supportsAttribute(track.type, key));
     if (!allowed.length) return track;
     const before = updatedCount;

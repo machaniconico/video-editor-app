@@ -97,6 +97,7 @@ import {
   type SlidePatches,
   type SlideSession,
 } from "@/lib/timeline-slide";
+import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
   TIMELINE_LEADING,
@@ -194,6 +195,7 @@ const BODY_TRIM_DRAG_THRESHOLD = 8;
 // Vertical touch pans still scroll; sideways ones reach the trim drag
 const WEB_BODY_TRIM_STYLE = { touchAction: "pan-y", userSelect: "none", cursor: "ew-resize" };
 const SLIP_BLOCK_MESSAGES: Record<SlipBlockReason, string> = {
+  locked: "トラックのロックを解除してください",
   missing: "クリップをタップして選択してください",
   "no-source": "素材がないため対象外です",
   reversed: "逆再生のクリップは対象外です",
@@ -652,6 +654,7 @@ export function MultiTrackTimeline({
     gesture.detach();
     setRipple(null);
     if (!commit || !gesture.patches) return;
+    if (isTrackLocked(tracksRef.current.find(t => t.id === gesture.session.trackId))) return;
     const next = applyRippleTrim(tracksRef.current, gesture.session, gesture.patches);
     if (next) onTracksChangeRef.current(next);
     else setTrimNotice(RIPPLE_STALE_MESSAGE);
@@ -699,6 +702,7 @@ export function MultiTrackTimeline({
     if (!session) return;
     cancelRoll();
     if (!session.projection) return; // no net movement
+    if (isTrackLocked(tracksRef.current.find(t => t.id === session.pair.trackId))) return;
     const next = applyRoll(tracksRef.current, session.pair, session.projection);
     if (next) onTracksChangeRef.current(next);
     else setTrimNotice(ROLL_STALE_MESSAGE);
@@ -847,9 +851,11 @@ export function MultiTrackTimeline({
 
   const removeTrack = (trackId: string) => {
     const track = tracks.find((t) => t.id === trackId);
-    if (!track) return;
+    if (!track || isTrackLocked(track)) return;
     const doRemove = () => {
-      onTracksChange(tracks.filter((t) => t.id !== trackId));
+      const latest = tracksRef.current;
+      if (isTrackLocked(latest.find(t => t.id === trackId))) return;
+      onTracksChangeRef.current(latest.filter((t) => t.id !== trackId));
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     };
     if (Platform.OS === "web") {
@@ -892,7 +898,7 @@ export function MultiTrackTimeline({
   const cutClip = (trackId: string, clipId: string) => {
     const track = tracks.find((t) => t.id === trackId);
     const clip = track?.clips.find((c) => c.id === clipId);
-    if (!track || !clip) return;
+    if (!track || !clip || isTrackLocked(track)) return;
 
     setClipboard({ clip: { ...clip }, trackType: track.type, operation: "cut" });
     // Remove the clip from the track
@@ -918,7 +924,7 @@ export function MultiTrackTimeline({
     const track = tracks.find((t) => t.id === trackId);
     if (!track) return;
     // Only paste to same type of track
-    if (track.type !== clipboard.trackType) return;
+    if (isTrackLocked(track) || track.type !== clipboard.trackType) return;
 
     const newClip: TimelineClip = {
       ...clipboard.clip,
@@ -1215,8 +1221,8 @@ export function MultiTrackTimeline({
     const drag = dragRef.current;
     if (drag.mode !== "trim-left" && drag.mode !== "trim-right") return;
 
-    onTracksChange(tracks.map((t) => {
-      if (t.id !== drag.trackId) return t;
+    onTracksChangeRef.current(tracksRef.current.map((t) => {
+      if (t.id !== drag.trackId || isTrackLocked(t)) return t;
       return {
         ...t,
         clips: t.clips.map((c) => {
@@ -1241,7 +1247,7 @@ export function MultiTrackTimeline({
     setTrimLeftDelta(0);
     setTrimRightDelta(0);
     setSnapPatch(null);
-  }, [tracks, trimLeftDelta, trimRightDelta, snapPatch, onTracksChange]);
+  }, [trimLeftDelta, trimRightDelta, snapPatch]);
 
   // ---- Web pointer events for trim dragging ----
   useEffect(() => {
@@ -1342,8 +1348,8 @@ export function MultiTrackTimeline({
       maxDrawnTimeRef.current,
     );
 
-    onTracksChange(tracks.map((t) => {
-      if (t.id !== drag.trackId) return t;
+    onTracksChangeRef.current(tracksRef.current.map((t) => {
+      if (t.id !== drag.trackId || isTrackLocked(t)) return t;
       return {
         ...t,
         clips: t.clips.map((c) =>
@@ -1435,7 +1441,7 @@ export function MultiTrackTimeline({
     if (!patch) return;
     const latest = bodyTrimLatest.current;
     const exists = latest.tracks.some((track) =>
-      track.id === session.trackId && track.clips.some((clip) => clip.id === session.clipId));
+      track.id === session.trackId && !isTrackLocked(track) && track.clips.some((clip) => clip.id === session.clipId));
     if (!exists) return;
     latest.onTracksChange(latest.tracks.map((track) => track.id !== session.trackId ? track : {
       ...track,
@@ -1841,7 +1847,32 @@ export function MultiTrackTimeline({
     }
   };
 
+  const renderLockButton = (track: TimelineTrack) => {
+    const locked = isTrackLocked(track);
+    return (
+      <Pressable
+        testID={`track-lock-${track.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={locked ? "トラックのロックを解除" : "トラックをロック"}
+        accessibilityState={{ selected: locked }}
+        hitSlop={{ top: 4, bottom: 1, left: 4, right: 4 }}
+        onPress={() => {
+          haptic();
+          onTracksChange(toggleTrackLock(tracks, track.id));
+        }}
+        style={({ pressed }) => [
+          st.trackCtrlBtn,
+          locked && { backgroundColor: `${colors.warning}30` },
+          pressed && { opacity: 0.6 },
+        ]}
+      >
+        <IconSymbol name={locked ? "lock.fill" : "lock.open"} size={14} color={locked ? colors.warning : colors.muted} />
+      </Pressable>
+    );
+  };
+
   const renderClip = (track: TimelineTrack, clip: TimelineClip) => {
+    const locked = isTrackLocked(track);
     // Clip IDs can repeat across tracks.
     const isSelected = multiSelect ? !!multiSelect.selection.get(track.id)?.has(clip.id) : bodyTrimMode
       ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
@@ -1850,7 +1881,7 @@ export function MultiTrackTimeline({
     const inNestTrack = nestDraft?.trackId === track.id;
     const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
     const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
-    const picking = !!(multiSelect || nestDraft);
+    const picking = !!(multiSelect || nestDraft || locked);
     const ClipBody = picking ? Pressable : View;
     const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
     const isDragMove = isDragging && activeDrag?.mode === "move";
@@ -1994,6 +2025,7 @@ export function MultiTrackTimeline({
         key={clip.id}
         style={[
           st.clipOuter,
+          locked && { opacity: 0.6 },
           {
             left: clipLeft,
             width: multiSelect ? Math.max(44, clipWidth) : Math.max(clipWidth, (compound ? 44 : 30) + HANDLE_HIT_SLOP * 2),
@@ -2083,7 +2115,7 @@ export function MultiTrackTimeline({
             picking && { marginLeft: 0, marginRight: 0 },
             multiSelect && isSelected && clipWidth >= 65 && { paddingLeft: 26 },
             (inNestRange || (multiSelect && isSelected)) && { borderColor: colors.foreground, borderWidth: 2 },
-            bodyTrimMode && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
+            bodyTrimMode && !locked && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
             slipBlocked && st.slipBlockedClip,
           ]}
           {...(multiSelect ? {
@@ -2097,6 +2129,11 @@ export function MultiTrackTimeline({
             onPress: () => setNestDraft({ ...nestDraft, ids: nestRangeIds(track, nestDraft.anchorId, clip.id) }),
             disabled: !inNestTrack,
             focusable: inNestTrack,
+          } : locked ? {
+            onPress: () => selectClip(track.id, clip.id),
+            accessibilityRole: "button" as const,
+            accessibilityLabel: `${selectionLabel}、ロック中`,
+            accessibilityState: { selected: isSelected },
           } : bodyTrimMode ? bodyTrimProps(track.id, clip) : {
             ...(compound ? {
               accessible: true,
@@ -2713,6 +2750,7 @@ export function MultiTrackTimeline({
                     <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
                       {track.label}
                     </Text>
+                    {renderLockButton(track)}
                   </View>
                   <View style={st.trackControls}>
                     <Pressable
@@ -2799,6 +2837,7 @@ export function MultiTrackTimeline({
                     <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
                       {track.label}
                     </Text>
+                    {renderLockButton(track)}
                   </View>
                   <View style={st.trackControls}>
                     <Pressable
@@ -2897,20 +2936,24 @@ export function MultiTrackTimeline({
 
       {/* Selected clip controls */}
       {!multiSelect && !nestDraft && selectedClipId && (() => {
-        let selectedTrack: TimelineTrack | undefined;
-        let selectedClip: TimelineClip | undefined;
-        if (bodyTrimMode) {
-          // Clip IDs can repeat across tracks: act on the tapped pair
-          const resolved = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
-          selectedTrack = resolved?.track;
-          selectedClip = resolved?.clip;
-        } else {
-          for (const t of tracks) {
-            const c = t.clips.find((cl) => cl.id === selectedClipId);
-            if (c) { selectedTrack = t; selectedClip = c; break; }
-          }
+        const resolved = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+        if (!resolved) return null;
+        const { track: selectedTrack, clip: selectedClip } = resolved;
+        if (isTrackLocked(selectedTrack)) {
+          return (
+            <View style={[st.clipControls, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
+              <View style={st.clipControlsHeader}>
+                <IconSymbol name="lock.fill" size={14} color={colors.warning} />
+                <Text numberOfLines={1} style={[st.clipControlsTitle, { flex: 1, color: colors.muted }]}>
+                  {selectedTrack.label} はロック中です
+                </Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="選択を解除" onPress={() => onClipSelect?.("", "")}>
+                  <IconSymbol name="xmark" size={16} color={colors.muted} />
+                </Pressable>
+              </View>
+            </View>
+          );
         }
-        if (!selectedTrack || !selectedClip) return null;
 
         const compound = isCompoundClip(selectedClip);
         const trackId = selectedTrack.id;
@@ -2939,7 +2982,7 @@ export function MultiTrackTimeline({
                 )}
                 {/* Cut button */}
                 <Pressable
-                  onPress={() => cutClip(selectedTrack!.id, selectedClip!.id)}
+                  onPress={() => cutClip(trackId, clipId)}
                   style={({ pressed }) => [st.actionBtn, { backgroundColor: `${colors.warning}15`, borderColor: colors.warning }, pressed && { opacity: 0.7 }]}
                 >
                   <IconSymbol name="scissors" size={11} color={colors.warning} />
@@ -2947,7 +2990,7 @@ export function MultiTrackTimeline({
                 </Pressable>
                 {/* Copy button */}
                 <Pressable
-                  onPress={() => copyClip(selectedTrack!.id, selectedClip!.id)}
+                  onPress={() => copyClip(trackId, clipId)}
                   style={({ pressed }) => [st.actionBtn, { backgroundColor: `${colors.muted}15`, borderColor: colors.muted }, pressed && { opacity: 0.7 }]}
                 >
                   <IconSymbol name="doc.on.doc" size={11} color={colors.muted} />
@@ -2956,7 +2999,7 @@ export function MultiTrackTimeline({
                 {/* Paste button */}
                 {clipboard && (
                   <Pressable
-                    onPress={() => pasteClip(selectedTrack!.id)}
+                    onPress={() => pasteClip(trackId)}
                     style={({ pressed }) => [st.actionBtn, { backgroundColor: `${colors.success}15`, borderColor: colors.success }, pressed && { opacity: 0.7 }]}
                   >
                     <IconSymbol name="doc.on.clipboard" size={11} color={colors.success} />
@@ -2965,7 +3008,7 @@ export function MultiTrackTimeline({
                 )}
                 {/* Delete button */}
                 <Pressable
-                  onPress={() => removeTrack(selectedTrack!.id)}
+                  onPress={() => removeTrack(trackId)}
                   style={({ pressed }) => [st.actionBtn, { backgroundColor: `${colors.error}15`, borderColor: colors.error }, pressed && { opacity: 0.7 }]}
                 >
                   <IconSymbol name="trash" size={11} color={colors.error} />
@@ -3007,14 +3050,14 @@ export function MultiTrackTimeline({
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>速度</Text>
                 <View style={st.clipControlBtns}>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) - 0.25)}
+                    onPress={() => adjustClipSpeed(trackId, clipId, clipSpeed(selectedClip) - 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>−</Text>
                   </Pressable>
                   <Text style={[st.clipControlValue, { color: colors.primary }]}>{clipSpeed(selectedClip)}x</Text>
                   <Pressable
-                    onPress={() => adjustClipSpeed(selectedTrack!.id, selectedClip!.id, clipSpeed(selectedClip!) + 0.25)}
+                    onPress={() => adjustClipSpeed(trackId, clipId, clipSpeed(selectedClip) + 0.25)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>+</Text>
@@ -3025,14 +3068,14 @@ export function MultiTrackTimeline({
                 <Text style={[st.clipControlLabel, { color: colors.muted }]}>音量</Text>
                 <View style={st.clipControlBtns}>
                   <Pressable
-                    onPress={() => adjustClipVolume(selectedTrack!.id, selectedClip!.id, -0.1)}
+                    onPress={() => adjustClipVolume(trackId, clipId, -0.1)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>−</Text>
                   </Pressable>
                   <Text style={[st.clipControlValue, { color: colors.primary }]}>{Math.round(selectedClip.volume * 100)}%</Text>
                   <Pressable
-                    onPress={() => adjustClipVolume(selectedTrack!.id, selectedClip!.id, 0.1)}
+                    onPress={() => adjustClipVolume(trackId, clipId, 0.1)}
                     style={({ pressed }) => [st.miniBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}
                   >
                     <Text style={{ color: colors.foreground, fontWeight: "700" }}>+</Text>
@@ -3379,7 +3422,8 @@ const st = StyleSheet.create({
   },
   trackHeader: {
     width: 120,
-    padding: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     borderRightWidth: 0.5,
     justifyContent: "center",
   },

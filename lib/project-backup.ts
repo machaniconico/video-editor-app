@@ -55,7 +55,8 @@ function cleanClone(value: unknown, depth = 0): unknown {
 
 /** @throws RangeError when the serialized backup would exceed MAX_BACKUP_BYTES (it could not be re-imported). */
 export function serializeProjectBackup(project: VideoProject, exportedAt: string = new Date().toISOString()): string {
-  const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt, project }, null, 2);
+  const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt, project },
+    (key, value) => key === "isLocked" && value !== true ? undefined : value, 2);
   if (byteLength(json) > MAX_BACKUP_BYTES) {
     throw new RangeError("プロジェクトのデータが大きすぎるため、バックアップを作成できません（上限 5MB）。");
   }
@@ -168,6 +169,7 @@ function sanitizeTrackList(tracks: unknown[], depth: number): { tracks: Rec[]; d
     // Track volume is rendered/mixed numerically; fall back to unity gain when missing or invalid.
     const volume = isFiniteNumber(track.volume) && track.volume >= 0 ? track.volume : 1;
     const clean: Rec = { ...track, volume, clips: inner.clips };
+    if (clean.isLocked !== true) delete clean.isLocked;
     const pan = normalizeTrackPan(track.pan);
     if (pan) clean.pan = pan;
     else delete clean.pan;

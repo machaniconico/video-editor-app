@@ -898,6 +898,8 @@ export interface TimelineTrack {
   pan?: number;
   /** Track color for UI */
   color: string;
+  /** Protect clip edits. Omitted when unlocked. */
+  isLocked?: boolean;
   /** Is the video track hidden? (video tracks only) */
   isHidden?: boolean;
 }

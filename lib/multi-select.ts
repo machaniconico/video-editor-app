@@ -1,3 +1,4 @@
+import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { compoundSpeedRange } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
@@ -41,6 +42,7 @@ export function pruneSelection(tracks: Tracks, selected: Selection): Set<string>
 export function batchDeleteClips(tracks: Tracks, selected: Selection, options?: { ripple?: boolean }) {
   let deletedCount = 0;
   const result = tracks.map(track => {
+    if (isTrackLocked(track)) return track;
     const removed = track.clips.filter(clip => selected.has(clip.id));
     if (!removed.length) return track;
     deletedCount += removed.length;
@@ -64,12 +66,36 @@ export function batchDeleteClips(tracks: Tracks, selected: Selection, options?: 
   return { tracks: deletedCount ? result : tracks as TimelineTrack[], deletedCount };
 }
 
+/** Append copies after the last clip on each destination track, preserving relative timing. */
+export function batchDuplicateClips(tracks: Tracks, selected: Selection) {
+  let duplicatedCount = 0;
+  const result = tracks.map(track => {
+    if (isTrackLocked(track)) return track;
+    const sources = track.clips.filter(clip => selected.has(clip.id));
+    if (!sources.length) return track;
+    const end = track.clips.reduce((max, clip) => Math.max(max, clip.timelineOffset + clipTimelineDuration(clip)), 0);
+    const start = sources.reduce((min, clip) => Math.min(min, clip.timelineOffset), Infinity);
+    const ids = new Set(track.clips.map(clip => clip.id));
+    const copies = sources.map(clip => {
+      let suffix = 1;
+      while (ids.has(`${clip.id}_copy_${suffix}`)) suffix++;
+      const id = `${clip.id}_copy_${suffix}`;
+      ids.add(id);
+      return { ...clip, id, timelineOffset: end + (clip.timelineOffset - start) };
+    });
+    duplicatedCount += copies.length;
+    return { ...track, clips: [...track.clips, ...copies] };
+  });
+  return { tracks: duplicatedCount ? result : tracks as TimelineTrack[], duplicatedCount };
+}
+
 function updateSelected(tracks: Tracks, selected: Selection, value: number,
   edit: (clip: TimelineClip, track: TimelineTrack) => TimelineClip) {
   let updatedCount = 0;
   const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
   if (!selected.size || !Number.isFinite(value)) return unchanged;
   const result = tracks.map(track => {
+    if (isTrackLocked(track)) return track;
     const before = updatedCount;
     const clips = track.clips.map(clip => {
       if (!selected.has(clip.id)) return clip;
@@ -110,19 +136,23 @@ export function batchSetClipSpeed(tracks: Tracks, selected: Selection, speed: nu
   });
 }
 
+export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolume };
+
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
 
 export function applyTrackSelection(tracks: Tracks, selection: TrackSelection,
   edit: (tracks: Tracks, ids: Selection) => { tracks: TimelineTrack[] } &
-    ({ updatedCount: number } | { deletedCount: number } | { movedCount: number })) {
+    ({ updatedCount: number } | { deletedCount: number } | { movedCount: number } | { duplicatedCount: number })) {
   let count = 0;
   const result = tracks.map(track => {
+    if (isTrackLocked(track)) return track;
     const ids = selection.get(track.id);
     if (!ids?.size) return track;
     const result = edit([track], ids);
     count += "deletedCount" in result ? result.deletedCount :
-      "movedCount" in result ? result.movedCount : result.updatedCount;
+      "movedCount" in result ? result.movedCount :
+      "duplicatedCount" in result ? result.duplicatedCount : result.updatedCount;
     return result.tracks[0];
   });
   return { tracks: count ? result : tracks as TimelineTrack[], count };

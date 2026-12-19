@@ -2,6 +2,7 @@
  * Slip editing: move the source range a clip uses without moving the clip on the timeline.
  * trimStart / trimEnd / duration are source seconds; timelineOffset is timeline seconds.
  */
+import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack, TrackType } from "./editor-context";
 import { sanitizeSpeedRamp } from "./speed-ramp";
 
@@ -77,6 +78,7 @@ function isInactiveConstantCurve(curve: unknown): boolean {
 }
 
 export type SlipBlockReason =
+  | "locked"
   | "missing"
   | "no-source"
   | "reversed"
@@ -163,6 +165,7 @@ export function getSlipBlockReason(
 ): SlipBlockReason | null {
   const target = findTarget(tracks, trackId, clipId);
   if (!target) return "missing";
+  if (isTrackLocked(target.track)) return "locked";
   const { track, clip } = target;
   // Stored projects are not validated, so the URI may not even be a string.
   if (typeof clip.sourceUri !== "string" || !clip.sourceUri.trim()) return "no-source";

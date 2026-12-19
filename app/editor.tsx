@@ -70,6 +70,7 @@ import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyF
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
 import { EDITOR_FPS, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
+import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import { rulerTimelineDuration } from "@/lib/timeline-ruler";
 
@@ -742,7 +743,7 @@ export default function EditorScreen() {
       ? current.tracks.find((track) => track.id === selectedTrackId && track.clips.some((clip) => clip.id === selectedClipId))
       : undefined;
     const track = preferred ?? current.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === selectedClipId));
-    if (!track) return null;
+    if (!track || isTrackLocked(track)) return null;
     const result = splitClipAtBeatMarkers(current.tracks, track.id, selectedClipId, current.beatMarkers);
     if (result.splitCount > 0) commitLiveEdit(current, { tracks: result.tracks });
     return result.splitCount;
@@ -1024,34 +1025,30 @@ export default function EditorScreen() {
     if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   };
 
-  const applyTransitionToSelectedClip = useCallback((type: TransitionType, duration: number) => {
+  const updateSelectedClip = useCallback((updates: Partial<TimelineClip>) => {
     if (!selectedClipId) return;
-    setTracks((prev) => prev.map((track) => ({
-      ...track,
-      clips: track.clips.map((clip) =>
-        clip.id === selectedClipId
-          ? { ...clip, transition: type === "none" ? undefined : { type, duration } }
-          : clip
-      ),
-    })));
-  }, [selectedClipId, setTracks]);
+    setTracks(prev => {
+      const target = resolveSelectedClip(prev, selectedClipId, selectedTrackId);
+      if (!target || isTrackLocked(target.track)) return prev;
+      return prev.map(track => track !== target.track ? track : {
+        ...track,
+        clips: track.clips.map(clip => clip === target.clip ? { ...clip, ...updates } : clip),
+      });
+    });
+  }, [selectedClipId, selectedTrackId, setTracks]);
+
+  const applyTransitionToSelectedClip = useCallback((type: TransitionType, duration: number) => {
+    updateSelectedClip({ transition: type === "none" ? undefined : { type, duration } });
+  }, [updateSelectedClip]);
 
   // ---- Keyframe helpers ----
   const getSelectedClipKeyframes = useCallback((): Keyframe[] => {
-    if (!selectedClipId) return [];
-    const clip = tracks.flatMap((t) => t.clips).find((c) => c.id === selectedClipId);
-    return clip?.keyframes ?? [];
-  }, [selectedClipId, tracks]);
+    return resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip.keyframes ?? [];
+  }, [selectedClipId, selectedTrackId, tracks]);
 
-  const updateClipKeyframes = useCallback((newKeyframes: Keyframe[]) => {
-    if (!selectedClipId) return;
-    setTracks((prev) => prev.map((track) => ({
-      ...track,
-      clips: track.clips.map((clip) =>
-        clip.id === selectedClipId ? { ...clip, keyframes: newKeyframes } : clip
-      ),
-    })));
-  }, [selectedClipId, setTracks]);
+  const updateClipKeyframes = useCallback((keyframes: Keyframe[]) => {
+    updateSelectedClip({ keyframes });
+  }, [updateSelectedClip]);
 
   const addKeyframe = useCallback((property: KeyframeProperty, time: number, value: number) => {
     const kfs = getSelectedClipKeyframes();
@@ -1071,17 +1068,6 @@ export default function EditorScreen() {
     const kfs = getSelectedClipKeyframes();
     updateClipKeyframes(kfs.filter((kf) => kf.id !== kfId));
   }, [getSelectedClipKeyframes, updateClipKeyframes]);
-
-  // ---- Clip Tools Panel (Reverse, Freeze, Chroma Key, Blend, Stabilize, Flip, Crop) ----
-  const updateSelectedClip = useCallback((updates: Partial<TimelineTrack["clips"][0]>) => {
-    if (!selectedClipId) return;
-    setTracks((prev) => prev.map((track) => ({
-      ...track,
-      clips: track.clips.map((clip) =>
-        clip.id === selectedClipId ? { ...clip, ...updates } : clip
-      ),
-    })));
-  }, [selectedClipId, setTracks]);
 
   // ---- Sticker Panel ----
   const addSticker = useCallback((emoji: string) => {
@@ -1220,14 +1206,14 @@ export default function EditorScreen() {
     stepForward: () => seekBy(1),
     stepFrameBackward: () => seekBy(-1 / EDITOR_FPS),
     stepFrameForward: () => seekBy(1 / EDITOR_FPS),
-    splitAtPlayhead: selected ? () => {
+    splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;
       setTracks(next, "separate");
       selectClip(null, next, null);
     } : undefined,
     addMarker: () => addMarker(true),
-    deleteSelected: selected ? () => {
+    deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);
       selectClip(null, tracks, null);
@@ -1259,12 +1245,16 @@ export default function EditorScreen() {
   }
 
 
-  const clipTrack = tracks.find((track) => track.clips.some((clip) => clip.id === selectedClipId));
-  const maskClip = clipTrack?.clips.find((clip) => clip.id === selectedClipId);
+  const resolvedClip = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const clipTrack = resolvedClip?.track;
+  const maskClip = resolvedClip?.clip;
   const selectedTracks = selection ? tracks.filter(track => selection.get(track.id)?.size) : [];
   const count = selectedTracks.reduce((sum, track) => sum + (selection?.get(track.id)?.size ?? 0), 0);
   // Video supports every category. The paste helper filters unsupported fields per destination.
-  const pasteTrack = selection ? selectedTracks.find(track => track.type === "video") ?? selectedTracks[0] : clipTrack;
+  const pasteTargets = filterEditableTracks(selectedTracks);
+  const pasteTrack = selection
+    ? pasteTargets.find(track => track.type === "video") ?? pasteTargets[0]
+    : isTrackLocked(clipTrack) ? undefined : clipTrack;
   function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
     if (!selectionOverride) return;
     const result = applyTrackSelection(tracks, selectionOverride, edit);
@@ -1286,7 +1276,7 @@ export default function EditorScreen() {
           colors={colors}
           copied={copiedAttributes}
           track={pasteTrack}
-          selectionCount={selection ? count : undefined}
+          selectionCount={selection ? pasteTargets.reduce((sum, track) => sum + (selection.get(track.id)?.size ?? 0), 0) : undefined}
           onCancel={() => setPasteOpen(false)}
           onApply={(categories, others) => {
             setPasteOpen(false);
@@ -1294,12 +1284,10 @@ export default function EditorScreen() {
               commitBatch((rows, ids) => pasteAttributesToTracks(rows, ids, copiedAttributes, categories), "属性変更");
               return;
             }
-            if (!clipTrack || !maskClip) return;
+            if (!clipTrack || !maskClip || isTrackLocked(clipTrack)) return;
             const ids = others ? clipTrack.clips.filter((clip) => clip.id !== maskClip.id).map((clip) => clip.id) : [maskClip.id];
-            const result = pasteAttributesToTracks(tracks, new Set(ids), copiedAttributes, categories);
-            if (!result.updatedCount) return;
-            setTracks(result.tracks);
-            showToast(`${result.updatedCount} 件のクリップに属性を適用しました`, "success");
+            commitBatch((rows, selectedIds) => pasteAttributesToTracks(rows, selectedIds, copiedAttributes, categories),
+              "属性変更", new Map([[clipTrack.id, new Set(ids)]]));
           }}
         />
       )}
@@ -1454,7 +1442,7 @@ export default function EditorScreen() {
         onDelete: ripple => commitBatch((rows, ids) => batchDeleteClips(rows, ids, { ripple }), ripple ? "リップル削除" : "削除"),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
-        onPaste: copiedAttributes ? () => setPasteOpen(true) : undefined,
+        onPaste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
       } : undefined}
       onNestCommit={commitNest}
       onUnnestCommit={commitUnnest}
@@ -1511,7 +1499,7 @@ export default function EditorScreen() {
         setCopiedAttributes(copyClipAttributes(maskClip));
         showToast("クリップの属性をコピーしました");
       },
-      paste: copiedAttributes ? () => setPasteOpen(true) : undefined,
+      paste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
     },
     filter: {
       selectedFilter, setSelectedFilter, filterIntensity, setFilterIntensity,

@@ -2,6 +2,7 @@
  * Pure seek math between the timeline axis (output seconds) and the player's source axis.
  * trimStart / trimEnd are source seconds; timelineOffset and clip ends are timeline seconds.
  */
+import { isTrackLocked } from "./track-lock";
 import { sliceVolumeKeyframesForSubclip } from "./audio-volume-keyframes";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { sliceKeyframesForSubclip, sliceMasksForSubclip } from "./keyframe-split";
@@ -330,7 +331,7 @@ export function rulerMarkTimes(totalDuration: number, interval: number): number[
 // Shared by the timeline button and keyboard command. Clip IDs can repeat across tracks.
 export function splitClipAtPlayhead(tracks: TimelineTrack[], trackId: string, clipId: string, time: number) {
   const track = tracks.find(t => t.id === trackId);
-  if (!track) return tracks;
+  if (!track || isTrackLocked(track)) return tracks;
   const index = track.clips.findIndex(c => c.id === clipId);
   if (index === -1) return tracks;
   const halves = splitTimelineClip(track.clips[index], time);

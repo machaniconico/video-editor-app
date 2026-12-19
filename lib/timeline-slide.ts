@@ -2,6 +2,7 @@
  * Same-track slide: move a clip without changing its source range. Its two
  * neighbours, when touching, absorb the same timeline delta at their inside edges.
  */
+import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { sanitizeSpeedRamp } from "./speed-ramp";
 import { rollClipsMeet, stepTimelineTime, timelineUlp } from "./timeline-roll";
@@ -73,14 +74,14 @@ function freezeClip({ id, sourceUri, duration, trimStart, trimEnd, speed, timeli
  * provide movement limits; only clips that share a cut are trimmed.
  */
 export function beginSlide(
-  tracks: readonly (TimelineTrack & { isLocked?: boolean })[],
+  tracks: readonly TimelineTrack[],
   trackId: string,
   clipId: string,
 ): { ok: true; session: SlideSession } | { ok: false; reason: SlideBlockReason } {
   const matches = tracks.filter((track) => track.id === trackId);
   if (matches.length !== 1) return { ok: false, reason: "invalid" };
   const track = matches[0];
-  if (track.isLocked) return { ok: false, reason: "locked" };
+  if (isTrackLocked(track)) return { ok: false, reason: "locked" };
   const clips = new Map(track.clips.map((clip) => [clip.id, freezeClip(clip)]));
   const target = clips.get(clipId);
   if (!target || clips.size !== track.clips.length || !track.clips.every(validClip)) {
