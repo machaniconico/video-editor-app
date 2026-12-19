@@ -185,9 +185,11 @@ export function EditorPreview({
         </Pressable>
       )}
       {effectivePlayerState.videoHidden ? (
-        <View style={[styles.videoView, styles.videoHiddenState]}>
-          <IconSymbol name="eye.slash" size={48} color={PREVIEW_ON_VIDEO.hiddenIcon} />
-          <Text style={styles.videoHiddenText}>ビデオ非表示</Text>
+        <View style={[styles.videoView, styles.videoHiddenState, !isPlaying && { justifyContent: "flex-end", paddingBottom: 12 }]}>
+          <View style={!isPlaying ? { flexDirection: "row", alignItems: "center", gap: 6 } : { alignItems: "center" }}>
+            <IconSymbol name="eye.slash" size={isPlaying ? 48 : 18} color={PREVIEW_ON_VIDEO.hiddenText} />
+            <Text style={[styles.videoHiddenText, !isPlaying && { marginTop: 0, fontSize: 13 }]}>ビデオ非表示</Text>
+          </View>
         </View>
       ) : nativeSurface ? (
         <NativePreviewView sessionId={nativePreviewSessionId} style={videoFrame ?? styles.videoView} />
