@@ -75,6 +75,7 @@ import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, 
 import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
+import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -1422,6 +1423,20 @@ export default function EditorScreen() {
     if (next) updateProject(next);
   };
   const handleClearWorkArea = () => updateProject(undefined);
+  const editWorkArea = (edit: typeof liftWorkAreaRange) => {
+    if (!normalizedWorkArea) return;
+    const result = edit(tracks, normalizedWorkArea);
+    if (result.tracks === tracks) {
+      showToast(result.skippedLockedTracks
+        ? "ロック中のトラックを除くと、編集できるクリップがありません"
+        : "この範囲で編集できるクリップがありません");
+      return;
+    }
+    dispatch({ type: "SYNC_CURRENT_PROJECT", payload: { tracks: result.tracks, workArea: undefined } });
+    seekToTimelineTime(normalizedWorkArea.inPoint);
+  };
+  const handleLiftWorkArea = () => editWorkArea(liftWorkAreaRange);
+  const handleExtractWorkArea = () => editWorkArea(extractWorkAreaRange);
   const handleToggleWorkAreaLoop = () => {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
@@ -1662,6 +1677,8 @@ export default function EditorScreen() {
       onMarkIn={handleMarkIn}
       onMarkOut={handleMarkOut}
       onClearWorkArea={handleClearWorkArea}
+      onLiftWorkArea={handleLiftWorkArea}
+      onExtractWorkArea={handleExtractWorkArea}
       onToggleWorkAreaLoop={handleToggleWorkAreaLoop}
       onJumpPrevEditPoint={handleJumpPrevEditPoint}
       onJumpNextEditPoint={handleJumpNextEditPoint}

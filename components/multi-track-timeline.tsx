@@ -104,6 +104,7 @@ import {
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
+import { isEditableWorkArea } from "@/lib/work-area-edit";
 import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
@@ -152,6 +153,8 @@ interface MultiTrackTimelineProps {
   onMarkIn?: () => void;
   onMarkOut?: () => void;
   onClearWorkArea?: () => void;
+  onLiftWorkArea?: () => void;
+  onExtractWorkArea?: () => void;
   onToggleWorkAreaLoop?: () => void;
   onJumpPrevEditPoint?: () => void;
   onJumpNextEditPoint?: () => void;
@@ -496,7 +499,7 @@ export function MultiTrackTimeline({
   onTextOverlaySelect,
   selectedTextId,
   onSeek,
-  workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop,
+  workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop, onLiftWorkArea, onExtractWorkArea,
   onJumpPrevEditPoint, onJumpNextEditPoint, canJumpPrevEditPoint, canJumpNextEditPoint,
   markers,
   beatMarkers,
@@ -1885,6 +1888,10 @@ export function MultiTrackTimeline({
     ...(workArea ? [
       { text: "ループ", label: "範囲ループ再生", press: onToggleWorkAreaLoop, disabled: false, checked: !!workArea.loop },
       { text: "解除", label: "イン／アウト範囲を解除", press: onClearWorkArea, disabled: false },
+    ] : []),
+    ...(isEditableWorkArea(workArea) ? [
+      { text: "リフト", label: "IN〜OUT範囲をリフト削除（空白を残す）", press: onLiftWorkArea, disabled: false, testID: "work-area-lift" },
+      { text: "抽出削除", label: "IN〜OUT範囲を抽出削除（空白を詰める）", press: onExtractWorkArea, disabled: false, testID: "work-area-extract" },
     ] : []),
   ];
   const markerFlags = layoutRulerMarkers(markers, extent.maxTime, pixelsPerSecond, contentWidth);

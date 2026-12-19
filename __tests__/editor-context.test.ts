@@ -1,7 +1,42 @@
 import { describe, it, expect } from "vitest";
+import { editorReducer, type VideoProject } from "../lib/editor-context";
+import { extractWorkAreaRange } from "../lib/work-area-edit";
 
 // Test the editor context types and logic
 describe("Editor Context", () => {
+  it("commits a work area extract and range clear in one undo step", () => {
+    const workArea = { inPoint: 0, outPoint: 4, loop: true };
+    const project: VideoProject = {
+      id: "project", title: "Project", videoUri: "file:///video.mp4", thumbnailUri: null,
+      duration: 30, createdAt: "", updatedAt: "", trimStart: 0, trimEnd: 20, speed: 1,
+      filter: null, textOverlay: null, textOverlays: [], bgmTrack: null, frameLayout: "single", frameSlots: [],
+      workArea,
+      tracks: [{
+        id: "video", type: "video", label: "Video", volume: 1, isMuted: false, isSolo: false, color: "#fff",
+        clips: [{
+          id: "clip", name: "Clip", sourceUri: "file:///video.mp4", duration: 30,
+          volume: 1, timelineOffset: 0, trimStart: 0, trimEnd: 20, speed: 1,
+        }],
+      }],
+    };
+    const start: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, past: [], future: [],
+      isLoading: false, activePanel: "none", historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    };
+    const before = editorReducer(start, { type: "SYNC_CURRENT_PROJECT", payload: { title: "Renamed" }, at: 1000 });
+    const { tracks } = extractWorkAreaRange(project.tracks, workArea);
+    const edited = editorReducer(before, { type: "SYNC_CURRENT_PROJECT", payload: { tracks, workArea: undefined } });
+    expect(edited.past).toHaveLength(before.past.length + 1);
+    expect(edited.currentProject).toMatchObject({ trimStart: 4, trimEnd: 20, speed: 1 });
+    expect(edited.currentProject?.tracks).toBe(tracks);
+    expect(edited.currentProject?.workArea).toBeUndefined();
+
+    const undone = editorReducer(edited, { type: "UNDO" });
+    expect(undone.currentProject).toBe(before.currentProject);
+    expect(undone.currentProject?.tracks).toBe(project.tracks);
+    expect(undone.currentProject?.workArea).toBe(workArea);
+  });
+
   it("should create a valid VideoProject structure", () => {
     const now = new Date().toISOString();
     const project = {
