@@ -21,6 +21,16 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { CustomExportPresetsSection } from "@/components/editor/custom-export-presets-section";
+import {
+  createCustomExportPreset,
+  deleteCustomExportPreset,
+  loadCustomExportPresets,
+  MAX_CUSTOM_EXPORT_PRESETS,
+  QUALITY_LABELS,
+  saveCustomExportPresets,
+  type CustomExportPreset,
+} from "@/lib/custom-export-presets";
 import { ExportQueueSection } from "@/components/editor/export-queue-section";
 import { ScreenContainer } from "@/components/screen-container";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -84,10 +94,10 @@ type FPS = ExportSettings["fps"];
 type Codec = ExportSettings["codec"];
 
 const QUALITY_OPTIONS: { key: Quality; label: string; desc: string }[] = [
-  { key: "uhd", label: "4K UHD", desc: "大きいファイル · 端末によっては書き出せない場合があります" },
-  { key: "high", label: "高品質", desc: "きれいな画質" },
-  { key: "medium", label: "標準", desc: "バランス" },
-  { key: "low", label: "軽量", desc: "小さいファイル" },
+  { key: "uhd", label: QUALITY_LABELS.uhd, desc: "大きいファイル · 端末によっては書き出せない場合があります" },
+  { key: "high", label: QUALITY_LABELS.high, desc: "きれいな画質" },
+  { key: "medium", label: QUALITY_LABELS.medium, desc: "バランス" },
+  { key: "low", label: QUALITY_LABELS.low, desc: "小さいファイル" },
 ];
 
 const FPS_OPTIONS: { key: FPS; label: string }[] = [
@@ -179,6 +189,60 @@ export default function ExportScreen() {
   const [queueCancelling, setQueueCancelling] = useState(false);
   const queueRunning = useRef(false);
   const activeQueue = useRef<ReturnType<typeof startAwakeExport<ExportQueueJob[]>> | null>(null);
+
+  const [presets, setPresets] = useState<CustomExportPreset[] | null>(null);
+  const [presetBusy, setPresetBusy] = useState(false);
+  const writingPresets = useRef(false);
+  const currentSettings: ExportSettings | null = !customSize
+    ? { quality, fps, codec }
+    : customSize.issue === null ? { quality, fps, codec, customWidth: customSize.width } : null;
+
+  useEffect(() => {
+    let active = true;
+    void loadCustomExportPresets().then(list => {
+      if (active) setPresets(list);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function persistPresets(next: CustomExportPreset[]) {
+    if (writingPresets.current) return "更新が終わってからもう一度お試しください";
+    writingPresets.current = true;
+    setPresetBusy(true);
+    try {
+      await saveCustomExportPresets(next);
+      if (mounted.current) {
+        setPresets(next);
+        if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+    } catch {
+      return "プリセットを更新できませんでした。もう一度お試しください";
+    } finally {
+      writingPresets.current = false;
+      if (mounted.current) setPresetBusy(false);
+    }
+  }
+
+  async function savePreset(name: string) {
+    if (!currentSettings || !presets) return customError ?? "書き出し設定を確認してください";
+    const result = createCustomExportPreset(presets, { name, ...currentSettings });
+    if (result.ok) return persistPresets(result.next);
+    return {
+      empty_name: "名前を入力してください",
+      duplicate_name: "同じ名前のプリセットがあります",
+      limit_reached: `プリセットは最大${MAX_CUSTOM_EXPORT_PRESETS}件まで保存できます`,
+      invalid_settings: "書き出し設定を確認してください",
+    }[result.reason];
+  }
+
+  function applyPreset(preset: CustomExportPreset) {
+    setQuality(preset.quality);
+    setFps(preset.fps);
+    setCodec(preset.codec);
+    setUseCustomSize(preset.customWidth !== undefined);
+    if (preset.customWidth !== undefined) setCustomWidthText(String(preset.customWidth));
+    if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
 
   const requestCancel = useCallback(() => {
     if (activeExport.current?.cancel()) {
@@ -732,6 +796,17 @@ export default function ExportScreen() {
                 )}
               </Pressable>
             ))}
+
+            {presets && (
+              <CustomExportPresetsSection
+                presets={presets}
+                currentSettings={currentSettings}
+                disabled={queueActive || interchangeBusy !== null || presetBusy}
+                onApplyPreset={applyPreset}
+                onSavePreset={savePreset}
+                onDeletePreset={id => persistPresets(deleteCustomExportPreset(presets, id))}
+              />
+            )}
 
             {/* Export Button */}
             <Pressable
