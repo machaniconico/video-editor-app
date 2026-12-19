@@ -1,6 +1,6 @@
 // Load environment variables with proper priority (system > .env)
 import "./scripts/load-env.js";
-import type { ExpoConfig } from "expo/config";
+import type { ConfigContext, ExpoConfig } from "expo/config";
 
 // Bundle ID format: space.manus.<project_name_dots>.<timestamp>
 // e.g., "my-app" created at 2024-01-15 10:30:45 -> "space.manus.my.app.t20240115103045"
@@ -26,6 +26,10 @@ const bundleId =
 const timestamp = bundleId.split(".").pop()?.replace(/^t/, "") ?? "";
 const schemeFromBundleId = `manus${timestamp}`;
 
+const photosPermission = "動画・写真素材を読み込んで編集するために写真ライブラリへアクセスします。";
+const savePhotosPermission = "書き出した動画をカメラロールへ保存するために写真ライブラリへの追加許可が必要です。";
+const microphonePermission = "タイムラインへのナレーション録音のためにマイクを使用します。";
+
 const env = {
   // App branding - update these values directly (do not use env vars)
   appName: "VideoEdit Pro",
@@ -38,7 +42,8 @@ const env = {
   androidPackage: bundleId,
 };
 
-const config: ExpoConfig = {
+const configureApp = ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
   name: env.appName,
   slug: env.appSlug,
   version: "1.0.0",
@@ -50,9 +55,33 @@ const config: ExpoConfig = {
   ios: {
     supportsTablet: true,
     bundleIdentifier: env.iosBundleId,
-    "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+    buildNumber: config.ios?.buildNumber ?? "1",
+    infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
+      NSPhotoLibraryUsageDescription: photosPermission,
+      NSPhotoLibraryAddUsageDescription: savePhotosPermission,
+      NSMicrophoneUsageDescription: microphonePermission,
+    },
+    privacyManifests: {
+      NSPrivacyAccessedAPITypes: [
+        {
+          NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",
+          NSPrivacyAccessedAPITypeReasons: ["CA92.1"],
+        },
+        {
+          NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp",
+          NSPrivacyAccessedAPITypeReasons: ["C617.1"],
+        },
+        {
+          NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace",
+          NSPrivacyAccessedAPITypeReasons: ["E174.1"],
+        },
+        {
+          NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime",
+          NSPrivacyAccessedAPITypeReasons: ["35F9.1"],
+        },
+      ],
+    },
   },
   android: {
     adaptiveIcon: {
@@ -64,6 +93,7 @@ const config: ExpoConfig = {
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
+    versionCode: config.android?.versionCode ?? 1,
     permissions: ["POST_NOTIFICATIONS"],
     intentFilters: [
       {
@@ -88,9 +118,23 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-sqlite",
     [
+      "expo-image-picker",
+      {
+        photosPermission,
+        microphonePermission,
+      },
+    ],
+    [
+      "expo-media-library",
+      {
+        photosPermission,
+        savePhotosPermission,
+      },
+    ],
+    [
       "expo-audio",
       {
-        microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone.",
+        microphonePermission,
       },
     ],
     [
@@ -132,6 +176,6 @@ const config: ExpoConfig = {
     typedRoutes: true,
     reactCompiler: true,
   },
-};
+});
 
-export default config;
+export default configureApp;
