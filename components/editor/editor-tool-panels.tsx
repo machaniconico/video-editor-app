@@ -19,6 +19,8 @@ import { MarkersPanel } from "@/components/editor/markers-panel";
 import { TemplatePanel } from "@/components/editor/template-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
+import { resolveSelectedClip } from "@/lib/timeline-slip";
+import { isTrackLocked } from "@/lib/track-lock";
 import { compoundSpeedRange, isCompoundClip } from "@/lib/compound-clips";
 import type { TimelineTrack, VideoProject } from "@/lib/editor-context";
 import { isSameValue } from "@/lib/editor-sync";
@@ -45,6 +47,7 @@ type EditorToolPanelProps = {
   trimStart: number;
   trimEnd: number;
   formatTime: (seconds: number) => string;
+  onToggleClipDisabled?: () => void;
   attributes: ComponentProps<typeof ClipToolsPanel>["attributes"];
   updateSelectedClip: ComponentProps<typeof ClipToolsPanel>["updateSelectedClip"];
   filter: Omit<PanelOptions<typeof FilterPanel>, "filters">;
@@ -69,10 +72,11 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
-  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes,
+  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
-  const clip = selectedClipId ? tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedClipId) : undefined;
+  const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const clip = selected?.clip;
   const compound = isCompoundClip(clip);
   const shared = { colors, styles };
   const apply = { ...shared, onApply: applyChanges };
@@ -135,7 +139,7 @@ export function renderEditorToolPanel({
     }
   }
 
-  if (compound && (activePanel === "clip-tools" || activePanel === "keyframe" || activePanel === "mask")) {
+  if (compound && (activePanel === "keyframe" || activePanel === "mask")) {
     return (
       <Text style={[styles.panelInner, { color: colors.foreground }]}>
         複合クリップには設定できません。展開してから設定してください
@@ -159,6 +163,8 @@ export function renderEditorToolPanel({
       return (
         <ClipToolsPanel
           attributes={attributes}
+          isLocked={isTrackLocked(selected?.track)}
+          onToggleClipDisabled={onToggleClipDisabled}
           {...apply}
           selectedClipId={selectedClipId}
           clip={clip}

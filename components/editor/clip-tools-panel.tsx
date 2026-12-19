@@ -4,6 +4,8 @@ import * as Haptics from "expo-haptics";
 import { ChromaKeyControls } from "@/components/editor/mask-fx-panels";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { isCompoundClip } from "@/lib/compound-clips";
+import { isClipDisabled } from "@/lib/clip-disable";
 import { BLEND_MODE_LABELS, type TimelineTrack } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
@@ -29,6 +31,8 @@ type ClipToolsPanelProps = {
   styles: ClipToolsPanelStyles;
   onApply: () => void;
   attributes: { copy: () => void; paste?: () => void };
+  isLocked?: boolean;
+  onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
   clip: TimelineTrack["clips"][0] | undefined;
@@ -42,6 +46,8 @@ export function ClipToolsPanel({
   styles,
   onApply,
   attributes,
+  isLocked,
+  onToggleClipDisabled,
   selectedClipId,
   clip,
   currentPlaybackTime,
@@ -60,11 +66,41 @@ export function ClipToolsPanel({
   }
 
   if (!clip) return null;
+  const toggleLabel = isClipDisabled(clip) ? "クリップ有効化" : "クリップ無効化";
+  const unavailable = !!isLocked || !onToggleClipDisabled;
+  const toggleButton = (
+    <Pressable
+      testID="clip-toggle-disable"
+      accessibilityRole="button"
+      accessibilityState={{ disabled: unavailable }}
+      disabled={unavailable}
+      onPress={onToggleClipDisabled}
+      style={({ pressed }) => [styles.effectRow, {
+        minHeight: 48, marginBottom: 12, borderColor: colors.border,
+        backgroundColor: pressed ? colors.border : colors.surface,
+      }]}
+    >
+      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600", flex: 1 }}>
+        {toggleLabel}
+      </Text>
+      {isLocked && <Text style={{ color: colors.foreground, fontSize: 12 }}>トラックをロック中</Text>}
+    </Pressable>
+  );
+  if (isCompoundClip(clip)) {
+    return (
+      <View style={styles.panelInner}>
+        {toggleButton}
+        <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <View style={styles.panelInner}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
+
+        {toggleButton}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           {([

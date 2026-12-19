@@ -1,4 +1,5 @@
 import { buildVolumeEnvelopeDuckPoints, sanitizeVolumeKeyframes, type VolumeKeyframe } from "../audio-volume-keyframes";
+import { isClipDisabled } from "../clip-disable";
 import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
@@ -529,7 +530,7 @@ function compilePlan(
   const hasSolo = availableTracks.some((track) => track.isSolo);
   const activeTracks = hasSolo ? availableTracks.filter((track) => track.isSolo) : availableTracks;
   const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
-  const visibleTracks = videoTracks.filter((track) => !track.isHidden);
+  const visibleTracks = videoTracks.filter((track) => !track.isHidden && track.clips.some(clip => !isClipDisabled(clip)));
   const videoTrack = visibleTracks[0];
   // Later visible video tracks stack above the first, in array order. Omitted, they are never read.
   const overlayTracks = skip.has(LAYER_FEATURE) ? [] : visibleTracks.slice(1);
@@ -564,6 +565,7 @@ function compilePlan(
     const segments: VideoSegment[] = [];
     let cursor = 0;
     for (const clip of [...track.clips].sort(byOffset)) {
+      if (isClipDisabled(clip)) continue;
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const ramp = sanitizeSpeedRamp(clip.speedRamp);
       if (ramp) {
@@ -708,7 +710,7 @@ function compilePlan(
       const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
       let audio: AudioSegment[];
       if (linkedClip && mainAudioTrack) {
-        if (!mainAudioActive) continue;
+        if (!mainAudioActive || isClipDisabled(linkedClip)) continue;
         const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
         audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
       } else {
@@ -736,6 +738,7 @@ function compilePlan(
     if (track.type === "video") continue;
     const layers: AudioSegment[][] = [];
     for (const clip of [...track.clips].sort(byOffset)) {
+      if (isClipDisabled(clip)) continue;
       if (track === mainAudioTrack && linkedAudioByUri.has(clip.sourceUri)) continue;
       const offset = Math.max(0, finite(clip.timelineOffset, 0));
       const ramp = sanitizeSpeedRamp(clip.speedRamp);

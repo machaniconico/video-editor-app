@@ -72,7 +72,7 @@ function backupWorkArea(project: VideoProject) {
 export function serializeProjectBackup(project: VideoProject, exportedAt: string = new Date().toISOString()): string {
   const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt,
     project: { ...project, workArea: backupWorkArea(project) } },
-    (key, value) => key === "isLocked" && value !== true ? undefined : value, 2);
+    (key, value) => (key === "isLocked" || key === "isDisabled") && value !== true ? undefined : value, 2);
   if (byteLength(json) > MAX_BACKUP_BYTES) {
     throw new RangeError("プロジェクトのデータが大きすぎるため、バックアップを作成できません（上限 5MB）。");
   }
@@ -139,6 +139,7 @@ function sanitizeClipList(clips: unknown[], depth: number): { clips: Rec[]; drop
       continue;
     }
     const clip: Rec = rawClip.name === undefined ? { ...rawClip, name: "" } : rawClip;
+    if (clip.isDisabled !== true) delete clip.isDisabled;
     const compound = clip.compound;
     if (compound === undefined) {
       out.push(clip);

@@ -72,6 +72,7 @@ import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyF
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
 import { EDITOR_FPS, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
+import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -348,11 +349,26 @@ export default function EditorScreen() {
   }, [mediaUriKey, project?.id]));
   const playbackUri = useCallback((uri: string) => proxies
     ? resolvePlaybackUri(uri, proxies.config, proxies.entries) : uri, [proxies]);
-  const previewTracks = useMemo(() => !proxies ? playbackTracks : playbackTracks.map(track =>
+  const proxyTracks = useMemo(() => !proxies ? playbackTracks : playbackTracks.map(track =>
     track.type !== "video" ? track : {
       ...track, clips: track.clips.map(clip => ({ ...clip, sourceUri: playbackUri(clip.sourceUri) })),
     }), [playbackTracks, playbackUri, proxies]);
-  const player = useVideoPlayer(playbackUri(project?.videoUri ?? ""), (p) => {
+  const previewTracks = useMemo(() => {
+    const enabled = filterEnabledTrackClips(proxyTracks);
+    if (enabled === proxyTracks) return enabled;
+    // Empty lanes otherwise fall back to the original video or its full-volume soundtrack.
+    return enabled.map((track, index) => {
+      if (track.clips.length || !proxyTracks[index].clips.length) return track;
+      if (track.type === "video") return { ...track, isHidden: true };
+      if (track.type === "audio") return { ...track, volume: 0 };
+      return track;
+    });
+  }, [proxyTracks]);
+  const hasDisabledVideo = playbackTracks.some(track => track.type === "video" && track.clips.some(isClipDisabled));
+  const previewSource = hasDisabledVideo
+    ? previewTracks.find(track => track.type === "video" && !track.isHidden && track.clips.length)?.clips[0].sourceUri ?? null
+    : playbackUri(project?.videoUri ?? "");
+  const player = useVideoPlayer(previewSource, (p) => {
     p.loop = true;
     // Initial settings will be applied by useEffect after mount
   });
@@ -459,9 +475,9 @@ export default function EditorScreen() {
   const playbackProject = useMemo(() => !proxies || !previewProject ? previewProject : {
     ...previewProject,
     videoUri: playbackUri(previewProject.videoUri),
-    tracks: previewTracks,
+    tracks: proxyTracks,
     frameSlots: previewProject.frameSlots?.map(slot => ({ ...slot, videoUri: playbackUri(slot.videoUri) })),
-  }, [previewProject, playbackUri, previewTracks, proxies]);
+  }, [previewProject, playbackUri, proxyTracks, proxies]);
   const realtime = useRealtimePreview(playbackProject);
   const surfaceRouting = previewRouting(realtime.state, isPlaying);
   // The split view needs the expo VideoView (ungraded) under the graded paused frame, so it never
@@ -998,7 +1014,10 @@ export default function EditorScreen() {
         ? pausedImage.uri : null;
       const result = await captureStillFrameToLibrary({
         projectTitle: project.title, currentTime: currentPlaybackTime, pausedImageUri,
-        fallbackSource: pausedImageUri ? null : resolveStillFrameFallbackSource(tracks, currentPlaybackTime, project.videoUri),
+        fallbackSource: pausedImageUri ? null : resolveStillFrameFallbackSource(
+          hasDisabledVideo ? filterEnabledTrackClips(playbackTracks) : tracks,
+          currentPlaybackTime, hasDisabledVideo ? "" : project.videoUri,
+        ),
       });
       if (Platform.OS === "web") {
         window.alert(result.ok ? `静止画のダウンロードを開始しました。\n${result.filename}` : result.message);
@@ -1284,6 +1303,14 @@ export default function EditorScreen() {
     seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
   };
   const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const handleToggleClipDisabled = () => {
+    if (!selected) return;
+    if (isTrackLocked(selected.track)) {
+      showToast("トラックのロックを解除してから切り替えてください");
+      return;
+    }
+    setTracks(prev => toggleClipDisabled(prev, selected.clip.id, selected.track.id), "separate");
+  };
   const updateProject = (workArea: TimelineWorkArea | undefined) =>
     dispatch({ type: "SYNC_CURRENT_PROJECT", payload: { workArea } });
   const handleMarkIn = () => {
@@ -1308,6 +1335,7 @@ export default function EditorScreen() {
     stepForward: () => seekBy(1),
     stepFrameBackward: () => seekBy(-1 / EDITOR_FPS),
     stepFrameForward: () => seekBy(1 / EDITOR_FPS),
+    toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;
@@ -1512,7 +1540,7 @@ export default function EditorScreen() {
           : !!transportMap && adjacentFrame(transportMap, currentPlaybackTime, 1) !== null
       }
       onCaptureFrame={handleCaptureStillFrame}
-      canCaptureFrame={!!pausedImage || !!project.videoUri || tracks.some(t => t.type === "video" && !t.isHidden && t.clips.length > 0)}
+      canCaptureFrame={!!pausedImage || !!previewSource || previewTracks.some(t => t.type === "video" && !t.isHidden && t.clips.length > 0)}
       isCapturingFrame={isCapturingFrame}
       onStep={stepFrame}
     />
@@ -1605,6 +1633,7 @@ export default function EditorScreen() {
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
     project, trackingRevision: captionRevision, onSeek: seekToTimelineTime,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
+    onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {
         if (!maskClip) return;

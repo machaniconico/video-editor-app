@@ -131,8 +131,9 @@ export async function renderProjectWav(
   pcm16WavByteLength(channels, 1, sampleRate);
   // The interchange timeline takes a timebase. Use samples rather than video frames for WAV.
   const audioEffects = new WeakMap<InterchangeClip, ClipAudioEffects>();
+  // Interchange resolves linked sound and filters disabled clips. An entire lane can become empty.
   const tracks = buildInterchangeTimeline(project, sampleRate, audioEffects);
-  const primaryEnd = tracks.find((track) => track.type === "video")?.clips.at(-1);
+  const primaryEnd = tracks.find((track) => track.type === "video" && track.clips.length > 0)?.clips.at(-1);
   const limit = primaryEnd ? primaryEnd.offset + primaryEnd.length : Infinity;
   let frameCount = primaryEnd ? limit : 0;
   const clips = tracks.flatMap((track) => track.clips.flatMap((clip): AudioClip[] => {

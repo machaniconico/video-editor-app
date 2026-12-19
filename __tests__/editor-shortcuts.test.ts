@@ -259,6 +259,8 @@ const shortcuts = [
   ["toggleWorkAreaLoop", { key: "L" }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
+  ["toggleClipDisabled", { key: "d" }],
+  ["toggleClipDisabled", { key: "D" }],
   ["addMarker", { key: "M" }],
   ["deleteSelected", { key: "Backspace" }],
   ["deleteSelected", { key: "Delete" }],

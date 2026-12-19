@@ -183,6 +183,7 @@ function expand(window: CompoundTimelineClip, used: Set<string>): TimelineClip[]
       : (tailCut ? trimStart + sourceTail : trimEnd);
     const next: TimelineClip = {
       ...clip,
+      ...(window.isDisabled === true ? { isDisabled: true } : {}),
       timelineOffset: outputStart,
       trimStart: Math.max(trimStart, Math.min(trimEnd, start)),
       trimEnd: Math.max(trimStart, Math.min(trimEnd, stop)),

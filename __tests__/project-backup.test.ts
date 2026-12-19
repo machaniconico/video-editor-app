@@ -509,3 +509,26 @@ describe("track metadata in backups", () => {
     ]);
   });
 });
+
+describe("clip availability in backups", () => {
+  it("keeps only literal true on export and on import of untrusted JSON", () => {
+    const clips = [true, false, "true", 1, null, undefined].map((isDisabled, index) => ({
+      id: String(index), name: "clip", sourceUri: "file:///v.mp4", duration: 5, trimStart: 0, trimEnd: 5,
+      timelineOffset: 0, speed: 1, volume: 1, isDisabled: isDisabled as boolean,
+    }));
+    const project = makeProject({ tracks: [{ id: "v", type: "video", label: "V", color: "#ffffff",
+      isMuted: false, isSolo: false, volume: 1, clips }] });
+    const json = serializeProjectBackup(project);
+    const check = (saved: { isDisabled?: boolean }[]) => {
+      expect(saved).toHaveLength(clips.length);
+      expect(saved[0].isDisabled).toBe(true);
+      for (const item of saved.slice(1)) expect(item).not.toHaveProperty("isDisabled");
+    };
+    check(JSON.parse(json).project.tracks[0].clips);
+    for (const source of [json, envelope(project)]) {
+      const result = parseProjectBackup(source);
+      if (!result.ok) throw new Error("Backup failed to parse");
+      check(result.project.tracks![0].clips);
+    }
+  });
+});

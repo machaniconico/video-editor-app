@@ -15,6 +15,7 @@ export interface EditorShortcutActions {
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   addMarker?: () => void;
+  toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
   fitTimelineZoom?: () => void;
@@ -52,6 +53,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
+    binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("undo", "元に戻す", ["Z"], true),
     binding("redo", "やり直す", ["Z"], true, true),

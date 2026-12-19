@@ -1,3 +1,4 @@
+import { isClipDisabled } from "./clip-disable";
 import { flattenCompoundClips } from "./compound-clips";
 import type { TimelineClip, TrackType, VideoProject } from "./editor-context";
 import { normalizeTransitionIn, TRANSITION_MIN_SEC } from "./render-plan/transition";
@@ -173,7 +174,7 @@ export function interchangeTracks(
   const hasSolo = available.some((track) => track.isSolo);
   const active = hasSolo ? available.filter((track) => track.isSolo) : available;
   const videoTracks = tracks.filter((track) => track.type === "video" && track.clips.length > 0);
-  const videoTrack = videoTracks.find((track) => !track.isHidden);
+  const videoTrack = videoTracks.find((track) => !track.isHidden && track.clips.some(clip => !isClipDisabled(clip)));
   // The first audio track mirrors the video sources in a default project; those clips are the
   // sound of the video clips and follow the video clip timing.
   const mainAudioTrack = tracks.find((track) => track.type === "audio");
@@ -200,6 +201,7 @@ export function interchangeTracks(
   // the render plan), otherwise the clip's own audio on the video track.
   const videoGain = (sourceUri: string, clipVolume: number | undefined, trackVolume: number | undefined) => {
     const linked = linkedAudio.get(sourceUri);
+    if (isClipDisabled(linked)) return 0;
     if (linked && mainAudioTrack) return mainAudioActive ? Math.min(1, gain(linked.volume, mainAudioTrack.volume)) : 0;
     return clipAudioActive ? gain(clipVolume, trackVolume) : 0;
   };
@@ -221,14 +223,14 @@ export function interchangeTracks(
   for (const track of tracks) {
     if (track.type === "video") {
       if (track.isHidden) continue;
-      result.push({ type: track.type, clips: normalizeClips(track.clips, fps, (clip) => {
+      result.push({ type: track.type, clips: normalizeClips(track.clips.filter(clip => !isClipDisabled(clip)), fps, (clip) => {
         if (track !== videoTrack) return 0;
         return videoGain(clip.sourceUri, clip.volume, track.volume);
       }, attachEffects && ((normalized, clip) => attachEffects(normalized, clip, linkedAudio.get(clip.sourceUri)))) });
       continue;
     }
     if (!active.includes(track)) continue;
-    const clips = track.clips.filter((clip) => !(track === mainAudioTrack && linkedAudio.has(clip.sourceUri))
+    const clips = track.clips.filter((clip) => !isClipDisabled(clip) && !(track === mainAudioTrack && linkedAudio.has(clip.sourceUri))
       && gain(clip.volume, track.volume) > 0);
     for (const lane of audioSubLanes(clips, fps, (clip) => gain(clip.volume, track.volume), attachEffects)) {
       result.push({ type: track.type, clips: lane });

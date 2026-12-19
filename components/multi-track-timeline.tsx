@@ -103,6 +103,7 @@ import {
 } from "@/lib/timeline-slide";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
+import { isClipDisabled } from "@/lib/clip-disable";
 import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
@@ -1942,6 +1943,7 @@ export function MultiTrackTimeline({
     const compound = isCompoundClip(clip) ? clip.compound : undefined;
     const inNestTrack = nestDraft?.trackId === track.id;
     const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
+    const disabled = isClipDisabled(clip);
     const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
     const picking = !!(multiSelect || nestDraft || locked);
     const ClipBody = picking ? Pressable : View;
@@ -2179,6 +2181,7 @@ export function MultiTrackTimeline({
             (inNestRange || (multiSelect && isSelected)) && { borderColor: colors.foreground, borderWidth: 2 },
             bodyTrimMode && !locked && !slipBlocked && Platform.OS === "web" && (WEB_BODY_TRIM_STYLE as any),
             slipBlocked && st.slipBlockedClip,
+            disabled && { opacity: 0.45, borderStyle: "dashed", borderWidth: 2 },
           ]}
           {...(multiSelect ? {
             testID: `clip-select-${track.id}-${clip.id}`,
@@ -2228,6 +2231,10 @@ export function MultiTrackTimeline({
             accessibilityLabel: selectionLabel,
             accessibilityRole: "button" as const,
             accessibilityState: nestDraft ? { disabled: !inNestTrack, selected: inNestRange } : { selected: isSelected },
+          } : {})}
+          {...(disabled ? {
+            accessible: true,
+            accessibilityLabel: `${track.label}、${selectionLabel}、無効${locked ? "、ロック中" : ""}`,
           } : {})}
           {...(Platform.OS === "web" && compound && !picking ? {
             tabIndex: 0 as const,
@@ -2347,6 +2354,13 @@ export function MultiTrackTimeline({
             </View>
           )}
         </ClipBody>
+        {disabled && (
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={{ position: "absolute", right: picking ? 2 : HANDLE_HIT_SLOP + 2, bottom: 3,
+              backgroundColor: colors.foreground, borderRadius: 4, paddingHorizontal: 3 }}>
+            <Text style={{ color: readableTextOn(colors.foreground), fontSize: 10, fontWeight: "700" }}>無効</Text>
+          </View>
+        )}
 
         {/* Audio fade handles: drag along the top edge; one commit on release */}
         {showFadeHandles && renderFadeHandle("in", fadeInHandleX)}
