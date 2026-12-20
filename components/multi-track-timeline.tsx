@@ -158,6 +158,8 @@ interface MultiTrackTimelineProps {
   onExtractWorkArea?: () => void;
   canSplitAllAtPlayhead?: boolean;
   onSplitAllAtPlayhead?: () => void;
+  onRippleTrimStart?: () => void;
+  onRippleTrimEnd?: () => void;
   editableGapCount?: number;
   onCloseGaps?: () => void;
   onToggleWorkAreaLoop?: () => void;
@@ -506,6 +508,7 @@ export function MultiTrackTimeline({
   onSeek,
   workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop, onLiftWorkArea, onExtractWorkArea,
   canSplitAllAtPlayhead, onSplitAllAtPlayhead,
+  onRippleTrimStart, onRippleTrimEnd,
   editableGapCount = 0, onCloseGaps,
   onJumpPrevEditPoint, onJumpNextEditPoint, canJumpPrevEditPoint, canJumpNextEditPoint,
   markers,
@@ -1896,6 +1899,8 @@ export function MultiTrackTimeline({
       text: "全分割", label: "全トラックを再生位置で一括分割", press: onSplitAllAtPlayhead,
       disabled: !canSplitAllAtPlayhead, testID: "timeline-split-all", mutedWhenDisabled: true,
     },
+    { text: "前トリム", label: "再生位置まで前方をリップルトリム", press: onRippleTrimStart, testID: "timeline-ripple-trim-start" },
+    { text: "後トリム", label: "再生位置まで後方をリップルトリム", press: onRippleTrimEnd, testID: "timeline-ripple-trim-end" },
     {
       text: "空白詰め", label: "タイムラインの空白を詰める", press: onCloseGaps,
       disabled: editableGapCount === 0, testID: "timeline-close-gaps", mutedWhenDisabled: true,

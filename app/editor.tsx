@@ -86,6 +86,7 @@ import { updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
+import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -1502,6 +1503,25 @@ export default function EditorScreen() {
     setTracks(() => result.tracks, "separate");
     showToast(`${result.splitCount}件のクリップを分割しました`, "success");
   };
+  const handleRippleTrimToPlayhead = (direction: RippleTrimDirection) => {
+    const result = rippleTrimToPlayhead(tracks, currentPlaybackTime, direction, {
+      trackId: selectedTrackId, clipId: selectedClipId,
+    });
+    if (result.tracks === tracks) {
+      switch (result.reason) {
+        case "locked_track": return showToast("トラックのロックを解除してからトリムしてください");
+        case "compound_clip": return showToast("複合クリップはリップルトリムできません");
+        case "overlap_track": return showToast("同じトラック内のクリップの重なりを解消してください");
+        case "too_short": return showToast("トリム後のクリップが短すぎます。再生位置を調整してください");
+        default: return showToast("再生位置をクリップの内側に移動してください");
+      }
+    }
+    setTracks(result.tracks, "separate");
+    if (result.nextPlayheadSec !== undefined) seekToTimelineTime(result.nextPlayheadSec);
+    const side = direction === "start" ? "前方" : "後方";
+    const duration = result.trimmedSec < 0.05 ? "0.05秒未満" : `${result.trimmedSec.toFixed(1)}秒`;
+    showToast(`${side}を${duration}リップルトリムしました`, "success");
+  };
   const handleCloseGaps = () => {
     const result = closeAllGaps(tracks);
     if (result.tracks === tracks) {
@@ -1534,6 +1554,8 @@ export default function EditorScreen() {
     jumpTimelineEnd: handleJumpTimelineEnd,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
+    rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
+    rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;
@@ -1773,6 +1795,8 @@ export default function EditorScreen() {
       onExtractWorkArea={handleExtractWorkArea}
       canSplitAllAtPlayhead={canSplitAll}
       onSplitAllAtPlayhead={handleSplitAllAtPlayhead}
+      onRippleTrimStart={() => handleRippleTrimToPlayhead("start")}
+      onRippleTrimEnd={() => handleRippleTrimToPlayhead("end")}
       editableGapCount={editableGapCount}
       onCloseGaps={handleCloseGaps}
       onToggleWorkAreaLoop={handleToggleWorkAreaLoop}
