@@ -29,10 +29,12 @@ export const PreviewGuidesOverlay = memo(function PreviewGuidesOverlay({ mode, w
     const { actionRect, titleRect } = geometry;
     content = (
       <>
-        <View style={[styles.frame, actionRect]}>
+        <View style={[styles.frame, actionRect]} />
+        <View style={[styles.frame, titleRect, styles.title]} />
+        <View style={[styles.labelAnchor, { top: Math.max(1, actionRect.top - 7) }]}>
           <Text style={styles.label}>アクション 90%</Text>
         </View>
-        <View style={[styles.frame, titleRect, styles.title]}>
+        <View style={[styles.labelAnchor, { top: Math.max(1, titleRect.top + titleRect.height - 15) }]}>
           <Text style={[styles.label, { color: cyan }]}>タイトル 80%</Text>
         </View>
       </>
@@ -69,8 +71,9 @@ const styles = StyleSheet.create({
   },
   title: { borderColor: cyan, justifyContent: "flex-end" },
   sns: { borderStyle: "dotted" },
+  labelAnchor: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   label: {
-    color: "#FFFFFF", backgroundColor: "rgba(0,0,0,0.8)", fontSize: 10, fontWeight: "600",
-    paddingHorizontal: 4, paddingVertical: 1, borderRadius: 3,
+    color: "#FFFFFF", backgroundColor: "rgba(0,0,0,0.88)", fontSize: 10, fontWeight: "600",
+    paddingHorizontal: 5, paddingVertical: 1, borderRadius: 3,
   },
 });
