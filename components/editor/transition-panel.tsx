@@ -28,7 +28,10 @@ type TransitionPanelProps = {
   transitionDuration: number;
   setSelectedTransition: Dispatch<SetStateAction<TransitionType>>;
   setTransitionDuration: Dispatch<SetStateAction<number>>;
-  setTracks: Dispatch<SetStateAction<TimelineTrack[]>>;
+  batchType: TransitionType;
+  activeTransitionCount: number;
+  onApplyToAll: (type: TransitionType, duration: number) => void;
+  onClearAll: () => void;
   applyTransitionToSelectedClip: (type: TransitionType, duration: number) => void;
 };
 
@@ -40,38 +43,33 @@ export function TransitionPanel({
   transitionDuration,
   setSelectedTransition,
   setTransitionDuration,
-  setTracks,
+  batchType, activeTransitionCount, onApplyToAll, onClearAll,
   applyTransitionToSelectedClip,
 }: TransitionPanelProps) {
   const accent = readableAccentOn(blendOver(colors.surface, colors.primary, 0.2), colors.primary);
-  if (!selectedClipId) {
-    return (
-      <View style={styles.panelInner}>
-        <Text style={[styles.panelTitle, { color: colors.foreground }]}>トランジション</Text>
-        <Text style={{ color: colors.muted, fontSize: 13, textAlign: "center", marginTop: 16 }}>
-          クリップを選択してからトランジションを設定してください
-        </Text>
-      </View>
-    );
-  }
-
-  // Current transition of the selected clip
-  const currentType = selectedClip?.transition?.type ?? "none";
+  const currentType = selectedClipId ? selectedClip?.transition?.type ?? "none" : batchType;
 
   return (
     <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>トランジション</Text>
 
-      {/* Transition type grid */}
+      {!selectedClipId && (
+        <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20 }}>
+          全カット点に適用する種類と長さを選んでください。
+        </Text>
+      )}
       <View style={styles.transitionGrid}>
         {TRANSITION_PRESETS.map((preset) => {
+          if (!selectedClipId && preset.type === "none") return null;
           const isActive = currentType === preset.type;
           return (
             <Pressable
               key={preset.type}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
               onPress={() => {
                 setSelectedTransition(preset.type);
-                applyTransitionToSelectedClip(preset.type, transitionDuration);
+                if (selectedClipId) applyTransitionToSelectedClip(preset.type, transitionDuration);
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               }}
               style={({ pressed }) => [
@@ -116,10 +114,10 @@ export function TransitionPanel({
                 key={d}
                 onPress={() => {
                   setTransitionDuration(d);
-                  applyTransitionToSelectedClip(currentType, d);
+                  if (selectedClipId) applyTransitionToSelectedClip(currentType, d);
                 }}
                 style={({ pressed }) => [
-                  styles.durationChip,
+                  styles.durationChip, { minWidth: 44, alignItems: "center" },
                   {
                     backgroundColor: transitionDuration === d ? colors.primary : `${colors.muted}20`,
                   },
@@ -141,27 +139,35 @@ export function TransitionPanel({
         </View>
       )}
 
-      {/* Apply to all button */}
-      {currentType !== "none" && (
-        <Pressable
-          onPress={() => {
-            setTracks((prev) => prev.map((track) => ({
-              ...track,
-              clips: track.clips.map((clip, idx) =>
-                idx === 0 ? clip : { ...clip, transition: { type: currentType, duration: transitionDuration } }
-              ),
-            })));
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          }}
-          style={({ pressed }) => [
-            styles.applyBtn,
-            { backgroundColor: colors.primary },
-            pressed && { opacity: 0.8 },
-          ]}
-        >
-          <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>全クリップに適用</Text>
-        </Pressable>
-      )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        {currentType !== "none" && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => onApplyToAll(currentType, transitionDuration)}
+            style={({ pressed }) => [
+              styles.applyBtn,
+              { flexGrow: 1, paddingHorizontal: 12, backgroundColor: colors.primary },
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Text style={[styles.applyBtnText, { color: readableTextOn(colors.primary) }]}>全カット点に適用</Text>
+          </Pressable>
+        )}
+        {activeTransitionCount > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`トランジションをすべて解除（全${activeTransitionCount}件、ロック中を除く）`}
+            onPress={onClearAll}
+            style={({ pressed }) => [
+              styles.applyBtn,
+              { paddingHorizontal: 12, borderWidth: 1, borderColor: colors.muted },
+              pressed && { backgroundColor: `${colors.muted}25` },
+            ]}
+          >
+            <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>すべて解除</Text>
+          </Pressable>
+        )}
+      </View>
     </ScrollView>
   );
 }

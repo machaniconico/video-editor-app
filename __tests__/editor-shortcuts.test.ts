@@ -262,6 +262,7 @@ const shortcuts = [
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
+  ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -287,6 +288,16 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it("applies transitions only with Shift+T and leaves plain T unbound", () => {
+    const { press, actions } = setup();
+    const applyDefaultTransitionAll = vi.fn();
+    Object.assign(actions, { applyDefaultTransitionAll });
+    expect(press({ key: "t" }).preventDefault).not.toHaveBeenCalled();
+    expect(applyDefaultTransitionAll).not.toHaveBeenCalled();
+    press({ key: "T", shiftKey: true });
+    expect(applyDefaultTransitionAll).toHaveBeenCalledOnce();
+  });
+
   it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {
     const { press, actions, release, calls } = setup({ platform: "ctrlKey" in chord ? "Win32" : "MacIntel" });
     expect(press(chord).preventDefault).not.toHaveBeenCalled();

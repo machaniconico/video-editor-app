@@ -68,6 +68,10 @@ import { trpc } from "@/lib/trpc";
 import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { nextPreviewGuideMode, type PreviewGuideMode } from "@/lib/preview-guides";
+import {
+  applyTransitionToAllCuts, clearAllTransitions, countActiveTransitions,
+  DEFAULT_BATCH_TRANSITION_TYPE, DEFAULT_BATCH_TRANSITION_DURATION,
+} from "@/lib/batch-transitions";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { collectEditPoints, findAdjacentEditPoint } from "@/lib/edit-points";
 import { sanitizeBezierPoints } from "@/lib/keyframes";
@@ -238,8 +242,10 @@ export default function EditorScreen() {
   }, [message]);
   const selectedClipIdRef = useRef(selectedClipId);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
-  const [, setSelectedTransition] = useState<TransitionType>("none");
-  const [transitionDuration, setTransitionDuration] = useState(0.5);
+  const [selectedTransition, setSelectedTransition] = useState<TransitionType>("none");
+  const [transitionDuration, setTransitionDuration] = useState(DEFAULT_BATCH_TRANSITION_DURATION);
+  const batchType = selectedTransition !== "none" ? selectedTransition : DEFAULT_BATCH_TRANSITION_TYPE;
+  const activeTransitionCount = useMemo(() => countActiveTransitions(tracks), [tracks]);
   const [activeKeyframeProperty, setActiveKeyframeProperty] = useState<KeyframeProperty>("x");
   const [keyframeEasing, setKeyframeEasing] = useState<Keyframe["easing"]>("linear");
   const [keyframeBezier, setKeyframeBezier] = useState<[number, number, number, number]>([0, 0, 1, 1]);
@@ -1255,6 +1261,30 @@ export default function EditorScreen() {
     updateSelectedClip({ transition: type === "none" ? undefined : { type, duration } });
   }, [updateSelectedClip]);
 
+  const handleApplyTransitionToAll = (type?: TransitionType, duration?: number) => {
+    const result = applyTransitionToAllCuts(tracks, type ?? batchType, duration ?? transitionDuration);
+    if (result.tracks === tracks) {
+      showToast(result.skippedLockedTracks ? "ロック中のトラックには適用できません" : "適用できるカット点がありません");
+      return;
+    }
+    setTracks(result.tracks, "separate");
+    const note = result.skippedLockedTracks ? "（ロック中のトラックを除く）" : "";
+    showToast(`${result.updatedCount}件のカット点にトランジションを適用しました${note}`, "success");
+    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleClearAllTransitions = () => {
+    const result = clearAllTransitions(tracks);
+    if (result.tracks === tracks) {
+      showToast(result.skippedLockedTracks ? "ロック中のトラックのトランジションは解除できません" : "解除できるトランジションがありません");
+      return;
+    }
+    setTracks(result.tracks, "separate");
+    const note = result.skippedLockedTracks ? "（ロック中のトラックを除く）" : "";
+    showToast(`${result.updatedCount}件のトランジションを解除しました${note}`, "success");
+    if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
   // ---- Keyframe helpers ----
   const getSelectedClipKeyframes = useCallback((): Keyframe[] => {
     return resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip.keyframes ?? [];
@@ -1488,6 +1518,7 @@ export default function EditorScreen() {
   };
 
   shortcutActions.current = project ? {
+    applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
@@ -1848,7 +1879,10 @@ export default function EditorScreen() {
     },
     bgm: { selectedBgmCategory, setSelectedBgmCategory, selectedBgm, setSelectedBgm },
     frame: { frameLayout, setFrameLayout, frameSlots, addFrameSlot, removeFrameSlot },
-    transition: { transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip },
+    transition: {
+      transitionDuration, setSelectedTransition, setTransitionDuration, applyTransitionToSelectedClip,
+      batchType, activeTransitionCount, onApplyToAll: handleApplyTransitionToAll, onClearAll: handleClearAllTransitions,
+    },
     keyframe: { activeKeyframeProperty, setActiveKeyframeProperty, keyframeEasing, setKeyframeEasing, keyframeBezier, setKeyframeBezier, addKeyframe, removeKeyframe, updateClipKeyframes },
     effects: { effects, setEffects, toggleEffect, updateEffectIntensity },
     color: {

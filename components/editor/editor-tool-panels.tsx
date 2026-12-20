@@ -153,7 +153,7 @@ export function renderEditorToolPanel({
 
   switch (activePanel) {
     case "transition":
-      return <TransitionPanel {...shared} {...transition} selectedClipId={selectedClipId} selectedClip={clip} setTracks={setTracks} />;
+      return <TransitionPanel {...shared} {...transition} selectedClipId={selectedClipId} selectedClip={clip} />;
     case "keyframe":
       return <KeyframePanel {...shared} {...keyframe} selectedClipId={selectedClipId} clip={clip} currentPlaybackTime={currentPlaybackTime} />;
     case "effects":

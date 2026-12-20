@@ -19,6 +19,7 @@ export interface EditorShortcutActions {
   jumpNextEditPoint?: () => void;
   jumpTimelineStart?: () => void;
   jumpTimelineEnd?: () => void;
+  applyDefaultTransitionAll?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -68,6 +69,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
