@@ -50,7 +50,7 @@ export function TransitionPanel({
   const currentType = selectedClipId ? selectedClip?.transition?.type ?? "none" : batchType;
 
   return (
-    <ScrollView style={styles.panelInner} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+    <ScrollView style={styles.panelInner} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
       <Text style={[styles.panelTitle, { color: colors.foreground }]}>トランジション</Text>
 
       {!selectedClipId && (
