@@ -57,6 +57,30 @@ describe("buildTimelineIndex", () => {
     expect(indexClip({ freezeFrameAt: 0 }).badges).toContain("フリーズ");
   });
 
+  it("uses valid clip labels for the entry color and falls back to the track color for invalid labels", () => {
+    expect(indexClip({ labelColor: "#10B981" })).toMatchObject({ color: "#10B981", labelColor: "#10B981" });
+    const invalid = indexClip({ labelColor: "red" });
+    expect(invalid.color).toBe(track.color);
+    expect(invalid.labelColor).toBeUndefined();
+  });
+
+  it("sanitizes clip notes and finds them by case-insensitive partial match", () => {
+    const entry = indexClip({ note: "  Review\r\nFinal Take  " });
+    expect(entry.note).toBe("Review Final Take");
+    expect(indexClip({ note: "\n \t" }).note).toBeUndefined();
+    expect(filterTimelineIndex([entry], { query: "  VIEW fIN  " })).toEqual([entry]);
+  });
+
+  it("marks disabled clips and keeps their status searchable", () => {
+    const disabled = indexClip({ isDisabled: true });
+    const disabledWithEffect = indexClip({ isDisabled: true, isReversed: true });
+    expect(disabled.disabled).toBe(true);
+    expect(disabled.badges).toContain("無効");
+    expect(indexClip({}).disabled).toBeUndefined();
+    expect(filterTimelineIndex([disabled], { query: "無効" })).toEqual([disabled]);
+    expect(filterTimelineIndex([disabled, disabledWithEffect], { effectsOnly: true })).toEqual([disabledWithEffect]);
+  });
+
   it("drops invalid starts and sanitizes ends and damaged saved rows", () => {
     const bad = [-1, NaN, Infinity, -Infinity];
     const result = buildTimelineIndex({
@@ -84,6 +108,21 @@ describe("filterTimelineIndex", () => {
     expect(filterTimelineIndex(entries, { effectsOnly: true })).toEqual([entries[6]]);
     expect(filterTimelineIndex(entries, { kind: "text", effectsOnly: true })).toEqual([]);
     expect(entries).toEqual(buildTimelineIndex(input));
+  });
+
+  it("filters by assigned clip colors independently of track and marker colors", () => {
+    const green = indexClip({ labelColor: "#10b981", note: "Review" });
+    const blue = indexClip({ labelColor: "#2563EB" });
+    const source = [green, blue, ...entries];
+
+    expect(filterTimelineIndex(source, { labelColor: "any" })).toEqual([green, blue]);
+    expect(filterTimelineIndex(source, { labelColor: "#10B981" })).toEqual([green]);
+    expect(filterTimelineIndex(source, { labelColor: "#2563EB" })).toEqual([blue]);
+    expect(filterTimelineIndex(source, { labelColor: track.color })).toEqual([]);
+    expect(filterTimelineIndex(source, { labelColor: "any", kind: "clip", query: "review" })).toEqual([green]);
+    expect(filterTimelineIndex(source, { labelColor: "all" })).toEqual(source);
+    expect(filterTimelineIndex(source, { labelColor: "" })).toEqual(source);
+    expect(filterTimelineIndex(source, {})).toEqual(source);
   });
 });
 

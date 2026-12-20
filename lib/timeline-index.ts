@@ -1,4 +1,6 @@
 import { BLUR_MODE_LABELS, sanitizeClipBlur } from "./blur-fx";
+import { isClipDisabled } from "./clip-disable";
+import { resolveClipDisplayColor, sanitizeClipLabelColor, sanitizeClipNote } from "./clip-meta";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import type { TextOverlay, TimelineClip, TimelineMarker, TimelineTrack } from "./editor-context";
 import { normalizeAudioEq } from "./render-plan/audio-fx";
@@ -16,11 +18,17 @@ export type TimelineIndexEntry = {
   trackId?: string;
   clipId?: string;
   color?: string;
+  note?: string;
+  labelColor?: string;
+  disabled?: boolean;
   badges: string[];
 };
 
+const disabledBadge = "無効";
+
 function clipBadges(clip: TimelineClip): string[] {
   const badges: string[] = [];
+  if (isClipDisabled(clip)) badges.push(disabledBadge);
   if (clip.compound) badges.push("複合");
   if (clip.isReversed) badges.push("逆再生");
   const ramp = sanitizeSpeedRamp(clip.speedRamp);
@@ -74,7 +82,9 @@ export function buildTimelineIndex({ tracks, textOverlays, markers }: {
       entries.push({
         key: `clip:${i}:${j}`, kind: "clip", title: label(clip.name, "無題のクリップ"),
         subtitle: label(track.label, "クリップ"), time, endTime: time + clipTimelineDuration(clip),
-        trackId: track.id, clipId: clip.id, color: track.color, badges: clipBadges(clip),
+        trackId: track.id, clipId: clip.id, color: resolveClipDisplayColor(clip, track.color),
+        note: sanitizeClipNote(clip.note), labelColor: sanitizeClipLabelColor(clip.labelColor),
+        disabled: isClipDisabled(clip) || undefined, badges: clipBadges(clip),
       });
     });
   });
@@ -85,12 +95,16 @@ export function filterTimelineIndex(entries: readonly TimelineIndexEntry[], opti
   query?: string;
   kind?: TimelineIndexKind | "all";
   effectsOnly?: boolean;
+  labelColor?: string;
 }): TimelineIndexEntry[] {
   const query = options.query?.trim().toLowerCase();
+  const labelColor = options.labelColor?.toLowerCase();
   return entries.filter(entry =>
     (!options.kind || options.kind === "all" || entry.kind === options.kind)
-    && (!options.effectsOnly || entry.badges.length > 0)
-    && (!query || [entry.title, entry.subtitle, ...entry.badges].some(s => s.toLowerCase().includes(query))));
+    && (!options.effectsOnly || entry.badges.some(badge => badge !== disabledBadge))
+    && (!labelColor || labelColor === "all"
+      || (labelColor === "any" ? Boolean(entry.labelColor) : entry.labelColor?.toLowerCase() === labelColor))
+    && (!query || [entry.title, entry.subtitle, entry.note, ...entry.badges].some(s => s?.toLowerCase().includes(query))));
 }
 
 export function summarizeTimelineIndex(entries: readonly TimelineIndexEntry[]) {
