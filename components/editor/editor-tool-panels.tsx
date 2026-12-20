@@ -48,6 +48,7 @@ type EditorToolPanelProps = {
   trimEnd: number;
   formatTime: (seconds: number) => string;
   onToggleClipDisabled?: () => void;
+  onUpdateClipMeta: ComponentProps<typeof ClipToolsPanel>["onUpdateClipMeta"];
   attributes: ComponentProps<typeof ClipToolsPanel>["attributes"];
   updateSelectedClip: ComponentProps<typeof ClipToolsPanel>["updateSelectedClip"];
   filter: Omit<PanelOptions<typeof FilterPanel>, "filters">;
@@ -72,7 +73,7 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
-  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled,
+  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onUpdateClipMeta,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
@@ -162,6 +163,8 @@ export function renderEditorToolPanel({
     case "clip-tools":
       return (
         <ClipToolsPanel
+          key={JSON.stringify([selected?.track.id, clip?.id])}
+          onUpdateClipMeta={onUpdateClipMeta}
           attributes={attributes}
           isLocked={isTrackLocked(selected?.track)}
           onToggleClipDisabled={onToggleClipDisabled}

@@ -22,7 +22,8 @@ import { launchImageLibraryAsync } from "expo-image-picker";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import { MultiSelectBar, type MultiSelectBarProps } from "@/components/editor/multi-select-bar";
 import type { TrackSelection } from "@/lib/multi-select";
-import { readableTextOn } from "@/lib/editor-layout";
+import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
+import { resolveClipDisplayColor, sanitizeClipLabelColor } from "@/lib/clip-meta";
 import { useColors } from "@/hooks/use-colors";
 import { compoundSpeedRange, isCompoundClip, nestClips, nestRangeIds, nestRejectionMessage, unnestClip } from "@/lib/compound-clips";
 import { pickedVideoDuration } from "@/lib/media-duration";
@@ -1681,7 +1682,7 @@ export function MultiTrackTimeline({
         ? Platform.OS === "web" ? "横ドラッグまたは左右の矢印キーでスライドします" : "左右へドラッグしてスライドします"
         : undefined,
       accessibilityRole: "button" as const,
-      accessibilityLabel: `${clip.name}を選択`,
+      accessibilityLabel: `${clip.name}を選択${clip.note ? "、メモあり" : ""}`,
     };
 
     if (Platform.OS === "web") {
@@ -1968,11 +1969,16 @@ export function MultiTrackTimeline({
     const isSelected = multiSelect ? !!multiSelect.selection.get(track.id)?.has(clip.id) : bodyTrimMode
       ? resolveSelectedClip(tracks, selectedClipId, selectedTrackId)?.clip === clip
       : selectedClipId === clip.id;
+    const displayColor = resolveClipDisplayColor(clip, track.color);
+    const labelInk = sanitizeClipLabelColor(clip.labelColor)
+      ? readableAccentOn(blendOver(colors.surface, displayColor, (isSelected ? 0x50 : 0x25) / 255), displayColor)
+      : undefined;
     const compound = isCompoundClip(clip) ? clip.compound : undefined;
     const inNestTrack = nestDraft?.trackId === track.id;
     const inNestRange = inNestTrack && nestDraft.ids.includes(clip.id);
     const disabled = isClipDisabled(clip);
-    const selectionLabel = compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`;
+    const noteLabel = clip.note ? "、メモあり" : "";
+    const selectionLabel = (compound ? `${clip.name}(複合クリップ、${compound.clips.length}個)を選択` : `${clip.name}を選択`) + noteLabel;
     const picking = !!(multiSelect || nestDraft || locked);
     const ClipBody = picking ? Pressable : View;
     const isDragging = activeDrag?.trackId === track.id && activeDrag.clipId === clip.id;
@@ -2098,7 +2104,7 @@ export function MultiTrackTimeline({
             style={[
               st.fadeHandleDot,
               active && st.fadeHandleDotActive,
-              { borderColor: track.color, backgroundColor: active ? track.color : "#FFFFFF" },
+              { borderColor: displayColor, backgroundColor: active ? displayColor : "#FFFFFF" },
             ]}
           />
         </View>
@@ -2184,8 +2190,8 @@ export function MultiTrackTimeline({
               st.trimHandleVisible,
               st.trimHandleLeftShape,
               {
-                backgroundColor: isLeftHandleActive ? track.color : `${track.color}90`,
-                borderColor: isLeftHandleActive ? track.color : `${track.color}50`,
+                backgroundColor: isLeftHandleActive ? displayColor : `${displayColor}90`,
+                borderColor: isLeftHandleActive ? displayColor : `${displayColor}50`,
               },
             ]}
           >
@@ -2200,10 +2206,10 @@ export function MultiTrackTimeline({
             {
               marginLeft: HANDLE_HIT_SLOP,
               marginRight: HANDLE_HIT_SLOP,
-              backgroundColor: `${track.color}${isSelected ? "50" : "25"}`,
-              borderColor: isSelected ? track.color : `${track.color}60`,
+              backgroundColor: `${displayColor}${isSelected ? "50" : "25"}`,
+              borderColor: isSelected ? displayColor : `${displayColor}60`,
             },
-            (isDragMove || isSlideTarget) && { borderColor: track.color, borderWidth: 2 },
+            (isDragMove || isSlideTarget) && { borderColor: displayColor, borderWidth: 2 },
             picking && { marginLeft: 0, marginRight: 0 },
             multiSelect && isSelected && clipWidth >= 65 && { paddingLeft: 26 },
             (inNestRange || (multiSelect && isSelected)) && { borderColor: colors.foreground, borderWidth: 2 },
@@ -2211,12 +2217,13 @@ export function MultiTrackTimeline({
             slipBlocked && st.slipBlockedClip,
             disabled && { opacity: 0.45, borderStyle: "dashed", borderWidth: 2 },
           ]}
+          {...(clip.note ? { accessible: true, accessibilityLabel: selectionLabel } : {})}
           {...(multiSelect ? {
             testID: `clip-select-${track.id}-${clip.id}`,
             onPress: () => multiSelect.toggle(track.id, clip.id),
             accessible: true,
             accessibilityRole: "button" as const,
-            accessibilityLabel: track.label + "、" + clip.name,
+            accessibilityLabel: track.label + "、" + clip.name + noteLabel,
             accessibilityState: { selected: isSelected },
           } : nestDraft ? {
             onPress: () => setNestDraft({ ...nestDraft, ids: nestRangeIds(track, nestDraft.anchorId, clip.id) }),
@@ -2228,7 +2235,7 @@ export function MultiTrackTimeline({
             accessibilityLabel: `${selectionLabel}、ロック中`,
             accessibilityState: { selected: isSelected },
           } : bodyTrimMode ? bodyTrimProps(track.id, clip) : {
-            ...(compound ? {
+            ...(compound || clip.note ? {
               accessible: true,
               accessibilityRole: "button" as const,
               accessibilityActions: [{ name: "activate" }],
@@ -2275,14 +2282,20 @@ export function MultiTrackTimeline({
         >
           {/* Transition indicator */}
           {clip.transition && clip.transition.type !== "none" && (
-            <View style={[st.transitionBadge, { backgroundColor: `${track.color}80` }]}>
+            <View style={[st.transitionBadge, { backgroundColor: `${displayColor}80` }]}>
               <Text style={st.transitionBadgeText}>
                 {TRANSITION_PRESETS.find((p) => p.type === clip.transition?.type)?.label ?? ""}
               </Text>
             </View>
           )}
-          {compound || inNestRange ? (
+          {compound || inNestRange || (clip.note && fadeBodyWidth >= 100) ? (
             <View style={st.clipInfo}>
+              {clip.note && fadeBodyWidth >= 100 && (
+                <Text numberOfLines={1} style={[st.clipDuration, {
+                  backgroundColor: colors.foreground, color: readableTextOn(colors.foreground),
+                  borderRadius: 3, paddingHorizontal: 3,
+                }]}>メモ</Text>
+              )}
               {compound && (
                 <Text
                   testID={`clip-compound-badge-${clip.id}`}
@@ -2293,26 +2306,26 @@ export function MultiTrackTimeline({
                 </Text>
               )}
               {inNestRange && <IconSymbol name="checkmark" size={12} color={colors.foreground} />}
-              <Text style={[st.clipName, { color: colors.foreground, flexShrink: 1 }]} numberOfLines={1}>
+              <Text style={[st.clipName, { color: labelInk ?? (compound || inNestRange ? colors.foreground : displayColor), flexShrink: 1 }]} numberOfLines={1}>
                 {clip.name}
               </Text>
             </View>
           ) : (
-            <Text style={[st.clipName, { color: track.color }]} numberOfLines={1}>{clip.name}</Text>
+            <Text style={[st.clipName, { color: labelInk ?? displayColor }]} numberOfLines={1}>{clip.name}</Text>
           )}
           <View style={st.clipInfo}>
             {(compound ? clipWidth >= 90 : fadeBodyWidth >= 38) && (
-              <Text numberOfLines={1} ellipsizeMode="clip" style={[st.clipDuration, { color: `${track.color}AA` }]}>
+              <Text numberOfLines={1} ellipsizeMode="clip" style={[st.clipDuration, { color: labelInk ?? `${displayColor}AA` }]}>
                 {formatTime(visualDuration)}
               </Text>
             )}
             {speed !== 1 && (
-              <Text style={[st.clipSpeed, { color: `${track.color}AA` }]}>
+              <Text style={[st.clipSpeed, { color: labelInk ?? `${displayColor}AA` }]}>
                 {speed}x
               </Text>
             )}
             {clip.speedCurve && (
-              <Text style={[st.clipSpeed, { color: `${track.color}AA` }]}>
+              <Text style={[st.clipSpeed, { color: labelInk ?? `${displayColor}AA` }]}>
                 ⚡{clip.speedCurve.name}
               </Text>
             )}
@@ -2322,12 +2335,12 @@ export function MultiTrackTimeline({
               uri={clip.sourceUri}
               trimStart={visualTrimStart}
               trimEnd={visualTrimEnd}
-              color={track.color}
+              color={displayColor}
             />
           )}
           {isDragMove && (
-            <View style={[st.movingIndicator, { backgroundColor: `${track.color}30` }]}>
-              <IconSymbol name="chevron.left.forwardslash.chevron.right" size={14} color={track.color} />
+            <View style={[st.movingIndicator, { backgroundColor: `${displayColor}30` }]}>
+              <IconSymbol name="chevron.left.forwardslash.chevron.right" size={14} color={displayColor} />
             </View>
           )}
           {/* Audio fade ramps */}
@@ -2448,8 +2461,8 @@ export function MultiTrackTimeline({
               st.trimHandleVisible,
               st.trimHandleRightShape,
               {
-                backgroundColor: isRightHandleActive ? track.color : `${track.color}90`,
-                borderColor: isRightHandleActive ? track.color : `${track.color}50`,
+                backgroundColor: isRightHandleActive ? displayColor : `${displayColor}90`,
+                borderColor: isRightHandleActive ? displayColor : `${displayColor}50`,
               },
             ]}
           >

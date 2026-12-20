@@ -828,6 +828,8 @@ export type BlurTarget = "clip" | "mask";
 export interface ClipBlur { mode: BlurMode; intensity: number; target: BlurTarget }
 
 export interface TimelineClip {
+  labelColor?: string;
+  note?: string;
   /** Omitted when enabled. */
   isDisabled?: boolean;
   id: string;

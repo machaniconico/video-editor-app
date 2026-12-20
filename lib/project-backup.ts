@@ -1,3 +1,4 @@
+import { sanitizeClipLabelColor, sanitizeClipNote } from "./clip-meta";
 import { rulerTimelineDuration } from "./timeline-ruler";
 import { byteLength, isNativeRuntime, pickTextFile } from "./text-file-picker";
 import {
@@ -72,7 +73,13 @@ function backupWorkArea(project: VideoProject) {
 export function serializeProjectBackup(project: VideoProject, exportedAt: string = new Date().toISOString()): string {
   const json = JSON.stringify({ schema: PROJECT_BACKUP_SCHEMA, version: PROJECT_BACKUP_VERSION, exportedAt,
     project: { ...project, workArea: backupWorkArea(project) } },
-    (key, value) => (key === "isLocked" || key === "isDisabled") && value !== true ? undefined : value, 2);
+    function (key, value) {
+      if ((key === "isLocked" || key === "isDisabled") && value !== true) return undefined;
+      if ((key === "labelColor" || key === "note") && isValidClip(this)) {
+        return key === "note" ? sanitizeClipNote(value) : sanitizeClipLabelColor(value);
+      }
+      return value;
+    }, 2);
   if (byteLength(json) > MAX_BACKUP_BYTES) {
     throw new RangeError("プロジェクトのデータが大きすぎるため、バックアップを作成できません（上限 5MB）。");
   }
@@ -140,6 +147,10 @@ function sanitizeClipList(clips: unknown[], depth: number): { clips: Rec[]; drop
     }
     const clip: Rec = rawClip.name === undefined ? { ...rawClip, name: "" } : rawClip;
     if (clip.isDisabled !== true) delete clip.isDisabled;
+    const note = sanitizeClipNote(clip.note);
+    if (note) clip.note = note;
+    else delete clip.note;
+    if (!sanitizeClipLabelColor(clip.labelColor)) delete clip.labelColor;
     const compound = clip.compound;
     if (compound === undefined) {
       out.push(clip);

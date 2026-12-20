@@ -78,6 +78,7 @@ import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate }
 import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
+import { updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
@@ -1544,6 +1545,10 @@ export default function EditorScreen() {
 
 
   const resolvedClip = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const handleUpdateClipMeta = (patch: ClipMetaPatch) => {
+    if (!resolvedClip) return;
+    setTracks(prev => updateClipMeta(prev, resolvedClip.clip.id, patch, resolvedClip.track.id), "separate");
+  };
   const clipTrack = resolvedClip?.track;
   const maskClip = resolvedClip?.clip;
   const selectedTracks = selection ? tracks.filter(track => selection.get(track.id)?.size) : [];
@@ -1820,6 +1825,7 @@ export default function EditorScreen() {
     activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
     project, trackingRevision: captionRevision, onSeek: seekToTimelineTime,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
+    onUpdateClipMeta: handleUpdateClipMeta,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {

@@ -1,10 +1,12 @@
-import { Text, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
+import { useState } from "react";
+import { Text, TextInput, View, Pressable, ScrollView, type TextStyle, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { ChromaKeyControls } from "@/components/editor/mask-fx-panels";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCompoundClip } from "@/lib/compound-clips";
+import { MAX_CLIP_NOTE_LENGTH, TRACK_COLOR_PALETTE, sanitizeClipLabelColor, sanitizeClipNote, type ClipMetaPatch } from "@/lib/clip-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
 import { BLEND_MODE_LABELS, type TimelineTrack } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
@@ -32,6 +34,7 @@ type ClipToolsPanelProps = {
   onApply: () => void;
   attributes: { copy: () => void; paste?: () => void };
   isLocked?: boolean;
+  onUpdateClipMeta: (patch: ClipMetaPatch) => void;
   onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
@@ -39,6 +42,78 @@ type ClipToolsPanelProps = {
   currentPlaybackTime: number;
   updateSelectedClip: (updates: Partial<TimelineTrack["clips"][0]>) => void;
 };
+
+function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta }:
+  Pick<ClipToolsPanelProps, "colors" | "isLocked" | "onUpdateClipMeta"> & { clip: TimelineTrack["clips"][0] }) {
+  const [draft, setDraft] = useState(clip.note ?? "");
+  const current = sanitizeClipLabelColor(clip.labelColor)?.toUpperCase();
+  const ink = colors.foreground;
+  const accent = readableAccentOn(colors.surface, colors.primary);
+  const button: ViewStyle = {
+    minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center",
+    paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.border,
+  };
+  const save = () => {
+    if (isLocked) return;
+    const note = sanitizeClipNote(draft);
+    setDraft(note ?? "");
+    onUpdateClipMeta({ note: note ?? null });
+  };
+  return (
+    <View style={{ gap: 8, marginBottom: 16 }}>
+      <Text accessibilityRole="header" style={{ fontWeight: "700", color: ink }}>ラベル色＆メモ</Text>
+      {isLocked && <Text style={{ color: ink }}>ロック中のトラックは編集できません</Text>}
+      <View accessibilityRole="radiogroup" accessibilityLabel="ラベル色" style={{ gap: 4 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+          {TRACK_COLOR_PALETTE.map(({ color, label }) => {
+            const selected = current === color;
+            return (
+              <Pressable key={color} testID={`clip-label-color-${color}`} accessibilityRole="radio"
+                accessibilityLabel={label} accessibilityState={{ selected, checked: selected, disabled: isLocked }}
+                disabled={isLocked} onPress={() => onUpdateClipMeta({ labelColor: color })}
+                style={({ pressed }) => ({
+                  width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22,
+                  borderWidth: 2, borderColor: selected ? ink : "transparent", opacity: pressed || isLocked ? 0.65 : 1,
+                })}>
+                <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: color,
+                  alignItems: "center", justifyContent: "center" }}>
+                  {selected && <IconSymbol name="checkmark" size={20} color={readableTextOn(color)} />}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable testID="clip-label-color-reset" accessibilityRole="radio" disabled={isLocked}
+          accessibilityState={{ selected: !current, checked: !current, disabled: isLocked }}
+          onPress={() => onUpdateClipMeta({ labelColor: null })}
+          style={({ pressed }) => [button, { flexDirection: "row", borderColor: current ? colors.border : ink,
+            backgroundColor: pressed ? colors.border : colors.surface }]}>
+          {!current && <IconSymbol name="checkmark" size={17} color={ink} />}
+          <Text style={{ color: ink, flexShrink: 1 }}>標準（トラック色）</Text>
+        </Pressable>
+      </View>
+      <TextInput testID="clip-note-input" accessibilityLabel="クリップのメモ（80文字以内）"
+        placeholder="クリップのメモ（80文字以内）" placeholderTextColor={readableAccentOn(colors.surface, colors.muted)}
+        maxLength={MAX_CLIP_NOTE_LENGTH} editable={!isLocked} value={draft} onChangeText={setDraft}
+        returnKeyType="done" onSubmitEditing={save}
+        style={{ minHeight: 44, paddingHorizontal: 10, borderRadius: 8, borderColor: colors.border,
+          borderWidth: 1, backgroundColor: colors.surface, color: ink, fontSize: 14 }} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Pressable accessibilityRole="button" disabled={isLocked} onPress={() => {
+          setDraft("");
+          onUpdateClipMeta({ note: null });
+        }} style={({ pressed }) => [button, { flexGrow: 1, backgroundColor: pressed ? colors.border : colors.surface }]}>
+          <Text style={{ color: ink }}>クリア</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" disabled={isLocked} onPress={save}
+          style={({ pressed }) => [button, { flexGrow: 1, backgroundColor: isLocked ? colors.surface : accent },
+            pressed && { borderColor: ink }]}>
+          <Text style={{ color: isLocked ? ink : readableTextOn(accent), fontWeight: "700" }}>保存</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 /** Reverse, freeze frame, chroma key, blend mode, stabilization, flip and crop controls. */
 export function ClipToolsPanel({
@@ -48,6 +123,7 @@ export function ClipToolsPanel({
   attributes,
   isLocked,
   onToggleClipDisabled,
+  onUpdateClipMeta,
   selectedClipId,
   clip,
   currentPlaybackTime,
@@ -86,21 +162,26 @@ export function ClipToolsPanel({
       {isLocked && <Text style={{ color: colors.foreground, fontSize: 12 }}>トラックをロック中</Text>}
     </Pressable>
   );
+  const meta = (
+    <ClipMetaControls key={clip.note} clip={clip} colors={colors} isLocked={isLocked} onUpdateClipMeta={onUpdateClipMeta} />
+  );
   if (isCompoundClip(clip)) {
     return (
-      <View style={styles.panelInner}>
+      <ScrollView contentContainerStyle={[styles.panelInner, { flex: 0 }]} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {toggleButton}
+        {meta}
         <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
-      </View>
+      </ScrollView>
     );
   }
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-      <View style={styles.panelInner}>
+    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+      <View style={[styles.panelInner, { flex: 0 }]}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
         {toggleButton}
+        {meta}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           {([

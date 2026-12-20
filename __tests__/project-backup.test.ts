@@ -532,3 +532,27 @@ describe("clip availability in backups", () => {
     }
   });
 });
+
+describe("clip metadata in backups", () => {
+  it("sanitizes both exported clips and untrusted imports without changing the source", () => {
+    const base = { name: "clip", sourceUri: "v.mp4", duration: 5, trimStart: 0, trimEnd: 5,
+      timelineOffset: 0, speed: 1, volume: 1 };
+    const clips = [
+      { ...base, id: "a", labelColor: "#abC123", note: " B\nroll " },
+      { ...base, id: "b", labelColor: "#fff", note: " \t" },
+      { ...base, id: "c", labelColor: "red", note: 12 as unknown as string },
+    ];
+    const project = makeProject({ tracks: [{ id: "v", type: "video", label: "V", color: "#ffffff",
+      isMuted: false, isSolo: false, volume: 1, clips }] });
+    const expected = [{ ...base, id: "a", labelColor: "#abC123", note: "B roll" },
+      { ...base, id: "b" }, { ...base, id: "c" }];
+    const json = serializeProjectBackup(project);
+    expect(JSON.parse(json).project.tracks[0].clips).toStrictEqual(expected);
+    expect(clips[0].note).toBe(" B\nroll ");
+    for (const source of [json, envelope(project)]) {
+      const result = parseProjectBackup(source);
+      if (!result.ok) throw new Error(result.error);
+      expect(result.project.tracks![0].clips).toStrictEqual(expected);
+    }
+  });
+});
