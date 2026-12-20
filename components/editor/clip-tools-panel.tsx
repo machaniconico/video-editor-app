@@ -61,14 +61,25 @@ function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta }:
   };
   return (
     <View style={{ gap: 8, marginBottom: 16 }}>
-      <Text accessibilityRole="header" style={{ fontWeight: "700", color: ink }}>ラベル色＆メモ</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text accessibilityRole="header" style={{ fontWeight: "700", color: ink }}>ラベル色＆メモ</Text>
+        <Pressable testID="clip-label-color-reset" accessibilityRole="radio" disabled={isLocked}
+          accessibilityState={{ selected: !current, checked: !current, disabled: isLocked }}
+          onPress={() => onUpdateClipMeta({ labelColor: null })}
+          style={({ pressed }) => [button, { flexDirection: "row", gap: 4, borderColor: current ? colors.border : ink,
+            backgroundColor: pressed ? colors.border : colors.surface }]}>
+          {!current && <IconSymbol name="checkmark" size={16} color={ink} />}
+          <Text style={{ color: ink, fontSize: 12 }}>標準（トラック色）</Text>
+        </Pressable>
+      </View>
       {isLocked && <Text style={{ color: ink }}>ロック中のトラックは編集できません</Text>}
-      <View accessibilityRole="radiogroup" accessibilityLabel="ラベル色" style={{ gap: 4 }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          {TRACK_COLOR_PALETTE.map(({ color, label }) => {
-            const selected = current === color;
-            return (
-              <Pressable key={color} testID={`clip-label-color-${color}`} accessibilityRole="radio"
+      <View accessibilityRole="radiogroup" accessibilityLabel="ラベル色"
+        style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 6 }}>
+        {TRACK_COLOR_PALETTE.map(({ color, label }) => {
+          const selected = current === color;
+          return (
+            <View key={color} style={{ width: "25%", alignItems: "center" }}>
+              <Pressable testID={`clip-label-color-${color}`} accessibilityRole="radio"
                 accessibilityLabel={label} accessibilityState={{ selected, checked: selected, disabled: isLocked }}
                 disabled={isLocked} onPress={() => onUpdateClipMeta({ labelColor: color })}
                 style={({ pressed }) => ({
@@ -80,17 +91,9 @@ function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta }:
                   {selected && <IconSymbol name="checkmark" size={20} color={readableTextOn(color)} />}
                 </View>
               </Pressable>
-            );
-          })}
-        </View>
-        <Pressable testID="clip-label-color-reset" accessibilityRole="radio" disabled={isLocked}
-          accessibilityState={{ selected: !current, checked: !current, disabled: isLocked }}
-          onPress={() => onUpdateClipMeta({ labelColor: null })}
-          style={({ pressed }) => [button, { flexDirection: "row", borderColor: current ? colors.border : ink,
-            backgroundColor: pressed ? colors.border : colors.surface }]}>
-          {!current && <IconSymbol name="checkmark" size={17} color={ink} />}
-          <Text style={{ color: ink, flexShrink: 1 }}>標準（トラック色）</Text>
-        </Pressable>
+            </View>
+          );
+        })}
       </View>
       <TextInput testID="clip-note-input" accessibilityLabel="クリップのメモ（80文字以内）"
         placeholder="クリップのメモ（80文字以内）" placeholderTextColor={readableAccentOn(colors.surface, colors.muted)}
