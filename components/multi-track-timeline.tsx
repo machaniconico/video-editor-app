@@ -155,6 +155,8 @@ interface MultiTrackTimelineProps {
   onClearWorkArea?: () => void;
   onLiftWorkArea?: () => void;
   onExtractWorkArea?: () => void;
+  editableGapCount?: number;
+  onCloseGaps?: () => void;
   onToggleWorkAreaLoop?: () => void;
   onJumpPrevEditPoint?: () => void;
   onJumpNextEditPoint?: () => void;
@@ -500,6 +502,7 @@ export function MultiTrackTimeline({
   selectedTextId,
   onSeek,
   workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop, onLiftWorkArea, onExtractWorkArea,
+  editableGapCount = 0, onCloseGaps,
   onJumpPrevEditPoint, onJumpNextEditPoint, canJumpPrevEditPoint, canJumpNextEditPoint,
   markers,
   beatMarkers,
@@ -1885,6 +1888,10 @@ export function MultiTrackTimeline({
     { text: "次へ >|", label: "次の編集点へ移動", press: onJumpNextEditPoint, disabled: !canJumpNextEditPoint, testID: "timeline-next-edit" },
     { text: "IN", label: "イン点を設定", press: onMarkIn, disabled: currentTime > totalDuration - MIN_WORK_AREA_SPAN },
     { text: "OUT", label: "アウト点を設定", press: onMarkOut, disabled: currentTime < MIN_WORK_AREA_SPAN || totalDuration < MIN_WORK_AREA_SPAN },
+    {
+      text: "空白詰め", label: "タイムラインの空白を詰める", press: onCloseGaps,
+      disabled: editableGapCount === 0, testID: "timeline-close-gaps", mutedWhenDisabled: true,
+    },
     ...(workArea ? [
       { text: "ループ", label: "範囲ループ再生", press: onToggleWorkAreaLoop, disabled: false, checked: !!workArea.loop },
       { text: "解除", label: "イン／アウト範囲を解除", press: onClearWorkArea, disabled: false },
@@ -2710,6 +2717,7 @@ export function MultiTrackTimeline({
             const { text, label, press, disabled } = item;
             if (!press) return null;
             const testID = "testID" in item ? item.testID : undefined;
+            const dimWhenDisabled = testID && !("mutedWhenDisabled" in item);
             const toggle = "checked" in item;
             const active = toggle && item.checked;
             return (
@@ -2719,8 +2727,8 @@ export function MultiTrackTimeline({
                 style={({ hovered, pressed }) => [st.areaButton, {
                   borderColor: active || pressed || (testID && hovered) ? colors.primary : colors.border,
                   backgroundColor: active ? colors.primary + "40" : colors.background,
-                }, testID && disabled && { opacity: 0.4 }]}>
-                <Text numberOfLines={1} style={[st.areaText, { color: disabled && !testID ? colors.muted : colors.foreground }]}>{text}</Text>
+                }, dimWhenDisabled && disabled && { opacity: 0.4 }]}>
+                <Text numberOfLines={1} style={[st.areaText, { color: disabled && !dimWhenDisabled ? colors.muted : colors.foreground }]}>{text}</Text>
               </Pressable>
             );
           })}

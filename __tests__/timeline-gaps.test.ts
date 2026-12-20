@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
+import { closeAllGaps, countEditableGaps, findTrackGaps } from "../lib/timeline-gaps";
+
+function clip(id: string, timelineOffset: number, sourceLength: number, speed = 1): TimelineClip {
+  return {
+    id, name: id, sourceUri: "file:///clip.mp4", duration: 30, volume: 1,
+    timelineOffset, trimStart: 2, trimEnd: 2 + sourceLength, speed,
+  };
+}
+
+function track(id: string, clips: TimelineClip[], isLocked = false): TimelineTrack {
+  return { id, label: id, type: "video", clips, volume: 1, isMuted: false, isSolo: false, color: "#fff", isLocked };
+}
+
+describe("timeline gaps", () => {
+  it("returns the input when there are no tracks or gaps", () => {
+    const empty: TimelineTrack[] = [];
+    const tracks = [track("empty", []), track("contiguous", [clip("a", 0, 2), clip("b", 2, 1)])];
+    expect(findTrackGaps(tracks[0])).toEqual([]);
+    expect(countEditableGaps(tracks)).toBe(0);
+    expect(closeAllGaps(empty).tracks).toBe(empty);
+    expect(closeAllGaps(tracks).tracks).toBe(tracks);
+  });
+
+  it("uses sanitized timing for detection without rewriting corrupt metadata", () => {
+    const broken = { ...clip("broken", Infinity, 2, 0), trimStart: -2, trimEnd: NaN };
+    const fallbackSpeed = clip("fallback", -1, 2, NaN);
+    const later = clip("later", 4, 2);
+    const input = track("video", [later, broken, fallbackSpeed]);
+
+    expect(findTrackGaps(input)).toEqual([{ start: 2, end: 4, duration: 2 }]);
+    const result = closeAllGaps([input]);
+    expect(result.tracks[0].clips[0]).toEqual({ ...later, timelineOffset: 2 });
+    expect(result.tracks[0].clips[1]).toBe(broken);
+    expect(result.tracks[0].clips[2]).toBe(fallbackSpeed);
+  });
+
+  it("closes leading and internal gaps in unsorted clips and counts each track independently", () => {
+    const first = clip("first", 2, 2);
+    const middle = clip("middle", 6, 1);
+    const last = { ...clip("last", 10, 1), isReversed: true, crop: { top: 5, right: 0, bottom: 0, left: 0 } };
+    const video = track("video", [last, first, middle]);
+    const continuousClip = clip("continuous", 0, 4);
+    const nextClip = clip("next", 5, 2);
+    const audio = { ...track("audio", [continuousClip, nextClip]), type: "audio" as const };
+    const unchanged = track("unchanged", [clip("a", 0, 1)]);
+    const tracks = [video, audio, unchanged];
+
+    expect(findTrackGaps(video)).toEqual([
+      { start: 0, end: 2, duration: 2 },
+      { start: 4, end: 6, duration: 2 },
+      { start: 7, end: 10, duration: 3 },
+    ]);
+    expect(countEditableGaps(tracks)).toBe(4);
+    const result = closeAllGaps(tracks);
+    expect(result).toMatchObject({ closedGapCount: 4, totalClosedSec: 8, skippedLockedTracks: 0 });
+    const [updatedVideo, updatedAudio, kept] = result.tracks;
+    expect(updatedVideo.clips).toEqual([
+      { ...last, timelineOffset: 3 }, { ...first, timelineOffset: 0 }, { ...middle, timelineOffset: 2 },
+    ]);
+    expect(updatedVideo.clips[0].crop).toBe(last.crop);
+    expect(updatedAudio.clips[0]).toBe(continuousClip);
+    expect(updatedAudio.clips[1]).toEqual({ ...nextClip, timelineOffset: 4 });
+    expect(kept).toBe(unchanged);
+    expect(video.clips.map(clip => clip.timelineOffset)).toEqual([10, 2, 6]);
+    expect(countEditableGaps(result.tracks)).toBe(0);
+    expect(closeAllGaps(result.tracks).tracks).toBe(result.tracks);
+  });
+
+  it("preserves a contained overlap while closing gaps around its enclosing clip", () => {
+    const outer = clip("outer", 3, 7);
+    const inner = clip("inner", 6, 1);
+    const tail = clip("tail", 12, 2);
+    const input = track("video", [inner, tail, outer]);
+
+    expect(findTrackGaps(input)).toEqual([
+      { start: 0, end: 3, duration: 3 },
+      { start: 10, end: 12, duration: 2 },
+    ]);
+    const result = closeAllGaps([input]);
+    expect(result.tracks[0].clips).toEqual([
+      { ...inner, timelineOffset: 3 }, { ...tail, timelineOffset: 7 }, { ...outer, timelineOffset: 0 },
+    ]);
+    expect(result).toMatchObject({ closedGapCount: 2, totalClosedSec: 5 });
+  });
+
+  it("preserves locked references and only counts locked tracks with a qualifying gap", () => {
+    const locked = track("locked", [clip("a", 2, 1), clip("b", 4, 1)], true);
+    const filled = track("filled", [clip("c", 0.01, 1)], true);
+    const empty = track("empty", [], true);
+    const lockedTracks = [locked, filled, empty];
+    const editable = track("editable", [clip("a", 1, 3)]);
+
+    expect(countEditableGaps(lockedTracks)).toBe(0);
+    const noOp = closeAllGaps(lockedTracks);
+    expect(noOp.tracks).toBe(lockedTracks);
+    expect(noOp).toMatchObject({ closedGapCount: 0, totalClosedSec: 0, skippedLockedTracks: 1 });
+    const result = closeAllGaps([locked, editable, filled, empty]);
+    expect(result).toMatchObject({ closedGapCount: 1, totalClosedSec: 1, skippedLockedTracks: 1 });
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[2]).toBe(filled);
+    expect(result.tracks[3]).toBe(empty);
+    expect(result.tracks[1].clips[0].timelineOffset).toBe(0);
+  });
+
+  it("ignores gaps at or below epsilon and supports a custom threshold", () => {
+    const input = track("boundary", [clip("a", 0.009, 0.991), clip("b", 1.01, 0.99), clip("c", 2.0101, 1)]);
+
+    const gaps = findTrackGaps(input);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatchObject({ start: 2, end: 2.0101 });
+    expect(gaps[0].duration).toBeCloseTo(0.0101, 12);
+    expect(countEditableGaps([input], 0.02)).toBe(0);
+    const tracks = [input];
+    expect(closeAllGaps(tracks, 0.02).tracks).toBe(tracks);
+    expect(closeAllGaps(tracks).tracks[0].clips[2].timelineOffset).toBeCloseTo(2, 12);
+    expect(countEditableGaps(tracks, 0)).toBe(3);
+  });
+
+  it("starts the gap at the output end of a constant-speed clip", () => {
+    const input = track("speed", [clip("fast", 0, 6, 2), clip("next", 5, 1)]);
+
+    expect(findTrackGaps(input)).toEqual([{ start: 3, end: 5, duration: 2 }]);
+    expect(closeAllGaps([input]).tracks[0].clips[1].timelineOffset).toBe(3);
+  });
+
+  it("starts the gap at the output end of a variable speed ramp", () => {
+    const ramped: TimelineClip = {
+      ...clip("ramped", 2, 6, 3), speedRamp: { preset: "custom", points: [
+        { position: 0, speed: 1 }, { position: 1, speed: 2 },
+      ] },
+    };
+    const input = track("ramp", [ramped, clip("next", 8, 1)]);
+    const rampDuration = 6 * Math.log(2);
+
+    const gaps = findTrackGaps(input);
+    expect(gaps).toHaveLength(2);
+    expect(gaps[1].start).toBeCloseTo(2 + rampDuration, 12);
+    expect(gaps[1].end).toBe(8);
+    const result = closeAllGaps([input]);
+    expect(result.totalClosedSec).toBeCloseTo(8 - rampDuration, 12);
+    expect(result.tracks[0].clips[0].speedRamp).toBe(ramped.speedRamp);
+    expect(result.tracks[0].clips[1].timelineOffset).toBeCloseTo(rampDuration, 12);
+  });
+});

@@ -28,6 +28,7 @@ import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
+import { closeAllGaps, countEditableGaps } from "@/lib/timeline-gaps";
 import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
@@ -197,6 +198,7 @@ export default function EditorScreen() {
   const projectTracks = project?.tracks;
   const sanitizedProjectTracks = useMemo(() => projectTracks && sanitizeCompoundClips(projectTracks), [projectTracks]);
   const tracks = sanitizedProjectTracks ?? initial?.tracks ?? EMPTY_TRACKS;
+  const editableGapCount = useMemo(() => countEditableGaps(tracks), [tracks]);
   const setTracks = useCallback((updater: SetStateAction<TimelineTrack[]>, history?: "separate") => {
     dispatch({ type: "UPDATE_TRACKS", updater, fallbackTracks: derivedRef.current?.state.tracks, at: history === "separate" ? undefined : Date.now() });
   }, [dispatch]);
@@ -1450,6 +1452,17 @@ export default function EditorScreen() {
   };
   const handleLiftWorkArea = () => editWorkArea(liftWorkAreaRange);
   const handleExtractWorkArea = () => editWorkArea(extractWorkAreaRange);
+  const handleCloseGaps = () => {
+    const result = closeAllGaps(tracks);
+    if (result.tracks === tracks) {
+      showToast(result.skippedLockedTracks
+        ? "空白のあるトラックはすべてロックされています"
+        : "詰める空白がありません");
+      return;
+    }
+    setTracks(result.tracks, "separate");
+    showToast(`${result.closedGapCount}件の空白（${result.totalClosedSec.toFixed(1)}秒）を詰めました`, "success");
+  };
   const handleToggleWorkAreaLoop = () => {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
@@ -1702,6 +1715,8 @@ export default function EditorScreen() {
       onClearWorkArea={handleClearWorkArea}
       onLiftWorkArea={handleLiftWorkArea}
       onExtractWorkArea={handleExtractWorkArea}
+      editableGapCount={editableGapCount}
+      onCloseGaps={handleCloseGaps}
       onToggleWorkAreaLoop={handleToggleWorkAreaLoop}
       onJumpPrevEditPoint={handleJumpPrevEditPoint}
       onJumpNextEditPoint={handleJumpNextEditPoint}
