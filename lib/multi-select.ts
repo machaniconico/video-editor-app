@@ -2,7 +2,8 @@ import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { compoundSpeedRange } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
-import { sanitizeClipTiming } from "./timeline-seek";
+import { clipEndTime, sanitizeClipTiming } from "./timeline-seek";
+import { isClipDisabled } from "./clip-disable";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -29,6 +30,23 @@ export function selectClipsInTimeRange(tracks: Tracks, startSec: number, endSec:
     }
   }
   return ids;
+}
+
+export function selectClipsFromPlayhead(
+  tracks: Tracks, playheadSec: number, options?: { trackId?: string; includeLocked?: boolean },
+): Map<string, Set<string>> {
+  const selection = new Map<string, Set<string>>();
+  if (!Number.isFinite(playheadSec) || playheadSec < 0) return selection;
+  for (const track of tracks) {
+    if (options?.trackId !== undefined && track.id !== options.trackId) continue;
+    if (!options?.includeLocked && isTrackLocked(track)) continue;
+    const ids = new Set<string>();
+    for (const clip of track.clips) {
+      if (clipEndTime(clip) > playheadSec + 1e-6) ids.add(clip.id);
+    }
+    if (ids.size) selection.set(track.id, ids);
+  }
+  return selection;
 }
 
 export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {
@@ -89,11 +107,11 @@ export function batchDuplicateClips(tracks: Tracks, selected: Selection) {
   return { tracks: duplicatedCount ? result : tracks as TimelineTrack[], duplicatedCount };
 }
 
-function updateSelected(tracks: Tracks, selected: Selection, value: number,
+function updateSelected(tracks: Tracks, selected: Selection, value: number | boolean,
   edit: (clip: TimelineClip, track: TimelineTrack) => TimelineClip) {
   let updatedCount = 0;
   const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
-  if (!selected.size || !Number.isFinite(value)) return unchanged;
+  if (!selected.size || (typeof value === "number" && !Number.isFinite(value))) return unchanged;
   const result = tracks.map(track => {
     if (isTrackLocked(track)) return track;
     const before = updatedCount;
@@ -140,6 +158,30 @@ export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolum
 
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
+
+export function batchToggleTrackSelectionDisabled(tracks: Tracks, selection: TrackSelection) {
+  // Decide once across editable tracks before dispatching the per-track edits.
+  const disabled = tracks.some(track => {
+    const ids = selection.get(track.id);
+    return !isTrackLocked(track) && ids?.size &&
+      track.clips.some(clip => ids.has(clip.id) && !isClipDisabled(clip));
+  });
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, disabled, clip => {
+      if (isClipDisabled(clip) === disabled) return clip;
+      const next = { ...clip };
+      if (disabled) next.isDisabled = true;
+      else delete next.isDisabled;
+      return next;
+    }));
+  return { ...result, disabled };
+}
+
+export function batchToggleClipsDisabled(tracks: Tracks, selected: Selection) {
+  const selection = new Map(tracks.map(track => [track.id, selected] as const));
+  const result = batchToggleTrackSelectionDisabled(tracks, selection);
+  return { tracks: result.tracks, updatedCount: result.count, disabled: result.disabled };
+}
 
 export function applyTrackSelection(tracks: Tracks, selection: TrackSelection,
   edit: (tracks: Tracks, ids: Selection) => { tracks: TimelineTrack[] } &

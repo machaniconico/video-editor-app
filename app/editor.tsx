@@ -20,8 +20,8 @@ import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
 import {
-  applyTrackSelection, batchDeleteClips, batchSetClipVolume, batchShiftClips,
-  pruneSelection, toggleClipSelection, type TrackSelection,
+  applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipVolume, batchShiftClips,
+  batchToggleTrackSelectionDisabled, pruneSelection, selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
@@ -1537,7 +1537,21 @@ export default function EditorScreen() {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
 
+  function handleSelectForwardFromPlayhead() {
+    const next = selectClipsFromPlayhead(tracks, currentPlaybackTime);
+    const total = Array.from(next.values()).reduce((sum, ids) => sum + ids.size, 0);
+    if (!total) {
+      showToast("再生位置以降に選択できるクリップがありません");
+      return;
+    }
+    selectClip(null, tracks, null);
+    setPasteOpen(false);
+    setSelection(next);
+    showToast(`${total}件のクリップを選択しました`, "success");
+  }
+
   shortcutActions.current = project ? {
+    selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
@@ -1613,14 +1627,17 @@ export default function EditorScreen() {
     : isTrackLocked(clipTrack) ? undefined : clipTrack;
   function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
     if (!selectionOverride) return;
-    const result = applyTrackSelection(tracks, selectionOverride, edit);
+    commitSelection(rows => ({ ...applyTrackSelection(rows, selectionOverride, edit), action }));
+  }
+  function commitSelection(apply: (rows: TimelineTrack[]) => { tracks: TimelineTrack[]; count: number; action: string }) {
+    const result = apply(tracks);
     if (!result.count) {
       showToast("変更できるクリップがありません");
       return;
     }
     // A discrete command must not coalesce with adjacent edits or rapid repeat taps.
-    setTracks(prev => prev === tracks ? result.tracks : applyTrackSelection(prev, selectionOverride, edit).tracks, "separate");
-    showToast(`${result.count}件のクリップを${action}しました`, "success");
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+    showToast(`${result.count}件のクリップを${result.action}しました`, "success");
   }
   const attributeFeedback = (
     <>
@@ -1826,6 +1843,12 @@ export default function EditorScreen() {
         }),
         onDone: () => setSelection(null),
         onClear: () => setSelection(new Map()),
+        onSelectForward: handleSelectForwardFromPlayhead,
+        onDuplicate: () => commitBatch(batchDuplicateClips, "複製"),
+        onToggleDisabled: () => commitSelection(rows => {
+          const result = batchToggleTrackSelectionDisabled(rows, selection);
+          return { ...result, action: result.disabled ? "無効化" : "有効化" };
+        }),
         onDelete: ripple => commitBatch((rows, ids) => batchDeleteClips(rows, ids, { ripple }), ripple ? "リップル削除" : "削除"),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),

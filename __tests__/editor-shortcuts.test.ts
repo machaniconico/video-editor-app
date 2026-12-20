@@ -267,6 +267,8 @@ const shortcuts = [
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
   ["splitAllAtPlayhead", { key: "B" }],
+  ["selectForwardFromPlayhead", { key: "a" }],
+  ["selectForwardFromPlayhead", { key: "A" }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],

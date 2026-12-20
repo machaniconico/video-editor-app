@@ -3,7 +3,8 @@ import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject
 import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
 import {
   applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
-  pruneSelection, selectClipsInTimeRange, selectTrackClips, toggleClipSelection,
+  batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
+  pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips, toggleClipSelection,
 } from "../lib/multi-select";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -50,8 +51,79 @@ describe("clip selection", () => {
   });
 });
 
+describe("selectClipsFromPlayhead", () => {
+  const rows = [
+    row("video", ramp, clip("end"), clip("epsilon", 0.0000005), clip("cross", 1), clip("later", 6)),
+    row("audio", clip("cross", 4)),
+    { ...row("bgm", clip("locked", 5)), isLocked: true },
+  ];
+
+  it("includes crossing and future clips, excluding finished clips and locked tracks", () => {
+    expect(selectClipsFromPlayhead(rows, 4)).toEqual(new Map([
+      ["video", ids("cross", "later")], ["audio", ids("cross")],
+    ]));
+    expect(selectClipsFromPlayhead(rows, 10)).toEqual(new Map());
+  });
+
+  it("respects track scope and explicit locked-track inclusion", () => {
+    expect(selectClipsFromPlayhead(rows, 4, { trackId: "audio" })).toEqual(new Map([["audio", ids("cross")]]));
+    expect(selectClipsFromPlayhead(rows, 0, { trackId: "bgm" }).size).toBe(0);
+    expect(selectClipsFromPlayhead(rows, 0, { trackId: "bgm", includeLocked: true }))
+      .toEqual(new Map([["bgm", ids("locked")]]));
+  });
+
+  it.each([-1, NaN, Infinity, -Infinity])("rejects %s", time => {
+    expect(selectClipsFromPlayhead(rows, time).size).toBe(0);
+  });
+});
+
 describe("batch edits", () => {
+  it("disables a mixed selection and removes the flag when enabling all", () => {
+    const off = clip("off", 0, { isDisabled: true });
+    const rows = [row("video", off, clip("on")), { ...row("audio", clip("on")), isLocked: true }];
+    const selected = ids("off", "on");
+    const first = batchToggleClipsDisabled(rows, selected);
+    expect(first).toMatchObject({ disabled: true, updatedCount: 1 });
+    expect(first.tracks[0].clips[0]).toBe(off);
+    expect(first.tracks[0].clips[1].isDisabled).toBe(true);
+    expect(first.tracks[1]).toBe(rows[1]);
+    const second = batchToggleClipsDisabled(first.tracks, selected);
+    expect(second).toMatchObject({ disabled: false, updatedCount: 2 });
+    for (const item of second.tracks[0].clips) expect(item).not.toHaveProperty("isDisabled");
+    expect(off.isDisabled).toBe(true);
+  });
+
+  it("chooses one direction across tracks, ignoring locked and unselected copies of an ID", () => {
+    const rows = [row("video", clip("x", 0, { isDisabled: true })), row("audio", clip("x"), clip("y")),
+      { ...row("bgm", clip("x")), isLocked: true }];
+    const selected = new Map([["video", ids("x")], ["audio", ids("y")], ["bgm", ids("x")]]);
+    const first = batchToggleTrackSelectionDisabled(rows, selected);
+    expect(first).toMatchObject({ disabled: true, count: 1 });
+    expect(first.tracks[0]).toBe(rows[0]);
+    expect(first.tracks[1].clips[0]).toBe(rows[1].clips[0]);
+    expect(first.tracks[1].clips[1].isDisabled).toBe(true);
+    expect(first.tracks[2]).toBe(rows[2]);
+    const second = batchToggleTrackSelectionDisabled(first.tracks, selected);
+    expect(second).toMatchObject({ disabled: false, count: 2 });
+    expect(second.tracks[0].clips[0]).not.toHaveProperty("isDisabled");
+    expect(second.tracks[1].clips[1]).not.toHaveProperty("isDisabled");
+    const locked = batchToggleTrackSelectionDisabled(rows, new Map([["bgm", ids("x")]]));
+    expect(locked).toMatchObject({ count: 0, disabled: false });
+    expect(locked.tracks).toBe(rows);
+  });
+
+  it("duplicates only the forward selection on each track", () => {
+    const result = applyTrackSelection(tracks, selectClipsFromPlayhead(tracks, 6), batchDuplicateClips);
+    expect(result.count).toBe(2);
+    expect(result.tracks[0].clips.at(-1)).toMatchObject({ id: "b_copy_1", timelineOffset: 7 });
+    expect(result.tracks[1]).toBe(tracks[1]);
+    expect(result.tracks[2].clips.at(-1)).toMatchObject({ id: "d_copy_1", timelineOffset: 11 });
+  });
+
   it.each([ids(), ids("gone")])("preserves references for no targets %s", selected => {
+    const toggle = batchToggleClipsDisabled(tracks, selected);
+    expect(toggle).toMatchObject({ updatedCount: 0, disabled: false });
+    expect(toggle.tracks).toBe(tracks);
     expect(batchDeleteClips(tracks, selected, { ripple: true }).tracks).toBe(tracks);
     expect(batchShiftClips(tracks, selected, 1).tracks).toBe(tracks);
     expect(batchSetClipVolume(tracks, selected, 0).tracks).toBe(tracks);

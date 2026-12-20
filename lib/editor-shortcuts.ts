@@ -23,6 +23,7 @@ export interface EditorShortcutActions {
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
+  selectForwardFromPlayhead?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   addMarker?: () => void;
@@ -71,6 +72,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
