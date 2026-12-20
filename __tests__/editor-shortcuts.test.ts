@@ -253,6 +253,8 @@ describe("editor keyboard shortcuts", () => {
 });
 
 const shortcuts = [
+  ["cyclePreviewGuide", { key: "g" }],
+  ["cyclePreviewGuide", { key: "G" }],
   ["markIn", { key: "i" }],
   ["markOut", { key: "O" }],
   ["clearWorkArea", { key: "x" }],
@@ -310,6 +312,25 @@ describe("extended editor shortcuts", () => {
     dialogs.push({ getClientRects: () => [{}], visibility: "visible" });
     expect(press(chord).preventDefault).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("keeps G separate from navigation commands and modified browser shortcuts", () => {
+    const { press, actions } = setup();
+    const cyclePreviewGuide = vi.fn();
+    const fitTimelineZoom = vi.fn();
+    Object.assign(actions, { cyclePreviewGuide, fitTimelineZoom });
+    press({ key: "g" });
+    expect(fitTimelineZoom).not.toHaveBeenCalled();
+    press({ key: "Z", shiftKey: true });
+    expect(fitTimelineZoom).toHaveBeenCalledOnce();
+    for (const modifier of ["shiftKey", "ctrlKey", "metaKey"]) {
+      expect(press({ key: "g", [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(cyclePreviewGuide).toHaveBeenCalledOnce();
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "cyclePreviewGuide")).toMatchObject({
+      label: "プレビューガイドを切替", keysApple: ["G"], keysOther: ["G"],
+    });
   });
 
   it("distinguishes Shift+S from S even with Caps Lock", () => {

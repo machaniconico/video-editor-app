@@ -645,6 +645,21 @@ export const editorStyles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
+  guidePill: {
+    position: "absolute",
+    bottom: 8,
+    left: 8,
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 10,
+    borderRadius: 22,
+    backgroundColor: PREVIEW_ON_VIDEO.scrim,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    zIndex: 10,
+  },
   // ---- Fullscreen Button ----
   fullscreenBtn: {
     position: "absolute",

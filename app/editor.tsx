@@ -66,6 +66,7 @@ import type { CustomColorPreset } from "@/lib/custom-presets";
 import { trpc } from "@/lib/trpc";
 import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage } from "@/lib/whisper-captions";
 import { pickedVideoDuration } from "@/lib/media-duration";
+import { nextPreviewGuideMode, type PreviewGuideMode } from "@/lib/preview-guides";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
 import { collectEditPoints, findAdjacentEditPoint } from "@/lib/edit-points";
 import { sanitizeBezierPoints } from "@/lib/keyframes";
@@ -241,6 +242,8 @@ export default function EditorScreen() {
   const [effects, setEffects] = useState<VideoEffect[]>(project?.effects ?? []);
   const [colorAdj, setColorAdj] = useState<ColorAdjustments>(project?.colorAdjustments ?? { ...DEFAULT_COLOR_ADJUSTMENTS });
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [guideMode, setGuideMode] = useState<PreviewGuideMode>("off");
+  const handleCycleGuideMode = useCallback(() => setGuideMode(nextPreviewGuideMode), []);
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
 
@@ -1479,6 +1482,7 @@ export default function EditorScreen() {
       selectClip(null, tracks, null);
     } : undefined,
     openTimelineIndex: () => setIndexOpen(true),
+    cyclePreviewGuide: handleCycleGuideMode,
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
@@ -1561,6 +1565,8 @@ export default function EditorScreen() {
     <EditorPreview
       colors={colors}
       aspectRatio={project.aspectRatio}
+      guideMode={guideMode}
+      onCycleGuideMode={handleCycleGuideMode}
       previewSize={previewSize}
       onLayout={onPreviewLayout}
       previewScale={previewScale}

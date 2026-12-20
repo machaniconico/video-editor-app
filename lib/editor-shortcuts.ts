@@ -25,6 +25,7 @@ export interface EditorShortcutActions {
   toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
+  cyclePreviewGuide?: () => void;
   fitTimelineZoom?: () => void;
   toggleShortcutsHelp?: () => void;
 }
@@ -76,6 +77,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
   ] },
   { id: "navigation", title: "ナビゲーション", items: [
     binding("openTimelineIndex", "タイムライン索引", ["K"], true),
+    binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
   ] },

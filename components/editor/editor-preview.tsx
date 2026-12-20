@@ -19,10 +19,12 @@ import {
   computeRectMaskMove, computeRectMaskResize, maskGeometryAt, patchMaskGeometry,
   type MaskOverlayPolygon, type MaskOverlayRect, type MaskVertexDragState,
 } from "@/lib/mask-overlay";
+import { previewGuideAccessibilityLabel, previewGuideLabel, type PreviewGuideMode } from "@/lib/preview-guides";
 import type { FrameImage } from "@/lib/preview/paused-frame";
 import type { MaskState } from "@/lib/render-plan/mask";
 import { activeWordIndexAt, countGraphemes, evaluateTextAnimation, sliceCodePoints, tokenizeCaptionWords } from "@/lib/text-animation";
 import { FILTERS } from "./editor-options";
+import { PreviewGuidesOverlay } from "./preview-guides-overlay";
 import { NativePreviewView } from "./native-preview-view";
 import { editorStyles as styles, PREVIEW_ON_VIDEO } from "./editor-styles";
 
@@ -31,6 +33,8 @@ type SplitFrameImage = Pick<FrameImage, "uri" | "frameIndex">;
 type EditorPreviewProps = {
   colors: ThemeColorPalette;
   aspectRatio: VideoProject["aspectRatio"];
+  guideMode?: PreviewGuideMode;
+  onCycleGuideMode?: () => void;
   previewSize: { width: number; height: number } | null;
   onLayout: (event: LayoutChangeEvent) => void;
   previewScale: number;
@@ -102,7 +106,7 @@ export function EditorPreview({
   player, isPlaying, togglePlay, pausedImage, beforePausedImage, splitCompareKey, colorAdjustments, selectedFilter, filterIntensity,
   textOverlays, currentPlaybackTime, selectedTextId, selectTextOverlay, updateSelectedText, textInput,
   textColor, textSize, textPosition, stickers, selectedStickerId, setSelectedStickerId, setStickers, minHeight,
-  nativePreviewSessionId = null, maskOverlay,
+  nativePreviewSessionId = null, maskOverlay, guideMode = "off", onCycleGuideMode,
   compareMode: requestedCompareMode = "off", compareSplitRatio = DEFAULT_SPLIT_RATIO,
   onChangeCompareMode, onChangeCompareSplitRatio, hasActiveLook = true,
 }: EditorPreviewProps) {
@@ -315,6 +319,9 @@ export function EditorPreview({
       {/* Text overlays: above the play overlay so they receive the touch. Percentages are relative
           to the video frame (not the letterboxed container) to match native export. */}
       <View pointerEvents="box-none" style={videoFrame ?? StyleSheet.absoluteFill}>
+        {guideMode !== "off" && overlayBounds && (
+          <PreviewGuidesOverlay mode={guideMode} width={overlayBounds.width} height={overlayBounds.height} />
+        )}
         {textOverlays.filter((overlay) => isTextOverlayVisibleAt(overlay, currentPlaybackTime)).map((overlay) => {
           const motion = evaluateTextAnimation(overlay, currentPlaybackTime);
           // styles.freeTextOverlay has padding: 4 by default; background overrides paddingVertical.
@@ -479,6 +486,18 @@ export function EditorPreview({
           onAddPolyPoint={maskOverlay.onAddPolyPoint}
           onPatchRectMask={maskOverlay.onPatchRectMask}
         />
+      )}
+      {onCycleGuideMode && (
+        <Pressable
+          testID="preview-guide-toggle"
+          accessibilityRole="button"
+          accessibilityLabel={previewGuideAccessibilityLabel(guideMode)}
+          onPress={onCycleGuideMode}
+          style={({ pressed }) => [styles.guidePill, pressed && { backgroundColor: "#111827" }]}
+        >
+          <IconSymbol name="rectangle.split.2x2" size={16} color={PREVIEW_ON_VIDEO.foreground} />
+          <Text style={styles.zoomResetText}>{previewGuideLabel(guideMode)}</Text>
+        </Pressable>
       )}
       {/* Fullscreen toggle button */}
       <Pressable
