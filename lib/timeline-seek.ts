@@ -90,7 +90,11 @@ export function splitSourceTime(clip: ClipTiming, time: number): number | undefi
   return Number.isFinite(source) && source > c.trimStart && source < c.trimEnd ? source : undefined;
 }
 
-export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineClip, TimelineClip] | undefined {
+export function splitTimelineClip(
+  clip: TimelineClip,
+  time: number,
+  createIds?: () => [string, string],
+): [TimelineClip, TimelineClip] | undefined {
   const timing = sanitizeClipTiming(clip);
   const { timelineOffset, trimStart, trimEnd, speedRamp } = timing;
   const sourceTime = splitSourceTime(clip, time);
@@ -103,8 +107,7 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
   // Ramp positions follow playback order, which is the same forward time fraction for both directions.
   const rampFraction = sourceOffset / span;
   const ramps = speedRamp && splitSpeedRamp(speedRamp, rampFraction);
-  const leftId = `${clip.id}_L`;
-  const rightId = `${clip.id}_R`;
+  const [leftId, rightId] = createIds?.() ?? [`${clip.id}_L`, `${clip.id}_R`];
   const left = {
     ...clip, id: leftId, timelineOffset, speed: timing.speed,
     trimStart: reversed ? sourceTime : trimStart,
@@ -140,6 +143,7 @@ export function splitTimelineClip(clip: TimelineClip, time: number): [TimelineCl
   if (!right.volumeKeyframes) delete right.volumeKeyframes;
   delete left.audioFadeOut;
   delete right.audioFadeIn;
+  delete right.transition;
   return [left, right];
 }
 

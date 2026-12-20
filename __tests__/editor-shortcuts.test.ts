@@ -264,6 +264,8 @@ const shortcuts = [
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
+  ["splitAllAtPlayhead", { key: "b" }],
+  ["splitAllAtPlayhead", { key: "B" }],
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
   ["addMarker", { key: "M" }],
@@ -345,6 +347,30 @@ describe("extended editor shortcuts", () => {
     press({ key: "s", shiftKey: true });
     expect(captureStillFrame).toHaveBeenCalledOnce();
     expect(splitAtPlayhead).toHaveBeenCalledOnce();
+  });
+
+  it("keeps B separate from single split, still capture, and browser chords", () => {
+    const { press, actions } = setup();
+    const splitAllAtPlayhead = vi.fn();
+    const splitAtPlayhead = vi.fn();
+    const captureStillFrame = vi.fn();
+    Object.assign(actions, { splitAllAtPlayhead, splitAtPlayhead, captureStillFrame });
+
+    expect(press({ key: "b" }).preventDefault).toHaveBeenCalledOnce();
+    expect(splitAtPlayhead).not.toHaveBeenCalled();
+    expect(captureStillFrame).not.toHaveBeenCalled();
+    press({ key: "s" });
+    press({ key: "S", shiftKey: true });
+    for (const modifier of ["shiftKey", "metaKey", "ctrlKey", "altKey"]) {
+      expect(press({ key: "B", [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(splitAtPlayhead).toHaveBeenCalledOnce();
+    expect(captureStillFrame).toHaveBeenCalledOnce();
+    expect(splitAllAtPlayhead).toHaveBeenCalledOnce();
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "splitAllAtPlayhead")).toMatchObject({
+      label: "全トラックを再生位置で分割", keysApple: ["B"], keysOther: ["B"],
+    });
   });
 
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(

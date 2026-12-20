@@ -80,6 +80,7 @@ import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, s
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
+import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -276,6 +277,7 @@ export default function EditorScreen() {
 
   // Current playback position for timeline playhead
   const [currentPlaybackTime, setCurrentPlaybackTime] = useState(0);
+  const canSplitAll = useMemo(() => canSplitAllAtTime(tracks, currentPlaybackTime), [tracks, currentPlaybackTime]);
 
   // Directly-manipulated model state (timeline clips, keyframes, clip tools, "apply to all",
   // overlays, stickers, markers) lives in local state; commit the fields the user changed since
@@ -1452,6 +1454,23 @@ export default function EditorScreen() {
   };
   const handleLiftWorkArea = () => editWorkArea(liftWorkAreaRange);
   const handleExtractWorkArea = () => editWorkArea(extractWorkAreaRange);
+  const handleSplitAllAtPlayhead = () => {
+    const result = splitAllTracksAtPlayhead(tracks, currentPlaybackTime);
+    if (result.tracks === tracks) {
+      if (result.skippedLockedTracks && result.skippedCompoundCount) {
+        showToast("ロック中のトラックと複合クリップは一括分割できません");
+      } else if (result.skippedLockedTracks) {
+        showToast("ロック中のトラックは一括分割できません");
+      } else if (result.skippedCompoundCount) {
+        showToast("複合クリップは一括分割できません");
+      } else {
+        showToast("再生位置に分割できるクリップがありません");
+      }
+      return;
+    }
+    setTracks(() => result.tracks, "separate");
+    showToast(`${result.splitCount}件のクリップを分割しました`, "success");
+  };
   const handleCloseGaps = () => {
     const result = closeAllGaps(tracks);
     if (result.tracks === tracks) {
@@ -1482,6 +1501,7 @@ export default function EditorScreen() {
     jumpTimelineStart: handleJumpTimelineStart,
     jumpTimelineEnd: handleJumpTimelineEnd,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
+    splitAllAtPlayhead: handleSplitAllAtPlayhead,
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;
@@ -1715,6 +1735,8 @@ export default function EditorScreen() {
       onClearWorkArea={handleClearWorkArea}
       onLiftWorkArea={handleLiftWorkArea}
       onExtractWorkArea={handleExtractWorkArea}
+      canSplitAllAtPlayhead={canSplitAll}
+      onSplitAllAtPlayhead={handleSplitAllAtPlayhead}
       editableGapCount={editableGapCount}
       onCloseGaps={handleCloseGaps}
       onToggleWorkAreaLoop={handleToggleWorkAreaLoop}

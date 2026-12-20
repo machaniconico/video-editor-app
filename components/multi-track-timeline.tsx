@@ -155,6 +155,8 @@ interface MultiTrackTimelineProps {
   onClearWorkArea?: () => void;
   onLiftWorkArea?: () => void;
   onExtractWorkArea?: () => void;
+  canSplitAllAtPlayhead?: boolean;
+  onSplitAllAtPlayhead?: () => void;
   editableGapCount?: number;
   onCloseGaps?: () => void;
   onToggleWorkAreaLoop?: () => void;
@@ -502,6 +504,7 @@ export function MultiTrackTimeline({
   selectedTextId,
   onSeek,
   workArea, onMarkIn, onMarkOut, onClearWorkArea, onToggleWorkAreaLoop, onLiftWorkArea, onExtractWorkArea,
+  canSplitAllAtPlayhead, onSplitAllAtPlayhead,
   editableGapCount = 0, onCloseGaps,
   onJumpPrevEditPoint, onJumpNextEditPoint, canJumpPrevEditPoint, canJumpNextEditPoint,
   markers,
@@ -1888,6 +1891,10 @@ export function MultiTrackTimeline({
     { text: "次へ >|", label: "次の編集点へ移動", press: onJumpNextEditPoint, disabled: !canJumpNextEditPoint, testID: "timeline-next-edit" },
     { text: "IN", label: "イン点を設定", press: onMarkIn, disabled: currentTime > totalDuration - MIN_WORK_AREA_SPAN },
     { text: "OUT", label: "アウト点を設定", press: onMarkOut, disabled: currentTime < MIN_WORK_AREA_SPAN || totalDuration < MIN_WORK_AREA_SPAN },
+    {
+      text: "全分割", label: "全トラックを再生位置で一括分割", press: onSplitAllAtPlayhead,
+      disabled: !canSplitAllAtPlayhead, testID: "timeline-split-all", mutedWhenDisabled: true,
+    },
     {
       text: "空白詰め", label: "タイムラインの空白を詰める", press: onCloseGaps,
       disabled: editableGapCount === 0, testID: "timeline-close-gaps", mutedWhenDisabled: true,
