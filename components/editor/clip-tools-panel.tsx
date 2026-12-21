@@ -5,6 +5,8 @@ import * as Haptics from "expo-haptics";
 import { ChromaKeyControls } from "@/components/editor/mask-fx-panels";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import { frameNudgeStep, NUDGE_COARSE_SEC } from "@/lib/clip-nudge";
+import { sanitizeClipTiming } from "@/lib/timeline-seek";
 import { isCompoundClip } from "@/lib/compound-clips";
 import { MAX_CLIP_NOTE_LENGTH, TRACK_COLOR_PALETTE, sanitizeClipLabelColor, sanitizeClipNote, type ClipMetaPatch } from "@/lib/clip-meta";
 import type { ClipTrackMoveAvailability } from "@/lib/clip-track-move";
@@ -39,6 +41,8 @@ type ClipToolsPanelProps = {
   onUpdateClipMeta: (patch: ClipMetaPatch) => void;
   onSelectSameLabelColor?: (color: string) => void;
   trackMove?: ClipTrackMoveAvailability | null;
+  onNudgeClip?: (deltaSeconds: number) => void;
+  nudgeFrameStepSec?: number;
   onMoveClipTrack?: (direction: TrackMoveDirection) => void;
   onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
@@ -138,7 +142,7 @@ export function ClipToolsPanel({
   onApply,
   attributes,
   isLocked,
-  trackMove, onMoveClipTrack,
+  trackMove, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
   onToggleClipDisabled,
   onUpdateClipMeta,
   onSelectSameLabelColor,
@@ -197,13 +201,43 @@ export function ClipToolsPanel({
               style={({ pressed }) => ({
                 flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center",
                 gap: 4, borderWidth: 1, borderRadius: 12, borderColor: disabled ? colors.border : ink,
-                backgroundColor: pressed ? colors.border : colors.surface, opacity: disabled ? 0.45 : 1,
+                backgroundColor: pressed ? colors.border : colors.surface,
               })}>
               <IconSymbol name={icon} size={16} color={ink} />
               <Text style={{ color: ink, fontSize: 13, fontWeight: "600", flexShrink: 1 }}>{label}</Text>
             </Pressable>
           );
         })}
+      </View>
+    </View>
+  );
+  const nudgeInk = isLocked ? colors.muted : readableAccentOn(colors.surface, colors.primary);
+  const nudgeRow = onNudgeClip && (
+    <View style={{ gap: 8, marginBottom: 12 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>位置微調整</Text>
+        <Text style={{ color: colors.foreground, fontSize: 13, fontVariant: ["tabular-nums"] }}>
+          {sanitizeClipTiming(clip).timelineOffset.toFixed(2)}s
+        </Text>
+      </View>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {([
+          ["coarse-back", "-0.5s", "0.5秒左へ移動", -NUDGE_COARSE_SEC],
+          ["frame-back", "-1F", "1フレーム左へ移動", -nudgeFrameStepSec],
+          ["frame-forward", "+1F", "1フレーム右へ移動", nudgeFrameStepSec],
+          ["coarse-forward", "+0.5s", "0.5秒右へ移動", NUDGE_COARSE_SEC],
+        ] as const).map(([id, label, description, delta]) => (
+          <Pressable key={id} testID={`clip-nudge-${id}`} accessibilityRole="button"
+            accessibilityLabel={description} accessibilityState={{ disabled: !!isLocked }}
+            disabled={!!isLocked} onPress={() => onNudgeClip(delta)}
+            style={({ pressed }) => ({
+              flex: 1, minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center",
+              borderWidth: 1, borderRadius: 22, borderColor: isLocked ? colors.border : nudgeInk,
+              backgroundColor: pressed ? colors.border : colors.surface,
+            })}>
+            <Text style={{ color: nudgeInk, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+          </Pressable>
+        ))}
       </View>
     </View>
   );
@@ -216,6 +250,7 @@ export function ClipToolsPanel({
       <ScrollView contentContainerStyle={[styles.panelInner, { flex: 0 }]} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {toggleButton}
         {moveRow}
+        {nudgeRow}
         {meta}
         <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
       </ScrollView>
@@ -229,6 +264,7 @@ export function ClipToolsPanel({
 
         {toggleButton}
         {moveRow}
+        {nudgeRow}
         {meta}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>

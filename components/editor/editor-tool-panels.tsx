@@ -49,6 +49,8 @@ type EditorToolPanelProps = {
   formatTime: (seconds: number) => string;
   trackMove?: ComponentProps<typeof ClipToolsPanel>["trackMove"];
   onMoveClipTrack?: ComponentProps<typeof ClipToolsPanel>["onMoveClipTrack"];
+  onNudgeClip?: ComponentProps<typeof ClipToolsPanel>["onNudgeClip"];
+  nudgeFrameStepSec?: number;
   onToggleClipDisabled?: () => void;
   onUpdateClipMeta: ComponentProps<typeof ClipToolsPanel>["onUpdateClipMeta"];
   onSelectSameLabelColor?: ComponentProps<typeof ClipToolsPanel>["onSelectSameLabelColor"];
@@ -77,7 +79,7 @@ export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onUpdateClipMeta,
-  onSelectSameLabelColor, trackMove, onMoveClipTrack,
+  onSelectSameLabelColor, trackMove, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
@@ -174,6 +176,8 @@ export function renderEditorToolPanel({
           isLocked={isTrackLocked(selected?.track)}
           trackMove={trackMove}
           onMoveClipTrack={onMoveClipTrack}
+          onNudgeClip={onNudgeClip}
+          nudgeFrameStepSec={nudgeFrameStepSec}
           onToggleClipDisabled={onToggleClipDisabled}
           {...apply}
           selectedClipId={selectedClipId}

@@ -89,6 +89,7 @@ import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
+import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
@@ -1469,6 +1470,23 @@ export default function EditorScreen() {
   const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
     ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
   [activePanel, selectedClipId, selectedTrackId, tracks]);
+  const nudgeFrameStepSec = frameNudgeStep(EDITOR_FPS);
+  const handleNudgeClip = (deltaSeconds: number) => {
+    if (!selected || !selectedClipId) return;
+    const apply = (current: TimelineTrack[]) => nudgeClipPosition(current, selectedClipId, deltaSeconds, selectedTrackId);
+    const result = apply(tracks);
+    if (!result.nudged || result.nextOffset === undefined) {
+      switch (result.reason) {
+        case "locked": return showToast("トラックがロックされています");
+        case "at-start": return showToast("タイムライン先頭より前には移動できません");
+        case "overlap": return showToast("隣接クリップと重なるため移動できません");
+        case "invalid-delta": return showToast("移動量が無効です");
+        default: return showToast("クリップが見つかりません");
+      }
+    }
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+    showToast(`${result.nextOffset.toFixed(2)}s へ移動しました${result.clamped ? "（移動限界）" : ""}`, "success");
+  };
   const handleMoveClipTrack = (direction: TrackMoveDirection) => {
     if (!selected || !selectedClipId) return;
     const result = moveClipBetweenTracks(tracks, selectedClipId, direction, selected.track.id);
@@ -1617,6 +1635,10 @@ export default function EditorScreen() {
     jumpTimelineEnd: handleJumpTimelineEnd,
     moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
     moveClipTrackDown: selected ? () => handleMoveClipTrack("down") : undefined,
+    nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
+    nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
+    nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,
+    nudgeClipCoarseForward: selected ? () => handleNudgeClip(NUDGE_COARSE_SEC) : undefined,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
@@ -1959,6 +1981,7 @@ export default function EditorScreen() {
     onUpdateClipMeta: handleUpdateClipMeta,
     onSelectSameLabelColor: handleSelectSameLabelColor,
     trackMove, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
+    nudgeFrameStepSec, onNudgeClip: selected ? handleNudgeClip : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {

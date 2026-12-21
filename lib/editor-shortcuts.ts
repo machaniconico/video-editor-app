@@ -32,6 +32,10 @@ export interface EditorShortcutActions {
   addMarker?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
+  nudgeClipFrameBackward?: () => void;
+  nudgeClipFrameForward?: () => void;
+  nudgeClipCoarseBackward?: () => void;
+  nudgeClipCoarseForward?: () => void;
   toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
@@ -91,6 +95,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
+    binding("nudgeClipFrameBackward", "選択クリップを1フレーム左へ移動", ["ArrowLeft"], false, false, true),
+    binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
+    binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),
+    binding("nudgeClipCoarseForward", "選択クリップを0.5秒右へ移動", ["ArrowRight"], false, true, true),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("undo", "元に戻す", ["Z"], true),

@@ -286,6 +286,10 @@ const shortcuts = [
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
+  ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
+  ["nudgeClipFrameForward", { key: "ArrowRight", altKey: true }],
+  ["nudgeClipCoarseBackward", { key: "ArrowLeft", altKey: true, shiftKey: true }],
+  ["nudgeClipCoarseForward", { key: "ArrowRight", altKey: true, shiftKey: true }],
   ["jumpPrevEditPoint", { key: "ArrowUp" }],
   ["jumpNextEditPoint", { key: "ArrowDown" }],
   ["jumpPrevMarker", { key: "ArrowUp", shiftKey: true }],
@@ -468,6 +472,27 @@ describe("extended editor shortcuts", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === moveId)).toMatchObject({
       keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
+    });
+  });
+
+  it.each([
+    ["ArrowLeft", "←", "stepBackward", "stepFrameBackward", "nudgeClipFrameBackward", "nudgeClipCoarseBackward"],
+    ["ArrowRight", "→", "stepForward", "stepFrameForward", "nudgeClipFrameForward", "nudgeClipCoarseForward"],
+  ] as const)("keeps seek and nudge chords distinct for %s", (key, arrow, seek, step, frame, coarse) => {
+    const { press, actions } = setup({ platform: "Win32" });
+    const run = vi.fn();
+    for (const id of [seek, step, frame, coarse]) Object.assign(actions, { [id]: () => run(id) });
+    press({ key });
+    press({ key, shiftKey: true });
+    press({ key, altKey: true });
+    press({ key, altKey: true, shiftKey: true });
+    expect(run.mock.calls).toEqual([[seek], [step], [frame], [coarse]]);
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === frame)).toMatchObject({
+      keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
+    });
+    expect(editing?.items.find(item => item.id === coarse)).toMatchObject({
+      keysApple: ["⌥⇧" + arrow], keysOther: ["Alt+Shift+" + arrow],
     });
   });
 
