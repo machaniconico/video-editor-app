@@ -263,6 +263,9 @@ const shortcuts = [
   ["shuttleForward", { key: "l" }],
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
+  ["toggleFreezeFrame", { key: "f" }],
+  ["unmuteAllTracks", { key: "m", altKey: true }],
+  ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -375,6 +378,40 @@ describe("extended editor shortcuts", () => {
     expect(navigation?.items.find(item => item.id === "cyclePreviewGuide")).toMatchObject({
       label: "プレビューガイドを切替", keysApple: ["G"], keysOther: ["G"],
     });
+  });
+
+  it.each(["MacIntel", "Win32"])("keeps audio resets distinct from marker, split and capture on %s", platform => {
+    const { actions, press } = setup({ platform });
+    const calls: string[] = [];
+    const ids = ["unmuteAllTracks", "clearAllTrackSolo", "addMarker", "splitAtPlayhead", "captureStillFrame", "toggleFreezeFrame"];
+    for (const id of ids) Object.assign(actions, { [id]: () => calls.push(id) });
+    press({ key: platform === "MacIntel" ? "µ" : "m", code: "KeyM", altKey: true });
+    press({ key: platform === "MacIntel" ? "ß" : "s", code: "KeyS", altKey: true });
+    press({ key: "m" });
+    press({ key: "s" });
+    press({ key: "S", shiftKey: true });
+    press({ key: "f" });
+    expect(calls).toEqual(ids);
+  });
+
+  it.each([
+    ["o", "KeyS", []],
+    ["ø", "KeyS", []],
+    ["ß", "Semicolon", ["clearAllTrackSolo"]],
+    ["ß", "KeyS", ["clearAllTrackSolo"]],
+    ["µ", "KeyM", ["unmuteAllTracks"]],
+    ["s", "Semicolon", ["clearAllTrackSolo"]],
+  ] as const)("handles macOS Option with key %s and code %s", (key, code, expected) => {
+    const { actions, press } = setup({ platform: "MacIntel" });
+    const calls: string[] = [];
+    Object.assign(actions, {
+      clearAllTrackSolo: () => calls.push("clearAllTrackSolo"),
+      unmuteAllTracks: () => calls.push("unmuteAllTracks"),
+    });
+
+    const event = press({ key, code, altKey: true });
+    expect(calls).toEqual(expected);
+    expect(event.preventDefault).toHaveBeenCalledTimes(expected.length);
   });
 
   it("distinguishes Shift+S from S even with Caps Lock", () => {
@@ -533,6 +570,9 @@ describe("extended editor shortcuts", () => {
       expect(keysOther).toHaveLength(keysApple.length);
       for (const key of [...keysApple, ...keysOther]) expect(key.trim()).toBeTruthy();
     }
+    expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
+    expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
+    expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });
   });

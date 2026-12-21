@@ -103,6 +103,7 @@ import {
   type SlideSession,
 } from "@/lib/timeline-slide";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
+import { clearAllTrackSolo, getTrackAudioResetStatus, unmuteAllTracks } from "@/lib/track-audio-reset";
 import { countRemovableEmptyTracks, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
@@ -525,6 +526,7 @@ export function MultiTrackTimeline({
   const colors = useColors();
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingTrack = tracks.find(track => track.id === editingId);
+  const audioResetStatus = useMemo(() => getTrackAudioResetStatus(tracks), [tracks]);
   const removableEmptyCount = useMemo(() => countRemovableEmptyTracks(tracks), [tracks]);
   const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
   const nestId = useRef("");
@@ -2625,7 +2627,28 @@ export function MultiTrackTimeline({
   // Separate video and audio tracks
   const videoTracks = tracks.filter((t) => trackSection(t.type) === "video");
   const audioTracks = tracks.filter((t) => trackSection(t.type) === "audio");
-  const trackActionAccent = readableAccentOn(colors.surface, colors.primary);
+  const trackActionAccent = readableAccentOn(colors.background, colors.primary);
+  const trackAction = (testID: string, label: string, count: number, apply: (input: TimelineTrack[]) => { tracks: TimelineTrack[] }) => (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={() => {
+        const result = apply(tracks);
+        if (result.tracks === tracks) return;
+        onTracksChange(result.tracks, "separate");
+        haptic();
+      }}
+      style={({ pressed }) => [st.cleanTracksButton, {
+        borderColor: trackActionAccent, backgroundColor: pressed ? trackActionAccent : colors.background,
+      }]}
+    >
+      {({ pressed }) => (
+        <Text style={[st.cleanTracksLabel, { color: pressed ? readableTextOn(trackActionAccent) : trackActionAccent }]}>
+          {label} ({count})
+        </Text>
+      )}
+    </Pressable>
+  );
 
   return (
     <View
@@ -3323,20 +3346,15 @@ export function MultiTrackTimeline({
           <Text style={{ color: colors.success, fontSize: 11, fontWeight: "600" }}>BGM追加</Text>
         </Pressable>
       </View>
-      {removableEmptyCount > 0 && (
-        <Pressable
-          testID="timeline-remove-empty-tracks"
-          accessibilityRole="button"
-          onPress={() => {
-            const result = removeEmptyTracks(tracks);
-            if (result.removedCount === 0) return;
-            onTracksChange(result.tracks, "separate");
-            haptic();
-          }}
-          style={({ pressed }) => [st.cleanTracksButton, { borderColor: pressed ? trackActionAccent : colors.border }]}
-        >
-          <Text style={[st.cleanTracksLabel, { color: trackActionAccent }]}>空トラック整理 ({removableEmptyCount})</Text>
-        </Pressable>
+      {(removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 || audioResetStatus.unlockableMutedCount > 0) && (
+        <View style={st.trackActions}>
+          {audioResetStatus.unlockableSoloCount > 0 &&
+            trackAction("timeline-clear-all-solo", "全ソロ解除", audioResetStatus.unlockableSoloCount, clearAllTrackSolo)}
+          {audioResetStatus.unlockableMutedCount > 0 &&
+            trackAction("timeline-unmute-all", "全ミュート解除", audioResetStatus.unlockableMutedCount, unmuteAllTracks)}
+          {removableEmptyCount > 0 &&
+            trackAction("timeline-remove-empty-tracks", "空トラック整理", removableEmptyCount, removeEmptyTracks)}
+        </View>
       )}
     </View>
   );
@@ -3996,12 +4014,17 @@ const st = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
   },
-  cleanTracksButton: {
-    alignSelf: "flex-end",
-    justifyContent: "center",
-    minHeight: Platform.OS === "android" ? 48 : 44,
+  trackActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 8,
     marginHorizontal: 8,
     marginBottom: 8,
+  },
+  cleanTracksButton: {
+    justifyContent: "center",
+    minHeight: Platform.OS === "android" ? 48 : 44,
     paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,

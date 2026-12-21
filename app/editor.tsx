@@ -91,6 +91,7 @@ import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-tri
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
+import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -1250,7 +1251,7 @@ export default function EditorScreen() {
     if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   };
 
-  const updateSelectedClip = useCallback((updates: Partial<TimelineClip>) => {
+  const updateSelectedClip = useCallback((updates: Partial<TimelineClip>, history?: "separate") => {
     if (!selectedClipId) return;
     setTracks(prev => {
       const target = resolveSelectedClip(prev, selectedClipId, selectedTrackId);
@@ -1259,7 +1260,7 @@ export default function EditorScreen() {
         ...track,
         clips: track.clips.map(clip => clip === target.clip ? { ...clip, ...updates } : clip),
       });
-    });
+    }, history);
   }, [selectedClipId, selectedTrackId, setTracks]);
 
   const applyTransitionToSelectedClip = useCallback((type: TransitionType, duration: number) => {
@@ -1614,7 +1615,33 @@ export default function EditorScreen() {
       total => `同じ色ラベルの${total}件を選択しました`);
   }
 
+  const handleToggleFreezeFrame = () => {
+    if (!selected) return showToast("クリップを選択してください");
+    const { track, clip } = selected;
+    if (isTrackLocked(track)) return showToast("トラックがロックされています");
+    if (isCompoundClip(clip)) return showToast("複合クリップにはフリーズフレームを設定できません");
+    const relTime = Math.max(0, currentPlaybackTime - clip.timelineOffset);
+    const clearing = clip.freezeFrameAt !== undefined;
+    updateSelectedClip({ freezeFrameAt: clearing ? undefined : relTime }, "separate");
+    showToast(clearing ? "フリーズフレームを解除しました" : `${relTime.toFixed(1)}s にフリーズフレームを設定しました`, "success");
+  };
+
+  const applyAudioReset = (result: TrackAudioResetResult, label: "ミュート" | "ソロ") => {
+    const { changedCount, skippedLockedCount } = result;
+    if (!changedCount) {
+      return showToast(skippedLockedCount ? "ロック中のトラックは解除できません" : `${label}中のトラックはありません`);
+    }
+    setTracks(result.tracks, "separate");
+    const note = skippedLockedCount ? `（ロック中の${skippedLockedCount}件を除外）` : "";
+    showToast(`${changedCount}件の${label}を解除しました${note}`, "success");
+  };
+  const handleUnmuteAllTracks = () => applyAudioReset(unmuteAllTracks(tracks), "ミュート");
+  const handleClearAllTrackSolo = () => applyAudioReset(clearAllTrackSolo(tracks), "ソロ");
+
   shortcutActions.current = project ? {
+    toggleFreezeFrame: handleToggleFreezeFrame,
+    unmuteAllTracks: handleUnmuteAllTracks,
+    clearAllTrackSolo: handleClearAllTrackSolo,
     selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),

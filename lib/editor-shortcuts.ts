@@ -22,6 +22,9 @@ export interface EditorShortcutActions {
   jumpTimelineStart?: () => void;
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
+  toggleFreezeFrame?: () => void;
+  unmuteAllTracks?: () => void;
+  clearAllTrackSolo?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -87,6 +90,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
+    binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
+    binding("unmuteAllTracks", "全トラックのミュートを解除", ["M"], false, false, true),
+    binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
@@ -132,8 +138,15 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
+  // Option can produce µ or ß instead of the letter on macOS.
+  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s" };
+  const shortcutKey = (event: KeyboardEvent) => {
+    if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
+    return event.key.toLowerCase();
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
-    const key = event.key.toLowerCase();
+    const key = shortcutKey(event);
     // A new press starts unowned, even if the previous keyup never arrived (macOS drops it
     // while Cmd is held).
     if (!event.repeat) ownedKeys.delete(key);
@@ -174,7 +187,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Ownership follows the physical key, so releasing only Cmd/Ctrl keeps a held Z owned.
   const onKeyUp = (event: KeyboardEvent) => {
-    ownedKeys.delete(event.key.toLowerCase());
+    ownedKeys.delete(shortcutKey(event));
   };
   // Keys released while the window is in the background send no keyup.
   const onBlur = () => ownedKeys.clear();
