@@ -43,6 +43,9 @@ export interface EditorShortcutActions {
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
   cyclePreviewGuide?: () => void;
+  zoomTimelineIn?: () => void;
+  zoomTimelineOut?: () => void;
+  centerPlayhead?: () => void;
   fitTimelineZoom?: () => void;
   toggleShortcutsHelp?: () => void;
 }
@@ -113,6 +116,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
   { id: "navigation", title: "ナビゲーション", items: [
     binding("openTimelineIndex", "タイムライン索引", ["K"], true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
+    binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
+    binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
+    binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
   ] },
@@ -156,9 +162,9 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
     if (isApple ? event.ctrlKey : event.metaKey) return;
     const modifier = isApple ? event.metaKey : event.ctrlKey;
-    // Layouts differ in whether typing "?" requires Shift.
+    // Layouts differ in whether typing "?" or "+" requires Shift.
     const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier && b.alt === event.altKey &&
-      (key === "?" || b.shift === event.shiftKey));
+      (key === "?" || key === "+" || b.shift === event.shiftKey));
     if (!item) return;
 
     // A focused element owns its keys (inputs, editable content, pressables with or without

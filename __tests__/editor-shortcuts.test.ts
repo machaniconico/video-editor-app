@@ -301,6 +301,12 @@ const shortcuts = [
   ["jumpTimelineEnd", { key: "End" }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
   ["openTimelineIndex", { key: "K", ctrlKey: true }],
+  ["zoomTimelineIn", { key: "=" }],
+  ["zoomTimelineIn", { key: "+" }],
+  ["zoomTimelineIn", { key: "+", shiftKey: true }],
+  ["zoomTimelineOut", { key: "-" }],
+  ["centerPlayhead", { key: "c" }],
+  ["centerPlayhead", { key: "C" }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["toggleShortcutsHelp", { key: "?" }],
   ["toggleShortcutsHelp", { key: "?", shiftKey: true }],
@@ -533,6 +539,31 @@ describe("extended editor shortcuts", () => {
     });
   });
 
+  it.each(["MacIntel", "Win32"])("preserves modified timeline keys on %s", platform => {
+    const { press, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, { zoomTimelineIn: run, zoomTimelineOut: run, centerPlayhead: run });
+    for (const key of ["=", "+", "-", "c", "C"]) {
+      for (const modifier of ["altKey", "metaKey", "ctrlKey"]) {
+        expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key, [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      }
+      if (key !== "+") expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],
+    ["zoomTimelineOut", "タイムラインを縮小", ["-"]],
+    ["centerPlayhead", "再生位置を中央に表示", ["C"]],
+  ] as const)("lists %s in navigation on both platforms", (id, label, keys) => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: keys, keysOther: keys, modifier: false, shift: false, alt: false,
+    });
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -560,7 +591,10 @@ describe("extended editor shortcuts", () => {
       expect(group.items.length).toBeGreaterThan(0);
       return group.items;
     });
-    const chords = items.flatMap(item => item.keys.map(key => JSON.stringify([key, item.modifier, item.shift, item.alt])));
+    const chords = items.flatMap(item => item.keys.flatMap(key => {
+      const shifts = key === "?" || key === "+" ? [false, true] : [item.shift];
+      return shifts.map(shift => JSON.stringify([key, item.modifier, shift, item.alt]));
+    }));
     expect(new Set(chords).size).toBe(chords.length);
     const ids = new Set(["togglePlay", "undo", "redo", ...shortcuts.map(([id]) => id)]);
     expect(items.map(item => item.id).sort()).toEqual([...ids].sort());

@@ -681,6 +681,9 @@ export default function EditorScreen() {
   }, [latestProxies, previewIsPlaying]);
 
   // Web keyboard shortcuts, active only while this screen is in front.
+  const [zoomInTrigger, setZoomInTrigger] = useState(0);
+  const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
+  const [centerPlayheadTrigger, setCenterPlayheadTrigger] = useState(0);
   const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
   useFocusEffect(
@@ -1684,6 +1687,9 @@ export default function EditorScreen() {
     } : undefined,
     openTimelineIndex: () => setIndexOpen(true),
     cyclePreviewGuide: handleCycleGuideMode,
+    zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
+    zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),
+    centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
@@ -1902,6 +1908,9 @@ export default function EditorScreen() {
     <MultiTrackTimeline
       tracks={tracks}
       totalDuration={timelineTotalDuration}
+      zoomInTrigger={zoomInTrigger}
+      zoomOutTrigger={zoomOutTrigger}
+      centerPlayheadTrigger={centerPlayheadTrigger}
       fitZoomTrigger={fitZoomTrigger}
       currentTime={currentPlaybackTime}
       workArea={normalizedWorkArea}

@@ -5,6 +5,7 @@ import {
   RULER_MAX_MARKS,
   TIMELINE_LEADING,
   clampMoveOffset,
+  computeCenterPlayheadScrollX,
   drawableTrimRoom,
   fitSecondsPerScreen,
   maxContentWidth,
@@ -37,6 +38,29 @@ function query(over: Partial<RulerQuery> & { duration?: number }): RulerQuery {
 }
 
 const xOf = (t: number, pps = PPS) => TIMELINE_LEADING + t * pps;
+
+describe("computeCenterPlayheadScrollX", () => {
+  const params = { currentTime: 50, pixelsPerSecond: 10, viewportWidth: 400, contentWidth: 1000 };
+
+  it("centers the playhead including the scrollable track header", () => {
+    expect(computeCenterPlayheadScrollX(params)).toBe(TIMELINE_LEADING + 500 - 200);
+    expect(computeCenterPlayheadScrollX({ ...params, leading: 0 })).toBe(300);
+  });
+
+  it("stays within both edges and handles a viewport wider than the content", () => {
+    expect(computeCenterPlayheadScrollX({ ...params, currentTime: 1 })).toBe(0);
+    expect(computeCenterPlayheadScrollX({ ...params, currentTime: 88 })).toBe(600);
+    expect(computeCenterPlayheadScrollX({ ...params, contentWidth: 350 })).toBe(0);
+  });
+
+  it.each([NaN, -1, Infinity])("treats invalid geometry (%s) as zero", value => {
+    expect(computeCenterPlayheadScrollX({ ...params, currentTime: value })).toBe(0);
+    expect(computeCenterPlayheadScrollX({ ...params, pixelsPerSecond: value })).toBe(0);
+    expect(computeCenterPlayheadScrollX({ ...params, viewportWidth: value })).toBe(620);
+    expect(computeCenterPlayheadScrollX({ ...params, contentWidth: value })).toBe(0);
+    expect(computeCenterPlayheadScrollX({ ...params, leading: value })).toBe(300);
+  });
+});
 
 describe("fitSecondsPerScreen", () => {
   const viewport = { viewportWidth: 360, leadingWidth: TIMELINE_LEADING };

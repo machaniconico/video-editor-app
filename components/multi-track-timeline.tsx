@@ -118,6 +118,7 @@ import {
   TIMELINE_ZOOM_MIN,
   clampMoveOffset,
   drawableTrimRoom,
+  computeCenterPlayheadScrollX,
   fitSecondsPerScreen,
   maxContentWidth,
   rulerMarkTimes,
@@ -139,6 +140,9 @@ interface MultiTrackTimelineProps {
   onClipSelect?: (trackId: string, clipId: string) => void;
   selectedClipId?: string | null;
   isLandscape?: boolean;
+  zoomInTrigger?: number;
+  zoomOutTrigger?: number;
+  centerPlayheadTrigger?: number;
   fitZoomTrigger?: number;
   /** Current playback position in seconds (for playhead display) */
   currentTime?: number;
@@ -494,6 +498,16 @@ interface ClipboardData {
   operation: "cut" | "copy";
 }
 
+// Remounting with a previously handled counter must not replay the action.
+function useTimelineTrigger(trigger: number, action: () => void) {
+  const previousTrigger = useRef(trigger);
+  useEffect(() => {
+    const previous = previousTrigger.current;
+    previousTrigger.current = trigger;
+    if (trigger > previous) action();
+  }, [action, trigger]);
+}
+
 export function MultiTrackTimeline({
   tracks,
   totalDuration,
@@ -501,6 +515,9 @@ export function MultiTrackTimeline({
   onClipSelect,
   selectedClipId,
   isLandscape = false,
+  zoomInTrigger = 0,
+  zoomOutTrigger = 0,
+  centerPlayheadTrigger = 0,
   fitZoomTrigger = 0,
   currentTime = 0,
   textOverlays = [],
@@ -768,14 +785,6 @@ export function MultiTrackTimeline({
     haptic();
   }, [haptic, totalDuration, viewportWidth]);
 
-  // The editor can remount the timeline with a counter it has already handled.
-  const previousFitZoomTrigger = useRef(fitZoomTrigger);
-  useEffect(() => {
-    const previous = previousFitZoomTrigger.current;
-    previousFitZoomTrigger.current = fitZoomTrigger;
-    if (fitZoomTrigger > previous) fitTimelineToWindow();
-  }, [fitTimelineToWindow, fitZoomTrigger]);
-
   const zoomIn = () => {
     setSecondsPerScreen((prev) => {
       if (prev <= ZOOM_PRESETS[0]) return prev;
@@ -794,6 +803,10 @@ export function MultiTrackTimeline({
     });
     haptic();
   };
+
+  useTimelineTrigger(fitZoomTrigger, fitTimelineToWindow);
+  useTimelineTrigger(zoomInTrigger, zoomIn);
+  useTimelineTrigger(zoomOutTrigger, zoomOut);
 
   // ---- Pinch zoom on ruler ----
   const getDistance = (touches: NativeTouchEvent[]) => {
@@ -1827,6 +1840,12 @@ export function MultiTrackTimeline({
   // ---- Rendering ----
   const timelineWidth = extent.width;
   const contentWidth = timelineWidth + TIMELINE_LEADING;
+  const centerPlayheadOnScreen = () => {
+    const x = computeCenterPlayheadScrollX({ currentTime, pixelsPerSecond, viewportWidth, contentWidth });
+    scrollRef.current?.scrollTo({ x, animated: true });
+  };
+  useTimelineTrigger(centerPlayheadTrigger, centerPlayheadOnScreen);
+
 
   const rulerInterval = secondsPerScreen <= 10 ? 1 : secondsPerScreen <= 30 ? 5 : secondsPerScreen <= 60 ? 10 : 30;
 
@@ -2766,6 +2785,12 @@ export function MultiTrackTimeline({
           <Pressable onPress={zoomOut} style={({ pressed }) => [st.zoomBtn, { backgroundColor: colors.border }, pressed && { opacity: 0.7 }]}>
             <Text style={{ color: colors.foreground, fontWeight: "700", fontSize: 16 }}>−</Text>
           </Pressable>
+          <Pressable onPress={centerPlayheadOnScreen} testID="timeline-center-playhead"
+            accessibilityRole="button" accessibilityLabel="再生位置を中央に表示"
+            style={({ hovered, pressed }) => [st.centerPlayheadButton, { backgroundColor: colors.border },
+              (hovered || pressed) && { opacity: 0.7 }]}>
+            <Text style={[st.zoomLabel, { color: colors.foreground }]}>中央</Text>
+          </Pressable>
         </View>
       </View>
 
@@ -3530,6 +3555,14 @@ const st = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  centerPlayheadButton: {
+    minWidth: 44,
+    height: 44,
+    paddingHorizontal: 10,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },

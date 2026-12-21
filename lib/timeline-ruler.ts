@@ -15,6 +15,23 @@ export const TIMELINE_ZOOM_DEFAULT = 30;
 export const TIMELINE_ZOOM_MIN = 3;
 export const TIMELINE_ZOOM_MAX = 300;
 
+/** Center the playhead within the scrollable content, including the track header. */
+export function computeCenterPlayheadScrollX({
+  currentTime, pixelsPerSecond, viewportWidth, contentWidth, leading = TIMELINE_LEADING,
+}: {
+  currentTime: number;
+  pixelsPerSecond: number;
+  viewportWidth: number;
+  contentWidth: number;
+  leading?: number;
+}): number {
+  const safe = (value: number) => Number.isFinite(value) && value > 0 ? value : 0;
+  const playheadX = safe(leading) + safe(currentTime) * safe(pixelsPerSecond);
+  const vw = safe(viewportWidth);
+  const maxScrollX = Math.max(0, safe(contentWidth) - vw);
+  return Math.max(0, Math.min(maxScrollX, playheadX - vw / 2));
+}
+
 /** Fit the project duration in the time area, within the timeline's zoom limits. */
 export function fitSecondsPerScreen({
   duration,
