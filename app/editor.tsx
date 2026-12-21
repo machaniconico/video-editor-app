@@ -1931,9 +1931,7 @@ export default function EditorScreen() {
       } : undefined}
       onNestCommit={commitNest}
       onUnnestCommit={commitUnnest}
-      onTracksChange={(newTracks) => {
-        setTracks(newTracks);
-      }}
+      onTracksChange={setTracks}
       onClipSelect={(trackId, clipId) => selectClip(clipId || null, tracks, trackId || null)}
       selectedClipId={selectedClipId}
       isLandscape={isLandscape}

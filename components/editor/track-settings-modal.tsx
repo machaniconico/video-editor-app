@@ -17,9 +17,10 @@ type Props = {
   onSave: (patch: Pick<TimelineTrack, "label" | "color">) => void;
   reorderInfo?: TrackReorderInfo | null;
   onMoveTrack?: (direction: TrackMoveDirection) => void;
+  onDuplicateTrack?: () => void;
 };
 
-export function TrackSettingsModal({ colors, track, index, onClose, onSave, reorderInfo, onMoveTrack }: Props) {
+export function TrackSettingsModal({ colors, track, index, onClose, onSave, reorderInfo, onMoveTrack, onDuplicateTrack }: Props) {
   const [label, setLabel] = useState(track.label);
   const [color, setColor] = useState(track.color);
   const initialName = defaultTrackLabel(track.type, index);
@@ -44,12 +45,12 @@ export function TrackSettingsModal({ colors, track, index, onClose, onSave, reor
         accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled}
         onPress={() => onMoveTrack?.(direction)}
         style={({ pressed }) => [
-          s.button, s.moveButton, { borderColor: pressed ? accent : colors.border }, disabled && s.disabled,
+          s.button, s.outlinedAction, s.moveButton, { borderColor: pressed ? accent : colors.border }, disabled && s.disabled,
         ]}>
         <View aria-hidden>
           <IconSymbol name={up ? "chevron.up" : "chevron.down"} size={18} color={accent} />
         </View>
-        <Text style={[s.moveLabel, { color: accent }]}>{title}</Text>
+        <Text style={[s.outlinedLabel, { color: accent }]}>{title}</Text>
       </Pressable>
     );
   }
@@ -112,6 +113,15 @@ export function TrackSettingsModal({ colors, track, index, onClose, onSave, reor
                 </View>
               </View>
             )}
+            {onDuplicateTrack && (
+              <Pressable testID="track-duplicate-btn" accessibilityRole="button" onPress={onDuplicateTrack}
+                style={({ pressed }) => [s.button, s.outlinedAction, { borderColor: pressed ? accent : colors.border }]}>
+                <View aria-hidden>
+                  <IconSymbol name="doc.on.doc" size={18} color={accent} />
+                </View>
+                <Text style={[s.outlinedLabel, { color: accent }]}>このトラックを複製</Text>
+              </Pressable>
+            )}
             <View style={[s.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
               {action("初期値に戻す", () => {
                 setLabel(initialName);
@@ -147,8 +157,9 @@ const s = StyleSheet.create({
   reorderSection: { gap: 8 },
   position: { fontVariant: ["tabular-nums"], fontWeight: "600", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   moveActions: { flexDirection: "row", gap: 8 },
-  moveButton: { flex: 1, flexDirection: "row", gap: 4, borderWidth: 1 },
-  moveLabel: { flexShrink: 1, fontWeight: "600" },
+  outlinedAction: { flexDirection: "row", gap: 4, borderWidth: 1 },
+  moveButton: { flex: 1 },
+  outlinedLabel: { flexShrink: 1, fontWeight: "600" },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
 });

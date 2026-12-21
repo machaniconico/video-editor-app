@@ -103,6 +103,7 @@ import {
   type SlideSession,
 } from "@/lib/timeline-slide";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
+import { countRemovableEmptyTracks, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
 import { isEditableWorkArea } from "@/lib/work-area-edit";
@@ -133,7 +134,7 @@ interface MultiTrackTimelineProps {
   };
   tracks: TimelineTrack[];
   totalDuration: number;
-  onTracksChange: (tracks: TimelineTrack[]) => void;
+  onTracksChange: (tracks: TimelineTrack[], history?: "separate") => void;
   onClipSelect?: (trackId: string, clipId: string) => void;
   selectedClipId?: string | null;
   isLandscape?: boolean;
@@ -524,6 +525,7 @@ export function MultiTrackTimeline({
   const colors = useColors();
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingTrack = tracks.find(track => track.id === editingId);
+  const removableEmptyCount = useMemo(() => countRemovableEmptyTracks(tracks), [tracks]);
   const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
   const nestId = useRef("");
   useEffect(() => {
@@ -2623,6 +2625,7 @@ export function MultiTrackTimeline({
   // Separate video and audio tracks
   const videoTracks = tracks.filter((t) => trackSection(t.type) === "video");
   const audioTracks = tracks.filter((t) => trackSection(t.type) === "audio");
+  const trackActionAccent = readableAccentOn(colors.surface, colors.primary);
 
   return (
     <View
@@ -2642,6 +2645,13 @@ export function MultiTrackTimeline({
               haptic();
               onTracksChange(next);
             }
+          }}
+          onDuplicateTrack={() => {
+            const result = duplicateTrack(tracks, editingTrack.id);
+            if (!result.duplicated) return;
+            onTracksChange(result.tracks, "separate");
+            setEditingId(null);
+            haptic();
           }}
           onClose={() => setEditingId(null)}
           onSave={patch => {
@@ -3313,6 +3323,21 @@ export function MultiTrackTimeline({
           <Text style={{ color: colors.success, fontSize: 11, fontWeight: "600" }}>BGM追加</Text>
         </Pressable>
       </View>
+      {removableEmptyCount > 0 && (
+        <Pressable
+          testID="timeline-remove-empty-tracks"
+          accessibilityRole="button"
+          onPress={() => {
+            const result = removeEmptyTracks(tracks);
+            if (result.removedCount === 0) return;
+            onTracksChange(result.tracks, "separate");
+            haptic();
+          }}
+          style={({ pressed }) => [st.cleanTracksButton, { borderColor: pressed ? trackActionAccent : colors.border }]}
+        >
+          <Text style={[st.cleanTracksLabel, { color: trackActionAccent }]}>空トラック整理 ({removableEmptyCount})</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -3971,6 +3996,17 @@ const st = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
   },
+  cleanTracksButton: {
+    alignSelf: "flex-end",
+    justifyContent: "center",
+    minHeight: Platform.OS === "android" ? 48 : 44,
+    marginHorizontal: 8,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  cleanTracksLabel: { fontSize: 12, fontWeight: "600" },
   // Playhead styles - YELLOW
   playhead: {
     position: "absolute",
