@@ -2627,8 +2627,15 @@ export function MultiTrackTimeline({
   // Separate video and audio tracks
   const videoTracks = tracks.filter((t) => trackSection(t.type) === "video");
   const audioTracks = tracks.filter((t) => trackSection(t.type) === "audio");
-  const trackActionAccent = readableAccentOn(colors.background, colors.primary);
-  const trackAction = (testID: string, label: string, count: number, apply: (input: TimelineTrack[]) => { tracks: TimelineTrack[] }) => (
+  const trackAction = (
+    testID: string,
+    label: string,
+    count: number,
+    apply: (input: TimelineTrack[]) => { tracks: TimelineTrack[] },
+    accent: string,
+  ) => {
+    const trackActionAccent = readableAccentOn(colors.background, accent);
+    return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
@@ -2643,16 +2650,17 @@ export function MultiTrackTimeline({
       }]}
     >
       {({ pressed }) => (
-        <Text style={[st.cleanTracksLabel, { color: pressed ? readableTextOn(trackActionAccent) : trackActionAccent }]}>
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} style={[st.cleanTracksLabel, { color: pressed ? readableTextOn(trackActionAccent) : trackActionAccent }]}>
           {label} ({count})
         </Text>
       )}
     </Pressable>
-  );
+    );
+  };
 
   return (
     <View
-      style={[st.container, { backgroundColor: colors.surface, borderTopColor: colors.border }]}
+      style={[st.container,{ backgroundColor: colors.surface, borderTopColor: colors.border }]}
       onStartShouldSetResponderCapture={slideMode && Platform.OS !== "web" ? (evt) => {
         if (bodyTrimRef.current && hasExtraTouch(evt)) cancelBodyTrimForExtraPointer();
         return false;
@@ -3349,11 +3357,11 @@ export function MultiTrackTimeline({
       {(removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 || audioResetStatus.unlockableMutedCount > 0) && (
         <View style={st.trackActions}>
           {audioResetStatus.unlockableSoloCount > 0 &&
-            trackAction("timeline-clear-all-solo", "全ソロ解除", audioResetStatus.unlockableSoloCount, clearAllTrackSolo)}
+            trackAction("timeline-clear-all-solo", "全ソロ解除", audioResetStatus.unlockableSoloCount, clearAllTrackSolo, colors.warning)}
           {audioResetStatus.unlockableMutedCount > 0 &&
-            trackAction("timeline-unmute-all", "全ミュート解除", audioResetStatus.unlockableMutedCount, unmuteAllTracks)}
+            trackAction("timeline-unmute-all", "全ミュート解除", audioResetStatus.unlockableMutedCount, unmuteAllTracks, colors.error)}
           {removableEmptyCount > 0 &&
-            trackAction("timeline-remove-empty-tracks", "空トラック整理", removableEmptyCount, removeEmptyTracks)}
+            trackAction("timeline-remove-empty-tracks", "空トラック整理", removableEmptyCount, removeEmptyTracks, colors.primary)}
         </View>
       )}
     </View>
@@ -4016,20 +4024,21 @@ const st = StyleSheet.create({
   },
   trackActions: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
     gap: 8,
-    marginHorizontal: 8,
-    marginBottom: 8,
+    paddingHorizontal: 8,
+    paddingBottom: 8,
   },
   cleanTracksButton: {
+    flex: 1,
+    alignItems: "center",
     justifyContent: "center",
-    minHeight: Platform.OS === "android" ? 48 : 44,
-    paddingHorizontal: 12,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
   },
-  cleanTracksLabel: { fontSize: 12, fontWeight: "600" },
+  cleanTracksLabel: { fontSize: 11, fontWeight: "600", textAlign: "center" },
   // Playhead styles - YELLOW
   playhead: {
     position: "absolute",
