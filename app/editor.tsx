@@ -20,7 +20,8 @@ import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
 import {
-  applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipVolume, batchShiftClips,
+  applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
+  selectAllEditableClips, selectClipsByLabelColor,
   batchToggleTrackSelectionDisabled, pruneSelection, selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
@@ -1547,20 +1548,35 @@ export default function EditorScreen() {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
 
-  function handleSelectForwardFromPlayhead() {
-    const next = selectClipsFromPlayhead(tracks, currentPlaybackTime);
+  function enterMultiSelection(next: TrackSelection, emptyMessage: string,
+    successMessage = (total: number) => `${total}件のクリップを選択しました`) {
     const total = Array.from(next.values()).reduce((sum, ids) => sum + ids.size, 0);
     if (!total) {
-      showToast("再生位置以降に選択できるクリップがありません");
+      showToast(emptyMessage);
       return;
     }
+    if (activePanel === "clip-tools") openPanel("clip-tools");
     selectClip(null, tracks, null);
     setPasteOpen(false);
     setSelection(next);
-    showToast(`${total}件のクリップを選択しました`, "success");
+    showToast(successMessage(total), "success");
+  }
+
+  function handleSelectForwardFromPlayhead() {
+    enterMultiSelection(selectClipsFromPlayhead(tracks, currentPlaybackTime), "再生位置以降に選択できるクリップがありません");
+  }
+
+  function handleSelectAllClips() {
+    enterMultiSelection(selectAllEditableClips(tracks), "選択できるクリップがありません");
+  }
+
+  function handleSelectSameLabelColor(color: string) {
+    enterMultiSelection(selectClipsByLabelColor(tracks, color), "同じ色ラベルのクリップがありません",
+      total => `同じ色ラベルの${total}件を選択しました`);
   }
 
   shortcutActions.current = project ? {
+    selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,
@@ -1856,6 +1872,8 @@ export default function EditorScreen() {
         onDone: () => setSelection(null),
         onClear: () => setSelection(new Map()),
         onSelectForward: handleSelectForwardFromPlayhead,
+        onSetLabelColor: color => commitBatch((rows, ids) => batchSetClipLabelColor(rows, ids, color),
+          color ? "色ラベル変更" : "色ラベル解除"),
         onDuplicate: () => commitBatch(batchDuplicateClips, "複製"),
         onToggleDisabled: () => commitSelection(rows => {
           const result = batchToggleTrackSelectionDisabled(rows, selection);
@@ -1916,6 +1934,7 @@ export default function EditorScreen() {
     project, trackingRevision: captionRevision, onSeek: seekToTimelineTime,
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     onUpdateClipMeta: handleUpdateClipMeta,
+    onSelectSameLabelColor: handleSelectSameLabelColor,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {

@@ -35,6 +35,7 @@ type ClipToolsPanelProps = {
   attributes: { copy: () => void; paste?: () => void };
   isLocked?: boolean;
   onUpdateClipMeta: (patch: ClipMetaPatch) => void;
+  onSelectSameLabelColor?: (color: string) => void;
   onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
@@ -43,10 +44,10 @@ type ClipToolsPanelProps = {
   updateSelectedClip: (updates: Partial<TimelineTrack["clips"][0]>) => void;
 };
 
-function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta }:
-  Pick<ClipToolsPanelProps, "colors" | "isLocked" | "onUpdateClipMeta"> & { clip: TimelineTrack["clips"][0] }) {
+function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta, onSelectSameLabelColor }:
+  Pick<ClipToolsPanelProps, "colors" | "isLocked" | "onUpdateClipMeta" | "onSelectSameLabelColor"> & { clip: TimelineTrack["clips"][0] }) {
   const [draft, setDraft] = useState(clip.note ?? "");
-  const current = sanitizeClipLabelColor(clip.labelColor)?.toUpperCase();
+  const current = sanitizeClipLabelColor(clip.labelColor);
   const ink = colors.foreground;
   const accent = readableAccentOn(colors.surface, colors.primary);
   const button: ViewStyle = {
@@ -72,11 +73,19 @@ function ClipMetaControls({ colors, clip, isLocked = false, onUpdateClipMeta }:
           <Text style={{ color: ink, fontSize: 12 }}>標準（トラック色）</Text>
         </Pressable>
       </View>
+      {current && onSelectSameLabelColor && (
+        <Pressable testID="clip-select-same-color" accessibilityRole="button"
+          accessibilityLabel="同じ色ラベルのクリップをすべて選択" onPress={() => onSelectSameLabelColor(current)}
+          style={({ pressed }) => [button, { flexDirection: "row", gap: 8, backgroundColor: pressed ? colors.border : colors.surface }]}>
+          <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: current }} />
+          <Text style={{ color: accent, fontWeight: "600" }}>同色を全選択</Text>
+        </Pressable>
+      )}
       {isLocked && <Text style={{ color: ink }}>ロック中のトラックは編集できません</Text>}
       <View accessibilityRole="radiogroup" accessibilityLabel="ラベル色"
         style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 6 }}>
         {TRACK_COLOR_PALETTE.map(({ color, label }) => {
-          const selected = current === color;
+          const selected = current?.toUpperCase() === color;
           return (
             <View key={color} style={{ width: "25%", alignItems: "center" }}>
               <Pressable testID={`clip-label-color-${color}`} accessibilityRole="radio"
@@ -127,6 +136,7 @@ export function ClipToolsPanel({
   isLocked,
   onToggleClipDisabled,
   onUpdateClipMeta,
+  onSelectSameLabelColor,
   selectedClipId,
   clip,
   currentPlaybackTime,
@@ -166,7 +176,8 @@ export function ClipToolsPanel({
     </Pressable>
   );
   const meta = (
-    <ClipMetaControls key={clip.note} clip={clip} colors={colors} isLocked={isLocked} onUpdateClipMeta={onUpdateClipMeta} />
+    <ClipMetaControls key={clip.note} clip={clip} colors={colors} isLocked={isLocked}
+      onUpdateClipMeta={onUpdateClipMeta} onSelectSameLabelColor={onSelectSameLabelColor} />
   );
   if (isCompoundClip(clip)) {
     return (

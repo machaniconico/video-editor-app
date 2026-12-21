@@ -269,6 +269,8 @@ const shortcuts = [
   ["splitAllAtPlayhead", { key: "B" }],
   ["selectForwardFromPlayhead", { key: "a" }],
   ["selectForwardFromPlayhead", { key: "A" }],
+  ["selectAllClips", { key: "a", metaKey: true }],
+  ["selectAllClips", { key: "a", ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -296,6 +298,21 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
+    "keeps select all independent from plain A on %s", (platform, modifier) => {
+      const { actions, press, release } = setup({ platform });
+      const selectAllClips = vi.fn();
+      const selectForwardFromPlayhead = vi.fn();
+      Object.assign(actions, { selectAllClips, selectForwardFromPlayhead });
+      expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(selectAllClips).toHaveBeenCalledOnce();
+      expect(selectForwardFromPlayhead).not.toHaveBeenCalled();
+      release("a");
+      press({ key: "a" });
+      expect(selectForwardFromPlayhead).toHaveBeenCalledOnce();
+      expect(selectAllClips).toHaveBeenCalledOnce();
+    });
+
   it("applies transitions only with Shift+T and leaves plain T unbound", () => {
     const { press, actions } = setup();
     const applyDefaultTransitionAll = vi.fn();

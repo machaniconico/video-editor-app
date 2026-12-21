@@ -4,6 +4,7 @@ import { compoundSpeedRange } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
+import { sanitizeClipLabelColor } from "./clip-meta";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -32,21 +33,38 @@ export function selectClipsInTimeRange(tracks: Tracks, startSec: number, endSec:
   return ids;
 }
 
-export function selectClipsFromPlayhead(
-  tracks: Tracks, playheadSec: number, options?: { trackId?: string; includeLocked?: boolean },
+function collectSelection(
+  tracks: Tracks, matches: (clip: TimelineClip) => boolean, options?: { trackId?: string; includeLocked?: boolean },
 ): Map<string, Set<string>> {
   const selection = new Map<string, Set<string>>();
-  if (!Number.isFinite(playheadSec) || playheadSec < 0) return selection;
   for (const track of tracks) {
     if (options?.trackId !== undefined && track.id !== options.trackId) continue;
     if (!options?.includeLocked && isTrackLocked(track)) continue;
     const ids = new Set<string>();
     for (const clip of track.clips) {
-      if (clipEndTime(clip) > playheadSec + 1e-6) ids.add(clip.id);
+      if (matches(clip)) ids.add(clip.id);
     }
     if (ids.size) selection.set(track.id, ids);
   }
   return selection;
+}
+
+export function selectClipsFromPlayhead(
+  tracks: Tracks, playheadSec: number, options?: { trackId?: string; includeLocked?: boolean },
+): Map<string, Set<string>> {
+  if (!Number.isFinite(playheadSec) || playheadSec < 0) return new Map();
+  return collectSelection(tracks, clip => clipEndTime(clip) > playheadSec + 1e-6, options);
+}
+
+export function selectAllEditableClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, () => true);
+}
+
+export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map<string, Set<string>> {
+  const normalized = sanitizeClipLabelColor(labelColor);
+  if (!normalized) return new Map();
+  const color = normalized.toLowerCase();
+  return collectSelection(tracks, clip => sanitizeClipLabelColor(clip.labelColor)?.toLowerCase() === color);
 }
 
 export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {
@@ -107,7 +125,7 @@ export function batchDuplicateClips(tracks: Tracks, selected: Selection) {
   return { tracks: duplicatedCount ? result : tracks as TimelineTrack[], duplicatedCount };
 }
 
-function updateSelected(tracks: Tracks, selected: Selection, value: number | boolean,
+function updateSelected(tracks: Tracks, selected: Selection, value: number | boolean | string | null,
   edit: (clip: TimelineClip, track: TimelineTrack) => TimelineClip) {
   let updatedCount = 0;
   const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
@@ -124,6 +142,21 @@ function updateSelected(tracks: Tracks, selected: Selection, value: number | boo
     return updatedCount === before ? track : { ...track, clips };
   });
   return updatedCount ? { tracks: result, updatedCount } : unchanged;
+}
+
+export function batchSetClipLabelColor(tracks: Tracks, selected: Selection, labelColor: string | null) {
+  const color = labelColor === null ? null : sanitizeClipLabelColor(labelColor);
+  if (color === undefined) return { tracks: tracks as TimelineTrack[], updatedCount: 0 };
+  return updateSelected(tracks, selected, color, clip => {
+    if (color !== null) {
+      return sanitizeClipLabelColor(clip.labelColor)?.toLowerCase() === color.toLowerCase()
+        ? clip : { ...clip, labelColor: color };
+    }
+    if (clip.labelColor === undefined) return clip;
+    const next = { ...clip };
+    delete next.labelColor;
+    return next;
+  });
 }
 
 export function batchShiftClips(tracks: Tracks, selected: Selection, deltaSec: number) {

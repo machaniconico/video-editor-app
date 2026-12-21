@@ -4,6 +4,7 @@ import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attribu
 import {
   applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
+  batchSetClipLabelColor, selectAllEditableClips, selectClipsByLabelColor,
   pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips, toggleClipSelection,
 } from "../lib/multi-select";
 
@@ -48,6 +49,51 @@ describe("clip selection", () => {
 
   it.each([[1, 1], [4, 2], [NaN, 3], [0, Infinity], [-Infinity, 1]])("rejects %s to %s", (a, b) => {
     expect(selectClipsInTimeRange(tracks, a, b)).toEqual(ids());
+  });
+});
+
+describe("editable selection and clip labels", () => {
+  const labeled = clip("a", 0, { labelColor: "#2563eb" });
+  const locked = { ...row("bgm", labeled), isLocked: true };
+  const rows = [row("video", labeled, clip("b")), row("audio", clip("a")), locked, { ...row("audio"), id: "empty" }];
+
+  it("selects every editable clip by track, omitting locked and empty tracks", () => {
+    expect(selectAllEditableClips(rows)).toEqual(new Map([["video", ids("a", "b")], ["audio", ids("a")]]));
+  });
+
+  it("matches explicit labels case-insensitively and excludes locked or invalid matches", () => {
+    expect(selectClipsByLabelColor(rows, "#2563EB")).toEqual(new Map([["video", ids("a")]]));
+    expect(selectClipsByLabelColor(rows, "invalid")).toEqual(new Map());
+  });
+
+  const selection = new Map([["video", ids("a", "b")], ["bgm", ids("a")]]);
+  it("sets and removes only selected editable labels, even with shared clip IDs", () => {
+    const result = applyTrackSelection(rows, selection, (tracks, ids) => batchSetClipLabelColor(tracks, ids, "#F43F5E"));
+    expect(result.count).toBe(2);
+    expect(result.tracks[0].clips.map(c => c.labelColor)).toEqual(["#F43F5E", "#F43F5E"]);
+    expect(result.tracks[1]).toBe(rows[1]);
+    expect(result.tracks[2]).toBe(locked);
+    const reset = applyTrackSelection(result.tracks, selection, (tracks, ids) => batchSetClipLabelColor(tracks, ids, null));
+    expect(reset.count).toBe(2);
+    for (const c of reset.tracks[0].clips) expect(c).not.toHaveProperty("labelColor");
+    expect(reset.tracks[2]).toBe(locked);
+    expect(labeled.labelColor).toBe("#2563eb");
+  });
+
+  it("preserves references for invalid, unchanged, unset and locked labels", () => {
+    for (const result of [
+      batchSetClipLabelColor(rows, ids("b"), "invalid"),
+      batchSetClipLabelColor(rows, ids("b"), null),
+    ]) {
+      expect(result.updatedCount).toBe(0);
+      expect(result.tracks).toBe(rows);
+    }
+    const protectedRows = [locked];
+    expect(batchSetClipLabelColor(protectedRows, ids("a"), null).tracks).toBe(protectedRows);
+    const same = applyTrackSelection(rows, new Map([["video", ids("a")]]),
+      (tracks, ids) => batchSetClipLabelColor(tracks, ids, "#2563EB"));
+    expect(same.count).toBe(0);
+    expect(same.tracks).toBe(rows);
   });
 });
 
