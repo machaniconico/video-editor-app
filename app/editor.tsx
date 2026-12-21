@@ -1980,7 +1980,7 @@ export default function EditorScreen() {
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     onUpdateClipMeta: handleUpdateClipMeta,
     onSelectSameLabelColor: handleSelectSameLabelColor,
-    trackMove, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
+    trackMove, currentTrackLabel: selected?.track.label, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
     nudgeFrameStepSec, onNudgeClip: selected ? handleNudgeClip : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {

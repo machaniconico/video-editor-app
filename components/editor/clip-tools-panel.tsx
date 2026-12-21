@@ -41,6 +41,7 @@ type ClipToolsPanelProps = {
   onUpdateClipMeta: (patch: ClipMetaPatch) => void;
   onSelectSameLabelColor?: (color: string) => void;
   trackMove?: ClipTrackMoveAvailability | null;
+  currentTrackLabel?: string;
   onNudgeClip?: (deltaSeconds: number) => void;
   nudgeFrameStepSec?: number;
   onMoveClipTrack?: (direction: TrackMoveDirection) => void;
@@ -142,7 +143,7 @@ export function ClipToolsPanel({
   onApply,
   attributes,
   isLocked,
-  trackMove, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
+  trackMove, currentTrackLabel, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
   onToggleClipDisabled,
   onUpdateClipMeta,
   onSelectSameLabelColor,
@@ -184,25 +185,38 @@ export function ClipToolsPanel({
       {isLocked && <Text style={{ color: colors.foreground, fontSize: 12 }}>トラックをロック中</Text>}
     </Pressable>
   );
+  const activeInk = readableAccentOn(colors.surface, colors.primary);
+  const controlStyle = (disabled: boolean, pressed: boolean): ViewStyle => ({
+    flex: 1, minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 4, borderWidth: 1, borderRadius: 10,
+    borderStyle: disabled ? "dashed" : "solid",
+    borderColor: disabled ? colors.border : activeInk,
+    backgroundColor: disabled ? colors.background : pressed ? colors.border : colors.surface,
+  });
   const moveRow = trackMove && onMoveClipTrack && (
     <View style={{ gap: 8, marginBottom: 12 }}>
-      <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>トラック移動</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>トラック移動</Text>
+        {!!currentTrackLabel && (
+          <Text numberOfLines={1} style={{
+            color: colors.foreground, fontSize: 12, fontWeight: "600", flexShrink: 1,
+            backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border,
+            borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2, overflow: "hidden",
+          }}>{currentTrackLabel}</Text>
+        )}
+      </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         {([
           ["up", "上トラックへ", "chevron.up", trackMove.canMoveUp, trackMove.upTrackLabel],
           ["down", "下トラックへ", "chevron.down", trackMove.canMoveDown, trackMove.downTrackLabel],
         ] as const).map(([direction, label, icon, allowed, target]) => {
           const disabled = !!isLocked || !allowed;
-          const ink = disabled ? colors.muted : readableAccentOn(colors.surface, colors.primary);
+          const ink = disabled ? colors.muted : activeInk;
           return (
             <Pressable key={direction} testID={`clip-move-track-${direction}`} accessibilityRole="button"
               accessibilityLabel={target ? `${label}（${target}）` : label}
               accessibilityState={{ disabled }} disabled={disabled} onPress={() => onMoveClipTrack(direction)}
-              style={({ pressed }) => ({
-                flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center",
-                gap: 4, borderWidth: 1, borderRadius: 12, borderColor: disabled ? colors.border : ink,
-                backgroundColor: pressed ? colors.border : colors.surface,
-              })}>
+              style={({ pressed }) => controlStyle(disabled, pressed)}>
               <IconSymbol name={icon} size={16} color={ink} />
               <Text style={{ color: ink, fontSize: 13, fontWeight: "600", flexShrink: 1 }}>{label}</Text>
             </Pressable>
@@ -211,13 +225,13 @@ export function ClipToolsPanel({
       </View>
     </View>
   );
-  const nudgeInk = isLocked ? colors.muted : readableAccentOn(colors.surface, colors.primary);
+  const clipStart = sanitizeClipTiming(clip).timelineOffset;
   const nudgeRow = onNudgeClip && (
     <View style={{ gap: 8, marginBottom: 12 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
         <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>位置微調整</Text>
         <Text style={{ color: colors.foreground, fontSize: 13, fontVariant: ["tabular-nums"] }}>
-          {sanitizeClipTiming(clip).timelineOffset.toFixed(2)}s
+          {clipStart.toFixed(2)}s
         </Text>
       </View>
       <View style={{ flexDirection: "row", gap: 6 }}>
@@ -226,18 +240,17 @@ export function ClipToolsPanel({
           ["frame-back", "-1F", "1フレーム左へ移動", -nudgeFrameStepSec],
           ["frame-forward", "+1F", "1フレーム右へ移動", nudgeFrameStepSec],
           ["coarse-forward", "+0.5s", "0.5秒右へ移動", NUDGE_COARSE_SEC],
-        ] as const).map(([id, label, description, delta]) => (
-          <Pressable key={id} testID={`clip-nudge-${id}`} accessibilityRole="button"
-            accessibilityLabel={description} accessibilityState={{ disabled: !!isLocked }}
-            disabled={!!isLocked} onPress={() => onNudgeClip(delta)}
-            style={({ pressed }) => ({
-              flex: 1, minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center",
-              borderWidth: 1, borderRadius: 22, borderColor: isLocked ? colors.border : nudgeInk,
-              backgroundColor: pressed ? colors.border : colors.surface,
-            })}>
-            <Text style={{ color: nudgeInk, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-          </Pressable>
-        ))}
+        ] as const).map(([id, label, description, delta]) => {
+          const disabled = !!isLocked || (delta < 0 && clipStart < 1e-4);
+          return (
+            <Pressable key={id} testID={`clip-nudge-${id}`} accessibilityRole="button"
+              accessibilityLabel={description} accessibilityState={{ disabled }}
+              disabled={disabled} onPress={() => onNudgeClip(delta)}
+              style={({ pressed }) => controlStyle(disabled, pressed)}>
+              <Text style={{ color: disabled ? colors.muted : activeInk, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -258,7 +271,7 @@ export function ClipToolsPanel({
   }
 
   return (
-    <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={[styles.panelInner, { flex: 0 }]}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
