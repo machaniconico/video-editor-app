@@ -17,6 +17,8 @@ export interface EditorShortcutActions {
   stepFrameForward?: () => void;
   jumpPrevEditPoint?: () => void;
   jumpNextEditPoint?: () => void;
+  jumpPrevMarker?: () => void;
+  jumpNextMarker?: () => void;
   jumpTimelineStart?: () => void;
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
@@ -64,6 +66,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("stepFrameForward", "1フレーム進む", ["ArrowRight"], false, true),
     binding("jumpPrevEditPoint", "前の編集点へ移動", ["ArrowUp"]),
     binding("jumpNextEditPoint", "次の編集点へ移動", ["ArrowDown"]),
+    binding("jumpPrevMarker", "前のマーカーへ移動", ["ArrowUp"], false, true),
+    binding("jumpNextMarker", "次のマーカーへ移動", ["ArrowDown"], false, true),
     binding("jumpTimelineStart", "先頭へ移動", ["Home"]),
     binding("jumpTimelineEnd", "末尾へ移動", ["End"]),
     binding("markIn", "イン点を設定", ["I"]),

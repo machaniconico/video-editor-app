@@ -14,7 +14,7 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
-import { appendMarker, projectMarkers } from "@/lib/timeline-markers";
+import { appendMarker, findAdjacentMarker, projectMarkers } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
@@ -1450,6 +1450,16 @@ export default function EditorScreen() {
   const handleJumpNextEditPoint = () => {
     if (nextEditPoint !== null) seekToTimelineTime(nextEditPoint);
   };
+  const handleJumpMarker = (direction: "prev" | "next") => {
+    const target = findAdjacentMarker(markers, currentPlaybackTime, direction);
+    if (!target) {
+      showToast(direction === "prev" ? "前のマーカーがありません" : "次のマーカーがありません");
+      return;
+    }
+    seekToTimelineTime(target.time);
+    void Haptics.selectionAsync();
+    showToast(`マーカー: ${target.label}`);
+  };
   const handleJumpTimelineStart = () => seekToTimelineTime(0);
   const handleJumpTimelineEnd = () => seekToTimelineTime(timelineTotalDuration);
   const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
@@ -1564,6 +1574,8 @@ export default function EditorScreen() {
     stepFrameForward: () => seekBy(1 / EDITOR_FPS),
     jumpPrevEditPoint: handleJumpPrevEditPoint,
     jumpNextEditPoint: handleJumpNextEditPoint,
+    jumpPrevMarker: () => handleJumpMarker("prev"),
+    jumpNextMarker: () => handleJumpMarker("next"),
     jumpTimelineStart: handleJumpTimelineStart,
     jumpTimelineEnd: handleJumpTimelineEnd,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,

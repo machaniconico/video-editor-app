@@ -284,6 +284,8 @@ const shortcuts = [
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
   ["jumpPrevEditPoint", { key: "ArrowUp" }],
   ["jumpNextEditPoint", { key: "ArrowDown" }],
+  ["jumpPrevMarker", { key: "ArrowUp", shiftKey: true }],
+  ["jumpNextMarker", { key: "ArrowDown", shiftKey: true }],
   ["jumpTimelineStart", { key: "Home" }],
   ["jumpTimelineEnd", { key: "End" }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
@@ -412,6 +414,24 @@ describe("extended editor shortcuts", () => {
     },
   );
 
+  it.each([
+    ["ArrowUp", "jumpPrevEditPoint", "jumpPrevMarker"],
+    ["ArrowDown", "jumpNextEditPoint", "jumpNextMarker"],
+  ] as const)("uses %s for edit points and Shift for markers", (key, editPointId, markerId) => {
+    const { press, actions } = setup();
+    const jumpEditPoint = vi.fn();
+    const jumpMarker = vi.fn();
+    Object.assign(actions, { [editPointId]: jumpEditPoint, [markerId]: jumpMarker });
+
+    expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+    expect(jumpEditPoint).toHaveBeenCalledOnce();
+    expect(jumpMarker).not.toHaveBeenCalled();
+
+    expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(jumpMarker).toHaveBeenCalledOnce();
+    expect(jumpEditPoint).toHaveBeenCalledOnce();
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -423,7 +443,7 @@ describe("extended editor shortcuts", () => {
     }
     // Without a capture handler Shift+S still belongs to the browser.
     Object.assign(actions, { captureStillFrame: undefined, shuttleStop: undefined });
-    for (const key of ["S", "M", "Delete", "Backspace", "k", ...editJumpKeys]) {
+    for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }
     for (const chord of [{ key: "k" }, { key: "k", ctrlKey: true }, { key: "k", metaKey: true, shiftKey: true }]) {
