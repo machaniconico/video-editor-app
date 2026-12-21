@@ -281,6 +281,7 @@ const shortcuts = [
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
   ["addMarker", { key: "M" }],
+  ["toggleClipMute", { key: "M", shiftKey: true }],
   ["deleteSelected", { key: "Backspace" }],
   ["deleteSelected", { key: "Delete" }],
   ["stepBackward", { key: "ArrowLeft" }],
@@ -389,11 +390,12 @@ describe("extended editor shortcuts", () => {
   it.each(["MacIntel", "Win32"])("keeps audio resets distinct from marker, split and capture on %s", platform => {
     const { actions, press } = setup({ platform });
     const calls: string[] = [];
-    const ids = ["unmuteAllTracks", "clearAllTrackSolo", "addMarker", "splitAtPlayhead", "captureStillFrame", "toggleFreezeFrame"];
+    const ids = ["unmuteAllTracks", "clearAllTrackSolo", "addMarker", "toggleClipMute", "splitAtPlayhead", "captureStillFrame", "toggleFreezeFrame"];
     for (const id of ids) Object.assign(actions, { [id]: () => calls.push(id) });
     press({ key: platform === "MacIntel" ? "µ" : "m", code: "KeyM", altKey: true });
     press({ key: platform === "MacIntel" ? "ß" : "s", code: "KeyS", altKey: true });
     press({ key: "m" });
+    press({ key: "M", shiftKey: true });
     press({ key: "s" });
     press({ key: "S", shiftKey: true });
     press({ key: "f" });
@@ -573,8 +575,8 @@ describe("extended editor shortcuts", () => {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
-    // Without a capture handler Shift+S still belongs to the browser.
-    Object.assign(actions, { captureStillFrame: undefined, shuttleStop: undefined });
+    // Without their handlers Shift+S and Shift+M still belong to the browser.
+    Object.assign(actions, { captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined });
     for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }
@@ -605,6 +607,7 @@ describe("extended editor shortcuts", () => {
       for (const key of [...keysApple, ...keysOther]) expect(key.trim()).toBeTruthy();
     }
     expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
+    expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });

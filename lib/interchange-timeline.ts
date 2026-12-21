@@ -1,8 +1,9 @@
 import { isClipDisabled } from "./clip-disable";
+import { resolveLinkedAudioClip } from "./clip-mute";
 import { flattenCompoundClips } from "./compound-clips";
 import type { TimelineClip, TrackType, VideoProject } from "./editor-context";
 import { normalizeTransitionIn, TRANSITION_MIN_SEC } from "./render-plan/transition";
-import { safeTimelineDuration, sanitizeClipTiming } from "./timeline-seek";
+import { clipEndTime, safeTimelineDuration, sanitizeClipTiming } from "./timeline-seek";
 
 type ClipInput = Pick<TimelineClip, "sourceUri" | "name" | "duration" | "trimStart" | "trimEnd"
   | "timelineOffset" | "speed" | "transition" | "isReversed">;
@@ -180,10 +181,22 @@ export function interchangeTracks(
   const mainAudioTrack = tracks.find((track) => track.type === "audio");
   const videoSourceUris = new Set(videoTracks.flatMap((track) => track.clips.map((clip) => clip.sourceUri)));
   if (videoTracks.length === 0) videoSourceUris.add(project.videoUri);
-  const linkedAudio = new Map<string, TimelineClip>();
+  const linkedAudio = new Map<string, TimelineClip[]>();
   for (const clip of mainAudioTrack?.clips ?? []) {
-    if (videoSourceUris.has(clip.sourceUri) && !linkedAudio.has(clip.sourceUri)) linkedAudio.set(clip.sourceUri, clip);
+    if (!videoSourceUris.has(clip.sourceUri)) continue;
+    const matches = linkedAudio.get(clip.sourceUri);
+    if (matches) matches.push(clip);
+    else linkedAudio.set(clip.sourceUri, [clip]);
   }
+  // Same interval-aware link as the render plan; null keeps a muted, unmatched video clip silent.
+  // Cached so gain and effects share one resolution per clip.
+  const links = new Map<TimelineClip, ReturnType<typeof resolveLinkedAudioClip>>();
+  const linkOf = (clip: TimelineClip) => {
+    if (!links.has(clip)) {
+      links.set(clip, resolveLinkedAudioClip(linkedAudio.get(clip.sourceUri), clip.timelineOffset, clipEndTime(clip), clip));
+    }
+    return links.get(clip);
+  };
   const mainAudioActive = mainAudioTrack !== undefined && active.includes(mainAudioTrack);
   const clipAudioActive = videoTrack ? active.includes(videoTrack) : !hasSolo;
   // WAV uses the resolved clip settings out of band so interchange formats keep their existing shape.
@@ -199,9 +212,8 @@ export function interchangeTracks(
 
   // Sound of a primary-layer video clip: the linked main-audio clip if any (capped at unity like
   // the render plan), otherwise the clip's own audio on the video track.
-  const videoGain = (sourceUri: string, clipVolume: number | undefined, trackVolume: number | undefined) => {
-    const linked = linkedAudio.get(sourceUri);
-    if (isClipDisabled(linked)) return 0;
+  const videoGain = (linked: TimelineClip | null | undefined, clipVolume: number | undefined, trackVolume: number | undefined) => {
+    if (linked === null || isClipDisabled(linked)) return 0;
     if (linked && mainAudioTrack) return mainAudioActive ? Math.min(1, gain(linked.volume, mainAudioTrack.volume)) : 0;
     return clipAudioActive ? gain(clipVolume, trackVolume) : 0;
   };
@@ -209,6 +221,13 @@ export function interchangeTracks(
   const result: InterchangeTrack[] = [];
   // Without any populated video track the render plan plays the legacy project video.
   if (videoTracks.length === 0) {
+    // The legacy project video has no clip: match the window of its render-plan segment.
+    const trimEnd = finite(project.trimEnd, project.duration);
+    const sourceOut = Number.isFinite(project.duration) ? Math.min(trimEnd, project.duration) : trimEnd;
+    const requestedSpeed = finite(project.speed, 1);
+    const speed = requestedSpeed > 0 ? requestedSpeed : 1;
+    const legacyLink = resolveLinkedAudioClip(linkedAudio.get(project.videoUri), 0,
+      (sourceOut - Math.max(0, finite(project.trimStart, 0))) / speed);
     result.push({ type: "video", clips: normalizeClips([{
       sourceUri: project.videoUri,
       name: project.title,
@@ -217,16 +236,16 @@ export function interchangeTracks(
       trimEnd: project.trimEnd,
       timelineOffset: 0,
       speed: project.speed,
-    }], fps, () => videoGain(project.videoUri, 1, 1),
-    attachEffects && ((normalized) => attachEffects(normalized, undefined, linkedAudio.get(project.videoUri)))) });
+    }], fps, () => videoGain(legacyLink, 1, 1),
+    attachEffects && ((normalized) => attachEffects(normalized, undefined, legacyLink ?? undefined))) });
   }
   for (const track of tracks) {
     if (track.type === "video") {
       if (track.isHidden) continue;
       result.push({ type: track.type, clips: normalizeClips(track.clips.filter(clip => !isClipDisabled(clip)), fps, (clip) => {
         if (track !== videoTrack) return 0;
-        return videoGain(clip.sourceUri, clip.volume, track.volume);
-      }, attachEffects && ((normalized, clip) => attachEffects(normalized, clip, linkedAudio.get(clip.sourceUri)))) });
+        return videoGain(linkOf(clip), clip.volume, track.volume);
+      }, attachEffects && ((normalized, clip) => attachEffects(normalized, clip, linkOf(clip) ?? undefined))) });
       continue;
     }
     if (!active.includes(track)) continue;

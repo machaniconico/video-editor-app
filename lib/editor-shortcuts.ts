@@ -39,6 +39,7 @@ export interface EditorShortcutActions {
   nudgeClipFrameForward?: () => void;
   nudgeClipCoarseBackward?: () => void;
   nudgeClipCoarseForward?: () => void;
+  toggleClipMute?: () => void;
   toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
@@ -108,6 +109,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
     binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),
     binding("nudgeClipCoarseForward", "選択クリップを0.5秒右へ移動", ["ArrowRight"], false, true, true),
+    binding("toggleClipMute", "選択クリップの音声をミュート切替", ["M"], false, true, false),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("undo", "元に戻す", ["Z"], true),

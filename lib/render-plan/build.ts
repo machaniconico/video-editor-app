@@ -1,5 +1,7 @@
 import { buildVolumeEnvelopeDuckPoints, sanitizeVolumeKeyframes, type VolumeKeyframe } from "../audio-volume-keyframes";
+import { clipEndTime } from "../timeline-seek";
 import { isClipDisabled } from "../clip-disable";
+import { resolveLinkedAudioClip } from "../clip-mute";
 import { flattenCompoundClips } from "../compound-clips";
 import type { TextOverlay, TimelineClip, VideoProject } from "../editor-context";
 import type { ExportSettings } from "../export-service";
@@ -661,12 +663,14 @@ function compilePlan(
   // Include sources whose clips are fully covered and emit no video segment.
   const videoSourceUris = new Set(videoTracks.flatMap((track) => track.clips.map((clip) => clip.sourceUri)));
   if (videoTracks.length === 0) videoSourceUris.add(project.videoUri);
-  const linkedAudioByUri = new Map<string, TimelineClip>();
+  const linkedAudioByUri = new Map<string, TimelineClip[]>();
   for (const clip of mainAudioTrack?.clips ?? []) {
-    if (videoSourceUris.has(clip.sourceUri) && !linkedAudioByUri.has(clip.sourceUri)) {
-      linkedAudioByUri.set(clip.sourceUri, clip);
-    }
+    if (!videoSourceUris.has(clip.sourceUri)) continue;
+    const matches = linkedAudioByUri.get(clip.sourceUri);
+    if (matches) matches.push(clip);
+    else linkedAudioByUri.set(clip.sourceUri, [clip]);
   }
+
   const mainAudioActive = mainAudioTrack && activeTracks.includes(mainAudioTrack);
   const audioLayers: AudioLayer[] = [];
   const trackPan = (track?: Track) => skip.has(AUDIO_PAN_FEATURE) ? 0 : normalizeTrackPan(track?.pan);
@@ -707,12 +711,17 @@ function compilePlan(
     };
     for (const segment of segments) {
       const clip = videoClips.get(segment);
-      const linkedClip = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+      const matches = linkedAudioByUri.get(clip?.sourceUri ?? segment.uri);
+      const linkedClip = resolveLinkedAudioClip(
+        matches, clip?.timelineOffset ?? segment.start, clip ? clipEndTime(clip) : segment.end, clip,
+      );
+      if (linkedClip === null) continue;
       let audio: AudioSegment[];
       if (linkedClip && mainAudioTrack) {
         if (!mainAudioActive || isClipDisabled(linkedClip)) continue;
         const linked = audioSegment(segment, linkedClip.volume, mainAudioTrack.volume, duration);
-        audio = linked && linked.gain > 0 ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
+        // Keep split boundaries explicit while omitting silent single-source links as before.
+        audio = linked && (linked.gain > 0 || (matches?.length ?? 0) > 1) ? [{ ...linked, gain: Math.min(1, linked.gain) }] : [];
       } else {
         const own = clipAudioActive ? audioSegment(segment, clip?.volume ?? 1, track?.volume ?? 1, duration) : null;
         audio = own ? [own] : [];

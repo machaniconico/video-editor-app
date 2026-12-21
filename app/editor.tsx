@@ -84,6 +84,7 @@ import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, 
 import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
 import { updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
+import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
@@ -863,6 +864,10 @@ export default function EditorScreen() {
     if (!hasActiveLook) setCompareMode("off");
   }, [hasActiveLook]);
   const projectId = project?.id;
+  const mutedClipVolumesRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    mutedClipVolumesRef.current.clear();
+  }, [projectId, state.openRevision]);
   useEffect(() => {
     setCompareMode("off");
   }, [projectId]);
@@ -1507,6 +1512,23 @@ export default function EditorScreen() {
     selectClip(selectedClipId, result.tracks, result.targetTrackId ?? null);
     showToast(`「${result.targetTrackLabel}」へ移動しました`, "success");
   };
+  const handleToggleClipMute = () => {
+    if (!selectedClipId || !selected) return showToast("クリップを選択してください");
+    const remembered = mutedClipVolumesRef.current;
+    const result = toggleClipMute(tracks, selectedClipId, remembered, selectedTrackId);
+    if (!result.changed) {
+      if (result.reason === "locked") return showToast("トラックがロックされています");
+      if (result.reason === "compound") return showToast("複合クリップは展開してから音声をミュートしてください");
+      if (result.reason === "partial-audio-overlap") {
+        return showToast("音声クリップの区間が一致しないため、先に音声トラックも分割してください");
+      }
+      return showToast("クリップを選択してください");
+    }
+    mutedClipVolumesRef.current = rememberClipVolumes(remembered, result);
+    setTracks(prev => prev === tracks ? result.tracks
+      : toggleClipMute(prev, selectedClipId, remembered, selectedTrackId).tracks, "separate");
+    showToast(result.muted ? "クリップ音声をミュートしました" : "クリップ音声のミュートを解除しました", "success");
+  };
   const handleToggleClipDisabled = () => {
     if (!selected) return;
     if (isTrackLocked(selected.track)) {
@@ -1669,6 +1691,7 @@ export default function EditorScreen() {
     nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,
     nudgeClipCoarseForward: selected ? () => handleNudgeClip(NUDGE_COARSE_SEC) : undefined,
+    toggleClipMute: handleToggleClipMute,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
@@ -2016,6 +2039,7 @@ export default function EditorScreen() {
     onSelectSameLabelColor: handleSelectSameLabelColor,
     trackMove, currentTrackLabel: selected?.track.label, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
     nudgeFrameStepSec, onNudgeClip: selected ? handleNudgeClip : undefined,
+    onToggleClipMute: selected ? handleToggleClipMute : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {

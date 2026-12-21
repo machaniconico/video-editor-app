@@ -11,6 +11,7 @@ import { isCompoundClip } from "@/lib/compound-clips";
 import { MAX_CLIP_NOTE_LENGTH, TRACK_COLOR_PALETTE, sanitizeClipLabelColor, sanitizeClipNote, type ClipMetaPatch } from "@/lib/clip-meta";
 import type { ClipTrackMoveAvailability } from "@/lib/clip-track-move";
 import type { TrackMoveDirection } from "@/lib/track-meta";
+import { isClipMuted } from "@/lib/clip-mute";
 import { isClipDisabled } from "@/lib/clip-disable";
 import { BLEND_MODE_LABELS, type TimelineTrack } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
@@ -45,6 +46,9 @@ type ClipToolsPanelProps = {
   onNudgeClip?: (deltaSeconds: number) => void;
   nudgeFrameStepSec?: number;
   onMoveClipTrack?: (direction: TrackMoveDirection) => void;
+  clipAudioMuted?: boolean;
+  clipMuteLocked?: boolean;
+  onToggleClipMute?: () => void;
   onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
@@ -145,6 +149,7 @@ export function ClipToolsPanel({
   isLocked,
   trackMove, currentTrackLabel, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
   onToggleClipDisabled,
+  clipAudioMuted, clipMuteLocked, onToggleClipMute,
   onUpdateClipMeta,
   onSelectSameLabelColor,
   selectedClipId,
@@ -270,12 +275,39 @@ export function ClipToolsPanel({
     );
   }
 
+  const muted = clipAudioMuted ?? isClipMuted(clip);
+  const muteLocked = isLocked || clipMuteLocked;
+  const muteUnavailable = !!muteLocked || !onToggleClipMute;
+  const muteLabel = muted ? "音声ミュート解除" : "音声ミュート";
+  const muteBackground = muteUnavailable ? colors.background
+    : muted ? blendOver(colors.surface, colors.error, 0.12) : colors.surface;
+  const muteInk = muteUnavailable ? readableAccentOn(muteBackground, colors.muted)
+    : muted ? readableAccentOn(muteBackground, colors.error) : readableTextOn(muteBackground);
+
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator nestedScrollEnabled keyboardShouldPersistTaps="handled">
       <View style={[styles.panelInner, { flex: 0 }]}>
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
         {toggleButton}
+        <Pressable
+          testID="clip-toggle-mute"
+          accessibilityRole="button"
+          accessibilityLabel={muteLabel}
+          accessibilityState={{ disabled: muteUnavailable }}
+          disabled={muteUnavailable}
+          onPress={onToggleClipMute}
+          style={({ pressed }) => [styles.effectRow, {
+            minHeight: 48, marginBottom: 12, gap: 8,
+            borderStyle: muteUnavailable ? "dashed" : "solid",
+            borderColor: !muteUnavailable && (muted || pressed) ? muteInk : colors.border,
+            backgroundColor: pressed && !muteUnavailable ? blendOver(muteBackground, muteInk, 0.08) : muteBackground,
+          }]}
+        >
+          <IconSymbol name={muted ? "speaker.slash" : "speaker.wave.2"} size={20} color={muteInk} />
+          <Text style={{ color: muteInk, fontSize: 14, fontWeight: "600", flex: 1 }}>{muteLabel}</Text>
+          {muteLocked && <IconSymbol name="lock.fill" size={16} color={muteInk} />}
+        </Pressable>
         {moveRow}
         {nudgeRow}
         {meta}

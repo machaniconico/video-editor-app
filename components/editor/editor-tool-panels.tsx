@@ -19,6 +19,7 @@ import { MarkersPanel } from "@/components/editor/markers-panel";
 import { TemplatePanel } from "@/components/editor/template-panel";
 
 import type { ThemeColorPalette } from "@/constants/theme";
+import { resolveClipMuteTargets } from "@/lib/clip-mute";
 import { resolveSelectedClip } from "@/lib/timeline-slip";
 import { isTrackLocked } from "@/lib/track-lock";
 import { compoundSpeedRange, isCompoundClip } from "@/lib/compound-clips";
@@ -52,6 +53,7 @@ type EditorToolPanelProps = {
   onMoveClipTrack?: ComponentProps<typeof ClipToolsPanel>["onMoveClipTrack"];
   onNudgeClip?: ComponentProps<typeof ClipToolsPanel>["onNudgeClip"];
   nudgeFrameStepSec?: number;
+  onToggleClipMute?: () => void;
   onToggleClipDisabled?: () => void;
   onUpdateClipMeta: ComponentProps<typeof ClipToolsPanel>["onUpdateClipMeta"];
   onSelectSameLabelColor?: ComponentProps<typeof ClipToolsPanel>["onSelectSameLabelColor"];
@@ -79,7 +81,7 @@ type EditorToolPanelProps = {
 export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
-  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onUpdateClipMeta,
+  currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onToggleClipMute, onUpdateClipMeta,
   onSelectSameLabelColor, trackMove, currentTrackLabel, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
@@ -167,7 +169,8 @@ export function renderEditorToolPanel({
       return <EffectsPanel {...apply} {...effects} />;
     case "color":
       return <ColorPanel {...apply} {...color} project={project} currentTime={currentPlaybackTime} />;
-    case "clip-tools":
+    case "clip-tools": {
+      const mute = resolveClipMuteTargets(tracks, selectedClipId, selectedTrackId);
       return (
         <ClipToolsPanel
           key={JSON.stringify([selected?.track.id, clip?.id])}
@@ -180,6 +183,9 @@ export function renderEditorToolPanel({
           onMoveClipTrack={onMoveClipTrack}
           onNudgeClip={onNudgeClip}
           nudgeFrameStepSec={nudgeFrameStepSec}
+          clipAudioMuted={mute.muted}
+          clipMuteLocked={mute.reason === "locked"}
+          onToggleClipMute={!mute.reason || mute.reason === "partial-audio-overlap" ? onToggleClipMute : undefined}
           onToggleClipDisabled={onToggleClipDisabled}
           {...apply}
           selectedClipId={selectedClipId}
@@ -188,6 +194,7 @@ export function renderEditorToolPanel({
           updateSelectedClip={updateSelectedClip}
         />
       );
+    }
     case "sticker":
       return <StickerPanel {...apply} {...sticker} />;
     case "mixer":
