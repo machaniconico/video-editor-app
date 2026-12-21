@@ -30,6 +30,8 @@ export interface EditorShortcutActions {
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   addMarker?: () => void;
+  moveClipTrackUp?: () => void;
+  moveClipTrackDown?: () => void;
   toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
   openTimelineIndex?: () => void;
@@ -47,12 +49,13 @@ const keyNames: Record<string, string> = {
   " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Home: "Home", End: "End",
 };
 
-function binding(id: ActionId, label: string, keys: string[], modifier = false, shift = false) {
+function binding(id: ActionId, label: string, keys: string[], modifier = false, shift = false, alt = false) {
   const display = (apple: boolean) => keys.map(key =>
     (modifier ? (apple ? "⌘" : "Ctrl+") : "") +
+    (alt ? (apple ? "⌥" : "Alt+") : "") +
     (shift ? (apple ? "⇧" : "Shift+") : "") + (keyNames[key] ?? key));
   return { id, label, keysApple: display(true), keysOther: display(false),
-    keys: keys.map(key => key.toLowerCase()), modifier, shift };
+    keys: keys.map(key => key.toLowerCase()), modifier, shift, alt };
 }
 
 export const EDITOR_SHORTCUT_GROUPS = [
@@ -86,6 +89,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("rippleTrimStart", "再生位置まで前方をリップルトリム", ["Q"]),
     binding("rippleTrimEnd", "再生位置まで後方をリップルトリム", ["W"]),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
+    binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
+    binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("undo", "元に戻す", ["Z"], true),
@@ -126,12 +131,12 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     if (!event.repeat) ownedKeys.delete(key);
 
     // keyCode 229: some browsers report IME keys this way without setting isComposing.
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
 
     if (isApple ? event.ctrlKey : event.metaKey) return;
     const modifier = isApple ? event.metaKey : event.ctrlKey;
     // Layouts differ in whether typing "?" requires Shift.
-    const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier &&
+    const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier && b.alt === event.altKey &&
       (key === "?" || b.shift === event.shiftKey));
     if (!item) return;
 

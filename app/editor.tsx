@@ -88,6 +88,8 @@ import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/l
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
+import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
+import type { TrackMoveDirection } from "@/lib/track-meta";
 import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -1464,6 +1466,25 @@ export default function EditorScreen() {
   const handleJumpTimelineStart = () => seekToTimelineTime(0);
   const handleJumpTimelineEnd = () => seekToTimelineTime(timelineTotalDuration);
   const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
+    ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
+  [activePanel, selectedClipId, selectedTrackId, tracks]);
+  const handleMoveClipTrack = (direction: TrackMoveDirection) => {
+    if (!selected || !selectedClipId) return;
+    const result = moveClipBetweenTracks(tracks, selectedClipId, direction, selected.track.id);
+    if (!result.moved) {
+      switch (result.reason) {
+        case "source-locked": return showToast("トラックがロックされています");
+        case "target-locked": return showToast("移動先トラックがロックされています");
+        case "overlap": return showToast("移動先の同じ時間帯に別クリップがあります");
+        case "no-target-track": return showToast("移動できる同種トラックがありません");
+        default: return showToast("クリップが見つかりません");
+      }
+    }
+    setTracks(result.tracks, "separate");
+    selectClip(selectedClipId, result.tracks, result.targetTrackId ?? null);
+    showToast(`「${result.targetTrackLabel}」へ移動しました`, "success");
+  };
   const handleToggleClipDisabled = () => {
     if (!selected) return;
     if (isTrackLocked(selected.track)) {
@@ -1594,6 +1615,8 @@ export default function EditorScreen() {
     jumpNextMarker: () => handleJumpMarker("next"),
     jumpTimelineStart: handleJumpTimelineStart,
     jumpTimelineEnd: handleJumpTimelineEnd,
+    moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
+    moveClipTrackDown: selected ? () => handleMoveClipTrack("down") : undefined,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
@@ -1935,6 +1958,7 @@ export default function EditorScreen() {
     currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip,
     onUpdateClipMeta: handleUpdateClipMeta,
     onSelectSameLabelColor: handleSelectSameLabelColor,
+    trackMove, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
       copy: () => {

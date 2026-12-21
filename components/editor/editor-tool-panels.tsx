@@ -47,6 +47,8 @@ type EditorToolPanelProps = {
   trimStart: number;
   trimEnd: number;
   formatTime: (seconds: number) => string;
+  trackMove?: ComponentProps<typeof ClipToolsPanel>["trackMove"];
+  onMoveClipTrack?: ComponentProps<typeof ClipToolsPanel>["onMoveClipTrack"];
   onToggleClipDisabled?: () => void;
   onUpdateClipMeta: ComponentProps<typeof ClipToolsPanel>["onUpdateClipMeta"];
   onSelectSameLabelColor?: ComponentProps<typeof ClipToolsPanel>["onSelectSameLabelColor"];
@@ -75,7 +77,7 @@ export function renderEditorToolPanel({
   activePanel, isLandscape, colors, applyChanges, tracks, setTracks, selectedClipId, selectedTrackId,
   project, trackingRevision, onSeek,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onUpdateClipMeta,
-  onSelectSameLabelColor,
+  onSelectSameLabelColor, trackMove, onMoveClipTrack,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
@@ -170,6 +172,8 @@ export function renderEditorToolPanel({
           onSelectSameLabelColor={onSelectSameLabelColor}
           attributes={attributes}
           isLocked={isTrackLocked(selected?.track)}
+          trackMove={trackMove}
+          onMoveClipTrack={onMoveClipTrack}
           onToggleClipDisabled={onToggleClipDisabled}
           {...apply}
           selectedClipId={selectedClipId}

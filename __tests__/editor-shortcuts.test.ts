@@ -284,6 +284,8 @@ const shortcuts = [
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
+  ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
+  ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
   ["jumpPrevEditPoint", { key: "ArrowUp" }],
   ["jumpNextEditPoint", { key: "ArrowDown" }],
   ["jumpPrevMarker", { key: "ArrowUp", shiftKey: true }],
@@ -344,7 +346,7 @@ describe("extended editor shortcuts", () => {
     Object.assign(actions, { [id]: run });
     for (const guard of [
       { target: { tagName: "INPUT" } }, { target: { isContentEditable: true } },
-      { isComposing: true }, { keyCode: 229 }, { altKey: true }, { defaultPrevented: true },
+      { isComposing: true }, { keyCode: 229 }, { altKey: !("altKey" in chord) }, { defaultPrevented: true },
       { ctrlKey: true, metaKey: true },
     ]) expect(press({ ...chord, ...guard }).preventDefault).not.toHaveBeenCalled();
     dialogs.push({ getClientRects: () => [{}], visibility: "visible" });
@@ -449,6 +451,26 @@ describe("extended editor shortcuts", () => {
     expect(jumpEditPoint).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["ArrowUp", "moveClipTrackUp", "jumpPrevEditPoint", "↑"],
+    ["ArrowDown", "moveClipTrackDown", "jumpNextEditPoint", "↓"],
+  ] as const)("reserves Alt+%s for track moves", (key, moveId, jumpId, arrow) => {
+    const { press, actions } = setup({ platform: "Win32" });
+    const move = vi.fn();
+    const jump = vi.fn();
+    Object.assign(actions, { [moveId]: move, [jumpId]: jump });
+    press({ key, altKey: true });
+    expect(jump).not.toHaveBeenCalled();
+    press({ key });
+    press({ key, altKey: true, shiftKey: true });
+    expect(move).toHaveBeenCalledOnce();
+    expect(jump).toHaveBeenCalledOnce();
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === moveId)).toMatchObject({
+      keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
+    });
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -476,7 +498,7 @@ describe("extended editor shortcuts", () => {
       expect(group.items.length).toBeGreaterThan(0);
       return group.items;
     });
-    const chords = items.flatMap(item => item.keys.map(key => JSON.stringify([key, item.modifier, item.shift])));
+    const chords = items.flatMap(item => item.keys.map(key => JSON.stringify([key, item.modifier, item.shift, item.alt])));
     expect(new Set(chords).size).toBe(chords.length);
     const ids = new Set(["togglePlay", "undo", "redo", ...shortcuts.map(([id]) => id)]);
     expect(items.map(item => item.id).sort()).toEqual([...ids].sort());

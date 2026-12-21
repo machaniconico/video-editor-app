@@ -7,6 +7,8 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import { isCompoundClip } from "@/lib/compound-clips";
 import { MAX_CLIP_NOTE_LENGTH, TRACK_COLOR_PALETTE, sanitizeClipLabelColor, sanitizeClipNote, type ClipMetaPatch } from "@/lib/clip-meta";
+import type { ClipTrackMoveAvailability } from "@/lib/clip-track-move";
+import type { TrackMoveDirection } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
 import { BLEND_MODE_LABELS, type TimelineTrack } from "@/lib/editor-context";
 import { blendOver, readableAccentOn, readableTextOn } from "@/lib/editor-layout";
@@ -36,6 +38,8 @@ type ClipToolsPanelProps = {
   isLocked?: boolean;
   onUpdateClipMeta: (patch: ClipMetaPatch) => void;
   onSelectSameLabelColor?: (color: string) => void;
+  trackMove?: ClipTrackMoveAvailability | null;
+  onMoveClipTrack?: (direction: TrackMoveDirection) => void;
   onToggleClipDisabled?: () => void;
   selectedClipId: string | null;
   /** Looked up by the editor render; undefined when the selected ID matches no clip. */
@@ -134,6 +138,7 @@ export function ClipToolsPanel({
   onApply,
   attributes,
   isLocked,
+  trackMove, onMoveClipTrack,
   onToggleClipDisabled,
   onUpdateClipMeta,
   onSelectSameLabelColor,
@@ -175,6 +180,33 @@ export function ClipToolsPanel({
       {isLocked && <Text style={{ color: colors.foreground, fontSize: 12 }}>トラックをロック中</Text>}
     </Pressable>
   );
+  const moveRow = trackMove && onMoveClipTrack && (
+    <View style={{ gap: 8, marginBottom: 12 }}>
+      <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>トラック移動</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {([
+          ["up", "上トラックへ", "chevron.up", trackMove.canMoveUp, trackMove.upTrackLabel],
+          ["down", "下トラックへ", "chevron.down", trackMove.canMoveDown, trackMove.downTrackLabel],
+        ] as const).map(([direction, label, icon, allowed, target]) => {
+          const disabled = !!isLocked || !allowed;
+          const ink = disabled ? colors.muted : readableAccentOn(colors.surface, colors.primary);
+          return (
+            <Pressable key={direction} testID={`clip-move-track-${direction}`} accessibilityRole="button"
+              accessibilityLabel={target ? `${label}（${target}）` : label}
+              accessibilityState={{ disabled }} disabled={disabled} onPress={() => onMoveClipTrack(direction)}
+              style={({ pressed }) => ({
+                flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center",
+                gap: 4, borderWidth: 1, borderRadius: 12, borderColor: disabled ? colors.border : ink,
+                backgroundColor: pressed ? colors.border : colors.surface, opacity: disabled ? 0.45 : 1,
+              })}>
+              <IconSymbol name={icon} size={16} color={ink} />
+              <Text style={{ color: ink, fontSize: 13, fontWeight: "600", flexShrink: 1 }}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
   const meta = (
     <ClipMetaControls key={clip.note} clip={clip} colors={colors} isLocked={isLocked}
       onUpdateClipMeta={onUpdateClipMeta} onSelectSameLabelColor={onSelectSameLabelColor} />
@@ -183,6 +215,7 @@ export function ClipToolsPanel({
     return (
       <ScrollView contentContainerStyle={[styles.panelInner, { flex: 0 }]} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {toggleButton}
+        {moveRow}
         {meta}
         <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
       </ScrollView>
@@ -195,6 +228,7 @@ export function ClipToolsPanel({
         <Text style={[styles.panelTitle, { color: colors.foreground }]}>クリップツール</Text>
 
         {toggleButton}
+        {moveRow}
         {meta}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
