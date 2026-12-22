@@ -128,6 +128,7 @@ export interface EditorShortcutActions {
   zoomToSelection?: () => void;
   fitTimelineZoom?: () => void;
   toggleSnap?: () => void;
+  dismissOrDeselect?: () => void;
   toggleShortcutsHelp?: () => void;
 }
 
@@ -138,7 +139,7 @@ export function isApplePlatform(platform: string) {
 type ActionId = Exclude<keyof EditorShortcutActions, "canUndo" | "canRedo">;
 const keyNames: Record<string, string> = {
   " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Home: "Home", End: "End",
-  PageUp: "PgUp", PageDown: "PgDn",
+  PageUp: "PgUp", PageDown: "PgDn", Escape: "Esc",
 };
 
 function binding(id: ActionId, label: string, keys: string[], modifier = false, shift = false, alt = false) {
@@ -281,6 +282,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleSnap", "スナップを切替", ["N"]),
+    binding("dismissOrDeselect", "全画面・パネルを閉じる／選択解除", ["Escape"]),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
   ] },
 ];

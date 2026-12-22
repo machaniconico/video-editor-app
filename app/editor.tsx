@@ -2194,6 +2194,24 @@ export default function EditorScreen() {
     setResetOpen(true);
   }
 
+  function handleDismissOrDeselect() {
+    if (isFullscreenPreview) {
+      setIsFullscreenPreview(false);
+      return;
+    }
+    if (selection) {
+      setSelection(null);
+      return;
+    }
+    if (activePanel !== "none") {
+      openPanel(activePanel);
+      return;
+    }
+    if (selectedClipId !== null) {
+      selectClip(null, tracks, null);
+    }
+  }
+
   shortcutActions.current = project ? {
     copyClipAttributes: isFullscreenPreview ? undefined : handleCopyAttributes,
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
@@ -2329,6 +2347,8 @@ export default function EditorScreen() {
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleSnap: isFullscreenPreview ? undefined : () => setToggleSnapTrigger(count => count + 1),
+    dismissOrDeselect: isFullscreenPreview || selection || activePanel !== "none" || selectedClipId !== null
+      ? handleDismissOrDeselect : undefined,
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
 

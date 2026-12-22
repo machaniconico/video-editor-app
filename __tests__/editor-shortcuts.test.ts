@@ -461,11 +461,53 @@ const shortcuts = [
   ["selectNextClip", { key: "." }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["toggleSnap", { key: "n" }],
+  ["dismissOrDeselect", { key: "Escape" }],
   ["toggleShortcutsHelp", { key: "?" }],
   ["toggleShortcutsHelp", { key: "?", shiftKey: true }],
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it("lists Escape as Esc on both platforms", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "dismissOrDeselect")).toMatchObject({
+      label: "全画面・パネルを閉じる／選択解除", keysApple: ["Esc"], keysOther: ["Esc"],
+    });
+  });
+
+  it.each(["MacIntel", "Win32"])("runs Escape once per press and ignores modifiers on %s", (platform) => {
+    const { press, release, actions } = setup({ platform });
+    const dismissOrDeselect = vi.fn();
+    Object.assign(actions, { dismissOrDeselect });
+    const chord = { key: "Escape" };
+
+    for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"]) {
+      expect(press({ ...chord, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(dismissOrDeselect).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(dismissOrDeselect).toHaveBeenCalledOnce();
+    release(chord.key);
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(dismissOrDeselect).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Escape unhandled while a dialog is visible", () => {
+    const { press, actions, dialogs } = setup();
+    const dismissOrDeselect = vi.fn();
+    Object.assign(actions, { dismissOrDeselect });
+    dialogs.push({ getClientRects: () => [{}], visibility: "visible" });
+
+    expect(press({ key: "Escape" }).preventDefault).not.toHaveBeenCalled();
+    expect(dismissOrDeselect).not.toHaveBeenCalled();
+  });
+
+  it("leaves Escape unhandled when dismissOrDeselect is undefined", () => {
+    const { press } = setup();
+    expect(press({ key: "Escape" }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: "Escape", repeat: true }).preventDefault).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["MacIntel", "metaKey"],
     ["Win32", "ctrlKey"],
