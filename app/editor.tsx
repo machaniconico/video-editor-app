@@ -104,7 +104,7 @@ import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, shouldLoopWorkArea,
+  normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
 } from "@/lib/work-area";
 import { findClipAtPlayhead } from "@/lib/playhead-select";
@@ -1697,6 +1697,15 @@ export default function EditorScreen() {
   const zoomToSelectionRange = useMemo(() => activeSelection
     ? computeSelectionTimeRange(tracks, activeSelection) : null, [tracks, activeSelection]);
 
+  function handleMarkSelection() {
+    if (!zoomToSelectionRange) return showToast("クリップを選択してください");
+    const { startTime, endTime } = zoomToSelectionRange;
+    const next = setWorkAreaRange(normalizedWorkArea, startTime, endTime, timelineTotalDuration);
+    if (!next) return showToast("範囲が短すぎるためイン／アウトを設定できません");
+    updateProject(next);
+    showToast("選択範囲をイン／アウトに設定しました", "success");
+  }
+
   function handleZoomToSelection() {
     if (!zoomToSelectionRange) return showToast("クリップを選択してください");
     setZoomToSelectionTrigger(value => value + 1);
@@ -1826,6 +1835,7 @@ export default function EditorScreen() {
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
+    markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,
     stepBackward: () => seekBy(-1),
@@ -1872,6 +1882,7 @@ export default function EditorScreen() {
       selectClip(null, tracks, null);
     } : undefined,
     rippleDeleteSelected: !isFullscreenPreview && (selection?.size || selected) ? () => handleRippleDelete() : undefined,
+    closeAllGaps: isFullscreenPreview ? undefined : handleCloseGaps,
     openTimelineIndex: () => setIndexOpen(true),
     cyclePreviewGuide: handleCycleGuideMode,
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),

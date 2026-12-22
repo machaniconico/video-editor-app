@@ -19,6 +19,23 @@ export function normalizeWorkArea(value: Partial<TimelineWorkArea> | null | unde
   return end > start ? range(start, end, loop) : undefined;
 }
 
+export function setWorkAreaRange(
+  current: TimelineWorkArea | undefined,
+  startTime: number,
+  endTime: number,
+  duration: number,
+): TimelineWorkArea | undefined {
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) return undefined;
+  const inPoint = clamp(startTime, duration);
+  const outPoint = clamp(endTime, duration);
+  // Reject undersized selections before normalization can extend them.
+  if (outPoint <= inPoint || outPoint < inPoint + MIN_WORK_AREA_SPAN) return undefined;
+
+  const loop = current?.loop ?? false;
+  const area = normalizeWorkArea({ inPoint, outPoint, loop }, duration);
+  return area && { ...area, loop };
+}
+
 export function setWorkAreaIn(current: TimelineWorkArea | undefined, time: number, duration: number) {
   if (!Number.isFinite(time) || !Number.isFinite(duration) || duration < MIN_WORK_AREA_SPAN) return undefined;
   const start = clamp(time, duration);

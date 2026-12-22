@@ -260,6 +260,7 @@ const shortcuts = [
   ["jumpWorkAreaIn", { key: "I", shiftKey: true }],
   ["jumpWorkAreaOut", { key: "O", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
+  ["markSelection", { key: "X", shiftKey: true }],
   ["resetClipAttributes", { key: "x", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "≈", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
@@ -300,6 +301,8 @@ const shortcuts = [
   ["deleteSelected", { key: "Delete" }],
   ["rippleDeleteSelected", { key: "Backspace", shiftKey: true }],
   ["rippleDeleteSelected", { key: "Delete", shiftKey: true }],
+  ["closeAllGaps", { key: "Backspace", altKey: true }],
+  ["closeAllGaps", { key: "Delete", altKey: true }],
   ["stepBackward", { key: "ArrowLeft" }],
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
@@ -398,6 +401,21 @@ describe("extended editor shortcuts", () => {
     expect(resetClipAttributes).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["MacIntel", { key: "≈", metaKey: true, altKey: true }],
+    ["Win32", { key: "x", ctrlKey: true, altKey: true }],
+  ] as const)("keeps Shift+X distinct from clearing the work area and resetting attributes on %s", (platform, resetChord) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const ids = ["markSelection", "clearWorkArea", "resetClipAttributes"];
+    for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
+
+    press({ key: "X", shiftKey: true });
+    press({ key: "x" });
+    press(resetChord);
+    expect(run.mock.calls).toEqual(ids.map(id => [id]));
+  });
+
   it("shows all tracks on Windows Alt+V and leaves Option's √ unhandled", () => {
     const { actions, press } = setup({ platform: "Win32" });
     const showAllTracks = vi.fn();
@@ -464,11 +482,17 @@ describe("extended editor shortcuts", () => {
     expect(applyDefaultTransitionAll).toHaveBeenCalledOnce();
   });
 
-  it.each(["Backspace", "Delete"])("uses Shift to distinguish ripple from plain %s", key => {
+  it.each(["Backspace", "Delete"])("uses Shift for ripple delete and Alt to close gaps with %s", key => {
     const { actions, press, release } = setup();
     const deleteSelected = vi.fn();
     const rippleDeleteSelected = vi.fn();
-    Object.assign(actions, { deleteSelected, rippleDeleteSelected });
+    const closeAllGaps = vi.fn();
+    Object.assign(actions, { deleteSelected, rippleDeleteSelected, closeAllGaps });
+    expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(closeAllGaps).toHaveBeenCalledOnce();
+    expect(deleteSelected).not.toHaveBeenCalled();
+    expect(rippleDeleteSelected).not.toHaveBeenCalled();
+    release(key);
     press({ key, shiftKey: true });
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();
     expect(deleteSelected).not.toHaveBeenCalled();
@@ -476,6 +500,7 @@ describe("extended editor shortcuts", () => {
     press({ key, shiftKey: false });
     expect(deleteSelected).toHaveBeenCalledOnce();
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();
+    expect(closeAllGaps).toHaveBeenCalledOnce();
   });
 
   it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {

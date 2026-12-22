@@ -9,6 +9,7 @@ export interface EditorShortcutActions {
   jumpWorkAreaOut?: () => void;
   resetClipAttributes?: () => void;
   clearWorkArea?: () => void;
+  markSelection?: () => void;
   toggleWorkAreaLoop?: () => void;
   undo: () => void;
   redo: () => void;
@@ -54,6 +55,7 @@ export interface EditorShortcutActions {
   duplicateSelected?: () => void;
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
+  closeAllGaps?: () => void;
   openTimelineIndex?: () => void;
   cyclePreviewGuide?: () => void;
   zoomTimelineIn?: () => void;
@@ -104,6 +106,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("jumpWorkAreaIn", "イン点へ移動", ["I"], false, true),
     binding("jumpWorkAreaOut", "アウト点へ移動", ["O"], false, true),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
+    binding("markSelection", "選択クリップ範囲をイン／アウトに設定", ["X"], false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
@@ -138,6 +141,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("duplicateSelected", "選択クリップを複製", ["D"], true),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
+    binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
     binding("undo", "元に戻す", ["Z"], true),
     binding("redo", "やり直す", ["Z"], true, true),
   ] },
