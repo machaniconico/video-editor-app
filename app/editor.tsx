@@ -27,7 +27,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  selectAllEditableClips, selectClipsByLabelColor,
+  selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   batchToggleTrackSelectionDisabled, pruneSelection, selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
@@ -1672,6 +1672,14 @@ export default function EditorScreen() {
     enterMultiSelection(selectClipsFromPlayhead(tracks, currentPlaybackTime), "再生位置以降に選択できるクリップがありません");
   }
 
+  function handleSelectClipsInWorkArea() {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    enterMultiSelection(
+      selectTrackClipsInTimeRange(tracks, normalizedWorkArea.inPoint, normalizedWorkArea.outPoint),
+      "イン／アウト範囲内に選択できるクリップがありません",
+    );
+  }
+
   function handleSelectAllClips() {
     enterMultiSelection(selectAllEditableClips(tracks), "選択できるクリップがありません");
   }
@@ -1696,6 +1704,11 @@ export default function EditorScreen() {
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
   const zoomToSelectionRange = useMemo(() => activeSelection
     ? computeSelectionTimeRange(tracks, activeSelection) : null, [tracks, activeSelection]);
+
+  function handleJumpSelectedClipEdge(edge: "start" | "end") {
+    if (!zoomToSelectionRange) return showToast("クリップを選択してください");
+    seekToTimelineTime(edge === "start" ? zoomToSelectionRange.startTime : zoomToSelectionRange.endTime);
+  }
 
   function handleMarkSelection() {
     if (!zoomToSelectionRange) return showToast("クリップを選択してください");
@@ -1830,10 +1843,13 @@ export default function EditorScreen() {
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
+    selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,
+    jumpSelectedClipStart: () => handleJumpSelectedClipEdge("start"),
+    jumpSelectedClipEnd: () => handleJumpSelectedClipEdge("end"),
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,

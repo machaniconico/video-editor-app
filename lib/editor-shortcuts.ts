@@ -7,6 +7,8 @@ export interface EditorShortcutActions {
   markOut?: () => void;
   jumpWorkAreaIn?: () => void;
   jumpWorkAreaOut?: () => void;
+  jumpSelectedClipStart?: () => void;
+  jumpSelectedClipEnd?: () => void;
   resetClipAttributes?: () => void;
   clearWorkArea?: () => void;
   markSelection?: () => void;
@@ -37,6 +39,7 @@ export interface EditorShortcutActions {
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
   selectForwardFromPlayhead?: () => void;
+  selectClipsInWorkArea?: () => void;
   selectClipAtPlayhead?: () => void;
   selectAllClips?: () => void;
   rippleTrimStart?: () => void;
@@ -105,6 +108,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("markOut", "アウト点を設定", ["O"]),
     binding("jumpWorkAreaIn", "イン点へ移動", ["I"], false, true),
     binding("jumpWorkAreaOut", "アウト点へ移動", ["O"], false, true),
+    binding("jumpSelectedClipStart", "選択クリップの先頭へ移動", ["{"]),
+    binding("jumpSelectedClipEnd", "選択クリップの末尾へ移動", ["}"]),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
     binding("markSelection", "選択クリップ範囲をイン／アウトに設定", ["X"], false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
@@ -112,6 +117,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
   { id: "editing", title: "編集・履歴", items: [
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
+    binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
     binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
@@ -196,9 +202,9 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
     if (isApple ? event.ctrlKey : event.metaKey) return;
     const modifier = isApple ? event.metaKey : event.ctrlKey;
-    // Layouts differ in whether typing "?" or "+" requires Shift.
+    // Layouts differ in whether typing "?", "+", "{" or "}" requires Shift.
     const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier && b.alt === event.altKey &&
-      (key === "?" || key === "+" || b.shift === event.shiftKey));
+      (key === "?" || key === "+" || key === "{" || key === "}" || b.shift === event.shiftKey));
     if (!item) return;
 
     // A focused element owns its keys (inputs, editable content, pressables with or without

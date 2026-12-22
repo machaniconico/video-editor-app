@@ -2,7 +2,7 @@ import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { compoundSpeedRange } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
-import { clipEndTime, sanitizeClipTiming } from "./timeline-seek";
+import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
 import { sanitizeClipLabelColor } from "./clip-meta";
 
@@ -54,6 +54,13 @@ export function selectClipsFromPlayhead(
 ): Map<string, Set<string>> {
   if (!Number.isFinite(playheadSec) || playheadSec < 0) return new Map();
   return collectSelection(tracks, clip => clipEndTime(clip) > playheadSec + 1e-6, options);
+}
+
+export function selectTrackClipsInTimeRange(tracks: Tracks, startSec: number, endSec: number): Map<string, Set<string>> {
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return new Map();
+  return collectSelection(tracks, clip =>
+    clipEndTime(clip) > startSec + CUT_EPSILON_SECONDS &&
+    sanitizeClipTiming(clip).timelineOffset < endSec - CUT_EPSILON_SECONDS);
 }
 
 export function selectAllEditableClips(tracks: Tracks): Map<string, Set<string>> {

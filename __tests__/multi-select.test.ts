@@ -5,8 +5,10 @@ import {
   applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchSetClipLabelColor, selectAllEditableClips, selectClipsByLabelColor,
-  pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips, toggleClipSelection,
+  pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
+  selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
+import { clipEndTime, splitTimelineClip } from "../lib/timeline-seek";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => undefined },
@@ -121,6 +123,44 @@ describe("selectClipsFromPlayhead", () => {
   it.each([-1, NaN, Infinity, -Infinity])("rejects %s", time => {
     expect(selectClipsFromPlayhead(rows, time).size).toBe(0);
   });
+});
+
+describe("selectTrackClipsInTimeRange", () => {
+  it("selects overlapping clips per track, preserving shared IDs and skipping locked tracks", () => {
+    const rows = [
+      row("video", clip("shared", 1), clip("inside", 3, { speed: 4 })),
+      row("audio", clip("shared", 4), clip("inside", 7)),
+      { ...row("bgm", clip("locked", 3)), isLocked: true },
+      { ...row("audio", clip("shared", 7)), id: "outside" },
+    ];
+
+    expect(selectTrackClipsInTimeRange(rows, 2, 5)).toEqual(new Map([
+      ["video", ids("shared", "inside")], ["audio", ids("shared")],
+    ]));
+  });
+
+  it("excludes adjacent clips at both boundaries, including floating-point split drift", () => {
+    const start = 0.3;
+    const end = 2;
+    const pieces = splitTimelineClip(clip("split"), start);
+    expect(pieces).toBeDefined();
+    const [before, inside] = pieces!;
+    expect(clipEndTime(before)).toBeGreaterThan(start);
+    const rows = [
+      row("video", before, inside, clip("after", end)),
+      row("audio", clip("touches-in", 0, { trimStart: 0, trimEnd: start }),
+        clip("near-out", end - Number.EPSILON)),
+    ];
+
+    expect(selectTrackClipsInTimeRange(rows, start, end)).toEqual(new Map([["video", ids(inside.id)]]));
+  });
+
+  it.each([[1, 1], [4, 2], [NaN, 3], [0, NaN], [0, Infinity], [-Infinity, 1]])(
+    "rejects %s to %s",
+    (start, end) => {
+      expect(selectTrackClipsInTimeRange(tracks, start, end)).toEqual(new Map());
+    },
+  );
 });
 
 describe("batch edits", () => {
