@@ -7,7 +7,10 @@ import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { sanitizeSpeedRamp } from "./speed-ramp";
 import { clipEndTimeForEdit as timelineEnd } from "./timeline-seek";
 import { collectSnapAnchors } from "./timeline-snap";
+import { isTrackLocked } from "./track-lock";
 
+export const ROLL_STEP_SECONDS = 0.5;
+const MIN_KEYBOARD_ROLL_SECONDS = 1e-9;
 const SNAP_DISTANCE_PX = 8;
 const SNAP_MAX_SECONDS = 0.25;
 /** Shortest trim in source seconds (same limit as the ordinary trim gesture). */
@@ -19,6 +22,25 @@ const SPLIT_GAP_LIMIT_SECONDS = 0.000001;
 export type RollHandle = "trim-left" | "trim-right";
 
 export type RollRejection = "no-neighbor" | "overlap" | "ambiguous" | "unsupported" | "invalid";
+
+export const ROLL_REJECTION_MESSAGES: Readonly<Record<RollRejection, string>> = {
+  "no-neighbor": "ロールできません: このハンドル側に隣接クリップがありません",
+  overlap: "ロールできません: クリップが重なっています",
+  ambiguous: "ロールできません: 隣接クリップを特定できません",
+  unsupported: "ロールできません: 逆再生・静止・速度カーブは対象外です",
+  invalid: "ロールできません: クリップの範囲または速度が不正です",
+};
+
+export type KeyboardRollBlockReason = RollRejection | "locked" | "limit";
+
+export const KEYBOARD_ROLL_BLOCK_MESSAGES: Readonly<Record<Exclude<KeyboardRollBlockReason, "limit">, string>> = {
+  ...ROLL_REJECTION_MESSAGES,
+  locked: "トラックがロックされているためロールできません",
+};
+
+const rejectionPriority: Record<RollRejection, number> = {
+  overlap: 4, unsupported: 3, ambiguous: 2, invalid: 1, "no-neighbor": 0,
+};
 
 /** An eligible cut, frozen at gesture start. */
 export interface RollPair {
@@ -454,6 +476,37 @@ export function projectRoll({
   }
 
   return proposed === origin ? null : planCut(pair, proposed);
+}
+
+/** Step the nearest eligible cut without snapping. Equal distances favor the Out point. */
+export function planKeyboardRoll(
+  tracks: TimelineTrack[],
+  trackId: string,
+  clipId: string,
+  deltaSeconds: number,
+  playheadSeconds: number,
+): { ok: true; pair: RollPair; projection: RollProjection } | { ok: false; reason: KeyboardRollBlockReason } {
+  const matches = tracks.filter(track => track.id === trackId);
+  if (matches.length !== 1) return { ok: false, reason: "ambiguous" };
+  if (isTrackLocked(matches[0])) return { ok: false, reason: "locked" };
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds === 0) return { ok: false, reason: "limit" };
+
+  const out = resolveRollPair(tracks, trackId, clipId, "trim-right");
+  const start = resolveRollPair(tracks, trackId, clipId, "trim-left");
+  if (!out.pair && !start.pair) {
+    const reason = rejectionPriority[out.rejection] >= rejectionPriority[start.rejection]
+      ? out.rejection : start.rejection;
+    return { ok: false, reason };
+  }
+
+  const distance = (cut: RollPair) => Math.abs(cut.right.timelineOffset - playheadSeconds);
+  const pair = start.pair && (!out.pair || (Number.isFinite(playheadSeconds) && distance(start.pair) < distance(out.pair)))
+    ? start.pair : out.pair!;
+  const projection = projectRoll({ pair, dx: deltaSeconds, pixelsPerSecond: 1, anchors: null });
+  if (!projection || Math.abs(projection.rightTimelineOffset - pair.right.timelineOffset) < MIN_KEYBOARD_ROLL_SECONDS) {
+    return { ok: false, reason: "limit" };
+  }
+  return { ok: true, pair, projection };
 }
 
 const FROZEN_FIELDS = ["id", "sourceUri", "duration", "trimStart", "trimEnd", "timelineOffset", "speed"] as const;

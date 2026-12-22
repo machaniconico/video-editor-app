@@ -76,7 +76,7 @@ import {
   type RollHandle,
   type RollPair,
   type RollProjection,
-  type RollRejection,
+  ROLL_REJECTION_MESSAGES,
 } from "@/lib/timeline-roll";
 import {
   SLIP_BLOCK_MESSAGES,
@@ -210,13 +210,6 @@ const RIPPLE_BLOCK_MESSAGES: Record<RippleTrimBlock, string> = {
   unsupported: "速度ランプが設定されたクリップはリップルトリムできません",
 };
 const RIPPLE_STALE_MESSAGE = "タイムラインが変わったためリップルを中止しました";
-const ROLL_REJECTION_MESSAGES: Record<RollRejection, string> = {
-  "no-neighbor": "ロールできません: このハンドル側に隣接クリップがありません",
-  overlap: "ロールできません: クリップが重なっています",
-  ambiguous: "ロールできません: 隣接クリップを特定できません",
-  unsupported: "ロールできません: 逆再生・静止・速度カーブは対象外です",
-  invalid: "ロールできません: クリップの範囲または速度が不正です",
-};
 const ROLL_STALE_MESSAGE = "ロールを取り消しました: クリップが変更されました";
 const SLIDE_STALE_MESSAGE = "タイムラインが変わったためスライドを中止しました";
 const MULTI_TOUCH_CANCEL_MESSAGE = "2本目の指が触れたためトリムを取り消しました";

@@ -366,6 +366,10 @@ const shortcuts = [
   ["slideClipFrameForward", { key: "]", metaKey: true, altKey: true }],
   ["slideClipCoarseBackward", { key: "[", metaKey: true, altKey: true, shiftKey: true }],
   ["slideClipCoarseForward", { key: "]", metaKey: true, altKey: true, shiftKey: true }],
+  ["rollEditFrameBackward", { key: ",", metaKey: true, altKey: true }],
+  ["rollEditFrameForward", { key: ".", metaKey: true, altKey: true }],
+  ["rollEditCoarseBackward", { key: ",", metaKey: true, altKey: true, shiftKey: true }],
+  ["rollEditCoarseForward", { key: ".", metaKey: true, altKey: true, shiftKey: true }],
   ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
   ["nudgeClipFrameForward", { key: "ArrowRight", altKey: true }],
   ["nudgeClipCoarseBackward", { key: "ArrowLeft", altKey: true, shiftKey: true }],
@@ -1091,10 +1095,35 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["rollEditFrameBackward", "≤", ",", false],
+    ["rollEditFrameForward", "≥", ".", false],
+    ["rollEditCoarseBackward", "¯", "<", true],
+    ["rollEditCoarseForward", "˘", ">", true],
+  ] as const)("runs %s once per press and clears ownership on keyup", (id, appleKey, otherKey, shiftKey) => {
+    for (const platform of ["MacIntel", "Win32", "Linux"]) {
+      const { actions, press, release } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, { [id]: run });
+      const apple = platform === "MacIntel";
+      const key = apple ? appleKey : otherKey;
+      const chord = { key, shiftKey, altKey: true, metaKey: apple, ctrlKey: !apple };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each([
     ["slideClipFrameBackward", "選択クリップを1フレーム左へスライド", "[", false],
     ["slideClipFrameForward", "選択クリップを1フレーム右へスライド", "]", false],
     ["slideClipCoarseBackward", "選択クリップを0.5秒左へスライド", "[", true],
     ["slideClipCoarseForward", "選択クリップを0.5秒右へスライド", "]", true],
+    ["rollEditFrameBackward", "選択クリップの編集点を1フレーム左へロール", ",", false],
+    ["rollEditFrameForward", "選択クリップの編集点を1フレーム右へロール", ".", false],
+    ["rollEditCoarseBackward", "選択クリップの編集点を0.5秒左へロール", ",", true],
+    ["rollEditCoarseForward", "選択クリップの編集点を0.5秒右へロール", ".", true],
   ] as const)("lists %s in editing with both platform labels", (id, label, key, shift) => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === id)).toMatchObject({

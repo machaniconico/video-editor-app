@@ -4,7 +4,9 @@ import {
   applyRoll,
   collectRollAnchors,
   isRollPairCurrent,
+  planKeyboardRoll,
   projectRoll,
+  ROLL_STEP_SECONDS,
   resolveRollPair,
   type RollHandle,
   type RollPair,
@@ -686,5 +688,65 @@ describe("Astra review regressions", () => {
     expect(() => resolveRollPair(tracks, "main", "a", "trim-right")).not.toThrow();
     expect(rejectionOf(tracks)).toBe("unsupported");
     expect(resolveRollPair(tracks, "main", "b", "trim-left").rejection).toBe("unsupported");
+  });
+});
+
+describe("planKeyboardRoll", () => {
+  const three = () => [makeTrack("main", [
+    clipA(), clipB(), makeClip({ id: "c", timelineOffset: 13, trimStart: 1 }),
+  ])];
+
+  it.each([
+    [5.1, "trim-left", 5],
+    [12.9, "trim-right", 13],
+    [9, "trim-right", 13],
+    [NaN, "trim-right", 13],
+    [-Infinity, "trim-right", 13],
+  ] as const)("chooses the nearest cut at playhead %s without snapping", (time, handle, cut) => {
+    const plan = planKeyboardRoll(three(), "main", "b", -1 / 30, time);
+    expect(plan).toMatchObject({ ok: true, pair: { handle } });
+    if (plan.ok) expect(plan.projection.rightTimelineOffset).toBeCloseTo(cut - 1 / 30, 12);
+  });
+
+  it("uses the only eligible side even when the playhead is at the opposite end", () => {
+    expect(planKeyboardRoll(fixture(), "main", "a", 0.5, 2)).toMatchObject({ ok: true, pair: { handle: "trim-right" } });
+    expect(planKeyboardRoll(fixture(), "main", "b", 0.5, 13)).toMatchObject({ ok: true, pair: { handle: "trim-left" } });
+  });
+
+  it("rejects missing, duplicate and locked tracks", () => {
+    const locked = makeTrack("main", [clipA(), clipB()], { isLocked: true });
+    for (const tracks of [[], [locked, locked]]) {
+      expect(planKeyboardRoll(tracks, "main", "a", 0.5, 5)).toEqual({ ok: false, reason: "ambiguous" });
+    }
+    expect(planKeyboardRoll([locked], "main", "a", 0.5, 5)).toEqual({ ok: false, reason: "locked" });
+  });
+
+  it("reports overlap before unsupported and unsupported before no-neighbor", () => {
+    const reversed = clipB({ isReversed: true });
+    const reasonFor = (clips: TimelineClip[]) => planKeyboardRoll([makeTrack("main", clips)], "main", "a", 0.5, 5);
+    expect(reasonFor([clipA(), reversed, makeClip({ id: "x" })])).toEqual({ ok: false, reason: "overlap" });
+    expect(reasonFor([clipA(), reversed])).toEqual({ ok: false, reason: "unsupported" });
+    expect(reasonFor([clipA()])).toEqual({ ok: false, reason: "no-neighbor" });
+  });
+
+  it("avoids Undo entries for invalid steps and sub-nanosecond room at the source limit", () => {
+    for (const delta of [0, NaN, Infinity, -Infinity]) {
+      expect(planKeyboardRoll(fixture(), "main", "a", delta, 5)).toEqual({ ok: false, reason: "limit" });
+    }
+    const tracks = fixture({ duration: 8 + 1e-9 });
+    expect(roll(pairOf(tracks), 0.5)?.rightTimelineOffset).toBeGreaterThan(5);
+    expect(planKeyboardRoll(tracks, "main", "a", 0.5, 5)).toEqual({ ok: false, reason: "limit" });
+  });
+
+  it("replans consecutive rolls against the last applied cut and stops at the boundary", () => {
+    let tracks = fixture();
+    for (const cut of [5.5, 6]) {
+      const plan = planKeyboardRoll(tracks, "main", "b", ROLL_STEP_SECONDS, 5);
+      if (!plan.ok) throw new Error(plan.reason);
+      tracks = applyRoll(tracks, plan.pair, plan.projection)!;
+      expect(pairOf(tracks).right.timelineOffset).toBe(cut);
+    }
+    expect(tracks).toEqual(fixture({ trimEnd: 10 }, { timelineOffset: 6, trimStart: 1.5 }));
+    expect(planKeyboardRoll(tracks, "main", "b", ROLL_STEP_SECONDS, 5)).toEqual({ ok: false, reason: "limit" });
   });
 });

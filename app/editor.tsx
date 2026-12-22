@@ -119,6 +119,7 @@ import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
+import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
@@ -1551,6 +1552,21 @@ export default function EditorScreen() {
     if (!commitSlide(plan.command)) return showToast("これ以上スライドできません");
     showToast(`${plan.command.timelineOffset.toFixed(2)}s へスライドしました`, "success");
   };
+  const handleRollEdit = (deltaSeconds: number) => {
+    if (selection) return showToast("クリップを1つ選択してください");
+    if (!selected) return showToast("クリップを選択してください");
+
+    const current = latestLocal.current;
+    if (!project || !current) return;
+    const plan = planKeyboardRoll(current.tracks, selected.track.id, selected.clip.id, deltaSeconds, currentPlaybackTime);
+    if (!plan.ok) {
+      return showToast(plan.reason === "limit" ? "これ以上ロールできません" : KEYBOARD_ROLL_BLOCK_MESSAGES[plan.reason]);
+    }
+    const next = applyRoll(current.tracks, plan.pair, plan.projection);
+    if (!next) return showToast("これ以上ロールできません");
+    commitLiveEdit(current, { tracks: next });
+    showToast(`${plan.projection.rightTimelineOffset.toFixed(2)}s へロールしました`, "success");
+  };
   const handleNudgeClip = (deltaSeconds: number) => {
     if (!selected || !selectedClipId) return;
     const apply = (current: TimelineTrack[]) => nudgeClipPosition(current, selectedClipId, deltaSeconds, selectedTrackId);
@@ -2109,6 +2125,10 @@ export default function EditorScreen() {
     slideClipFrameForward: isFullscreenPreview ? undefined : () => handleSlideClip(nudgeFrameStepSec),
     slideClipCoarseBackward: isFullscreenPreview ? undefined : () => handleSlideClip(-SLIDE_STEP_SECONDS),
     slideClipCoarseForward: isFullscreenPreview ? undefined : () => handleSlideClip(SLIDE_STEP_SECONDS),
+    rollEditFrameBackward: isFullscreenPreview ? undefined : () => handleRollEdit(-nudgeFrameStepSec),
+    rollEditFrameForward: isFullscreenPreview ? undefined : () => handleRollEdit(nudgeFrameStepSec),
+    rollEditCoarseBackward: isFullscreenPreview ? undefined : () => handleRollEdit(-ROLL_STEP_SECONDS),
+    rollEditCoarseForward: isFullscreenPreview ? undefined : () => handleRollEdit(ROLL_STEP_SECONDS),
     nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
     nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,

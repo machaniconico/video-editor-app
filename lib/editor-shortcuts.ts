@@ -81,6 +81,10 @@ export interface EditorShortcutActions {
   slideClipFrameForward?: () => void;
   slideClipCoarseBackward?: () => void;
   slideClipCoarseForward?: () => void;
+  rollEditFrameBackward?: () => void;
+  rollEditFrameForward?: () => void;
+  rollEditCoarseBackward?: () => void;
+  rollEditCoarseForward?: () => void;
   nudgeClipFrameBackward?: () => void;
   nudgeClipFrameForward?: () => void;
   nudgeClipCoarseBackward?: () => void;
@@ -209,6 +213,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("slideClipFrameForward", "選択クリップを1フレーム右へスライド", ["]"], true, false, true),
     binding("slideClipCoarseBackward", "選択クリップを0.5秒左へスライド", ["["], true, true, true),
     binding("slideClipCoarseForward", "選択クリップを0.5秒右へスライド", ["]"], true, true, true),
+    binding("rollEditFrameBackward", "選択クリップの編集点を1フレーム左へロール", [","], true, false, true),
+    binding("rollEditFrameForward", "選択クリップの編集点を1フレーム右へロール", ["."], true, false, true),
+    binding("rollEditCoarseBackward", "選択クリップの編集点を0.5秒左へロール", [","], true, true, true),
+    binding("rollEditCoarseForward", "選択クリップの編集点を0.5秒右へロール", ["."], true, true, true),
     binding("nudgeClipFrameBackward", "選択クリップを1フレーム左へ移動", ["ArrowLeft"], false, false, true),
     binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
     binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),
@@ -247,7 +255,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
 const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", ";", "'"]);
-const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["+", "="], ["_", "-"]]);
+const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -270,7 +278,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
-    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".",
+    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
