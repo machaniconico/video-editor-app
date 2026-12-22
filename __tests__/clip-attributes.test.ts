@@ -182,6 +182,48 @@ describe("resetSelectionAttributes", () => {
     expect(result.tracks).toBe(tracks);
     expect(result.tracks[0].clips[0]).toBe(selected);
   });
+
+  it.each([["transition", "transition"], ["mask", "masks"]] as const)(
+    "resets only %s on selected editable video clips",
+    (category, field) => {
+      const selected = source();
+      const expected = { ...selected };
+      delete expected[field];
+      const unselected = { ...source(), id: "unselected" };
+      const audio = track("audio", source());
+      const locked = { ...track("video", source()), id: "locked", isLocked: true };
+      const tracks = [track("video", selected, unselected), audio, locked];
+      const selection = new Map(tracks.map(({ id }) => [id, new Set([selected.id])]));
+
+      const result = resetSelectionAttributes(tracks, selection, [category]);
+
+      expect(result.updatedCount).toBe(1);
+      expect(result.skippedLockedCount).toBe(1);
+      expect(result.tracks[0].clips[0]).toStrictEqual(expected);
+      expect(result.tracks[0].clips[1]).toBe(unselected);
+      expect(result.tracks[1]).toBe(audio);
+      expect(result.tracks[2]).toBe(locked);
+      expect(selected).toStrictEqual(source());
+    },
+  );
+
+  it.each([
+    ["transition", { transition: { type: "none", duration: 0.5 } }],
+    ["mask", { masks: [] }],
+  ] as const satisfies readonly [string, Partial<TimelineClip>][])(
+    "preserves identity when selected %s is already at its default",
+    (category, defaults) => {
+      const selected = { ...source(), ...defaults };
+      const tracks = [track("video", selected)];
+      const selection = new Map([["video", new Set([selected.id])]]);
+
+      const result = resetSelectionAttributes(tracks, selection, [category]);
+
+      expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+      expect(result.tracks).toBe(tracks);
+      expect(result.tracks[0].clips[0]).toBe(selected);
+    },
+  );
 });
 
 describe("clip attributes", () => {

@@ -356,6 +356,10 @@ const shortcuts = [
   ["resetClipAudio", { key: "Å", altKey: true, shiftKey: true }],
   ["resetClipEffects", { key: "E", altKey: true, shiftKey: true }],
   ["resetClipEffects", { key: "´", altKey: true, shiftKey: true }],
+  ["resetClipTransition", { key: "T", altKey: true, shiftKey: true }],
+  ["resetClipTransition", { key: "ˇ", altKey: true, shiftKey: true }],
+  ["resetClipMasks", { key: "F", altKey: true, shiftKey: true }],
+  ["resetClipMasks", { key: "Ï", altKey: true, shiftKey: true }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
@@ -907,6 +911,32 @@ describe("extended editor shortcuts", () => {
     expect(release(resetKey).preventDefault).not.toHaveBeenCalled();
     expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
     expect(run.mock.calls).toEqual([["speed"], ["export"], ["reset effects"]]);
+  });
+
+  it.each([
+    ["T", "†", "ˇ", "toggleTextPanel", "applyDefaultTransitionAll", "toggleTrimPanel", "resetClipTransition"],
+    ["F", "ƒ", "Ï", "toggleFreezeFrame", "zoomToSelection", "toggleFramePanel", "resetClipMasks"],
+  ] as const)("dispatches the four %s shortcuts distinctly", (key, optionKey, optionShiftKey, plain, shift, alt, reset) => {
+    for (const platform of ["MacIntel", "Win32"]) {
+      const { actions, press, release } = setup({ platform });
+      const run = vi.fn();
+      const ids = [plain, shift, alt, reset];
+      for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
+
+      const apple = platform === "MacIntel";
+      expect(press({ key: key.toLowerCase() }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: apple ? optionKey : key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      const resetChord = { key: apple ? optionShiftKey : key, altKey: true, shiftKey: true };
+      if (!apple) {
+        expect(press({ ...resetChord, key: optionShiftKey, code: `Key${key}` }).preventDefault).not.toHaveBeenCalled();
+      }
+      expect(press(resetChord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(release(resetChord.key).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual(ids.map(id => [id]));
+    }
   });
 
   it.each([
@@ -2043,6 +2073,12 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "resetClipEffects")).toMatchObject({
       label: "選択クリップのエフェクト・合成をリセット", keysApple: ["⌥⇧E"], keysOther: ["Alt+Shift+E"],
+    });
+    expect(items.find(item => item.id === "resetClipTransition")).toMatchObject({
+      label: "選択クリップのトランジションをリセット", keysApple: ["⌥⇧T"], keysOther: ["Alt+Shift+T"],
+    });
+    expect(items.find(item => item.id === "resetClipMasks")).toMatchObject({
+      label: "選択クリップのマスクをリセット", keysApple: ["⌥⇧F"], keysOther: ["Alt+Shift+F"],
     });
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });

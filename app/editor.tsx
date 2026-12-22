@@ -22,7 +22,7 @@ import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal
 import {
   availableAttributeCategories, availableResetCategories, copyClipAttributes, pasteAttributesToTracks,
   resetAttributesOnTracks, resetSelectionAttributes, supportsAttribute,
-  type CopiedClipAttributes,
+  type AttributeCategory, type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
 import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
@@ -2143,43 +2143,17 @@ export default function EditorScreen() {
     showToast(`${updatedCount}件の速度を1.0xにリセットしました`, "success");
   }
 
-  function handleResetClipTransform() {
+  function handleResetClipCategory(category: AttributeCategory, emptyMessage: string, successLabel: string) {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
-    const result = resetSelectionAttributes(tracks, targets, ["transform"]);
+    const result = resetSelectionAttributes(tracks, targets, [category]);
     if (!result.updatedCount) {
       if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
-      return showToast("リセットする変形・反転・クロップはありません");
+      return showToast(emptyMessage);
     }
-    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["transform"]).tracks, "separate");
+    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, [category]).tracks, "separate");
     void Haptics.selectionAsync();
-    showToast(`${result.updatedCount}件の変形・クロップをリセットしました`, "success");
-  }
-
-  function handleResetClipAudio() {
-    if (!activeSelection?.size) return;
-    const targets = activeSelection;
-    const result = resetSelectionAttributes(tracks, targets, ["audio"]);
-    if (!result.updatedCount) {
-      if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
-      return showToast("リセットする音声属性はありません");
-    }
-    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["audio"]).tracks, "separate");
-    void Haptics.selectionAsync();
-    showToast(`${result.updatedCount}件の音声属性をリセットしました`, "success");
-  }
-
-  function handleResetClipEffects() {
-    if (!activeSelection?.size) return;
-    const targets = activeSelection;
-    const result = resetSelectionAttributes(tracks, targets, ["effects"]);
-    if (!result.updatedCount) {
-      if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
-      return showToast("リセットするエフェクト・合成はありません");
-    }
-    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["effects"]).tracks, "separate");
-    void Haptics.selectionAsync();
-    showToast(`${result.updatedCount}件のエフェクト・合成をリセットしました`, "success");
+    showToast(`${result.updatedCount}件の${successLabel}をリセットしました`, "success");
   }
 
   function handleAdjustClipSpeed(delta: number) {
@@ -2388,9 +2362,16 @@ export default function EditorScreen() {
     copyClipAttributes: isFullscreenPreview ? undefined : handleCopyAttributes,
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
-    resetClipTransform: !isFullscreenPreview && activeSelection?.size ? handleResetClipTransform : undefined,
-    resetClipAudio: !isFullscreenPreview && activeSelection?.size ? handleResetClipAudio : undefined,
-    resetClipEffects: !isFullscreenPreview && activeSelection?.size ? handleResetClipEffects : undefined,
+    resetClipTransform: !isFullscreenPreview && activeSelection?.size
+      ? () => handleResetClipCategory("transform", "リセットする変形・反転・クロップはありません", "変形・クロップ") : undefined,
+    resetClipAudio: !isFullscreenPreview && activeSelection?.size
+      ? () => handleResetClipCategory("audio", "リセットする音声属性はありません", "音声属性") : undefined,
+    resetClipEffects: !isFullscreenPreview && activeSelection?.size
+      ? () => handleResetClipCategory("effects", "リセットするエフェクト・合成はありません", "エフェクト・合成") : undefined,
+    resetClipTransition: !isFullscreenPreview && activeSelection?.size
+      ? () => handleResetClipCategory("transition", "リセットするトランジションはありません", "トランジション") : undefined,
+    resetClipMasks: !isFullscreenPreview && activeSelection?.size
+      ? () => handleResetClipCategory("mask", "リセットするマスクはありません", "マスク") : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
     toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,
