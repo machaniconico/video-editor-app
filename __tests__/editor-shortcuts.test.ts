@@ -260,6 +260,9 @@ const shortcuts = [
   ["jumpWorkAreaIn", { key: "I", shiftKey: true }],
   ["jumpWorkAreaOut", { key: "O", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
+  ["resetClipAttributes", { key: "x", metaKey: true, altKey: true }],
+  ["resetClipAttributes", { key: "≈", metaKey: true, altKey: true }],
+  ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
@@ -341,6 +344,17 @@ describe("extended editor shortcuts", () => {
     expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(mark).toHaveBeenCalledOnce();
     expect(jump).toHaveBeenCalledOnce();
+  });
+
+  it("ignores ≈ on Windows even with KeyX and keeps plain X for the work area", () => {
+    const { press, actions } = setup({ platform: "Win32" });
+    const resetClipAttributes = vi.fn();
+    const clearWorkArea = vi.fn();
+    Object.assign(actions, { resetClipAttributes, clearWorkArea });
+    expect(press({ key: "≈", code: "KeyX", ctrlKey: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
+    press({ key: "x" });
+    expect(clearWorkArea).toHaveBeenCalledOnce();
+    expect(resetClipAttributes).not.toHaveBeenCalled();
   });
 
   it("shows all tracks on Windows Alt+V and leaves Option's √ unhandled", () => {

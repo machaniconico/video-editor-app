@@ -17,7 +17,10 @@ import { computeProjectStats } from "@/lib/project-stats";
 import { appendMarker, findAdjacentMarker, projectMarkers } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
-import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
+import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
+import {
+  availableResetCategories, copyClipAttributes, pasteAttributesToTracks, resetAttributesOnTracks, type CopiedClipAttributes,
+} from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
@@ -227,10 +230,12 @@ export default function EditorScreen() {
   const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [copiedAttributes, setCopiedAttributes] = useState<CopiedClipAttributes | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [selection, setSelection] = useState<TrackSelection | null>(null);
   useEffect(() => {
     setSelection(null);
+    setResetOpen(false);
     setPasteOpen(false);
   }, [state.openRevision]);
   useEffect(() => {
@@ -1479,7 +1484,9 @@ export default function EditorScreen() {
   };
   const handleJumpTimelineStart = () => seekToTimelineTime(0);
   const handleJumpTimelineEnd = () => seekToTimelineTime(timelineTotalDuration);
-  const selected = selection || isFullscreenPreview ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+  const selected = useMemo(() => selection || isFullscreenPreview ? null
+    : resolveSelectedClip(tracks, selectedClipId, selectedTrackId),
+    [selection, isFullscreenPreview, tracks, selectedClipId, selectedTrackId]);
   const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
     ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
   [activePanel, selectedClipId, selectedTrackId, tracks]);
@@ -1728,7 +1735,23 @@ export default function EditorScreen() {
     showToast(`${result.deletedCount}件をリップル削除しました`, "success");
   }
 
+  const resetSelection = useMemo<TrackSelection>(() => {
+    if (selection) return selection;
+    if (!selected || isTrackLocked(selected.track)) return new Map();
+    return new Map([[selected.track.id, new Set([selected.clip.id])]]);
+  }, [selection, selected]);
+  const resettableCategories = useMemo(() => availableResetCategories(tracks, resetSelection), [tracks, resetSelection]);
+
+  function handleOpenResetAttributes() {
+    if (selection ? count > 0 && !editableSelectedTracks.length : isTrackLocked(selected?.track)) {
+      return showToast("トラックがロックされています");
+    }
+    if (!resettableCategories.length) return showToast("リセットできる属性がありません");
+    setResetOpen(true);
+  }
+
   shortcutActions.current = project ? {
+    resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
@@ -1830,9 +1853,12 @@ export default function EditorScreen() {
   const selectedTracks = selection ? tracks.filter(track => selection.get(track.id)?.size) : [];
   const count = selectedTracks.reduce((sum, track) => sum + (selection?.get(track.id)?.size ?? 0), 0);
   // Video supports every category. The paste helper filters unsupported fields per destination.
-  const pasteTargets = filterEditableTracks(selectedTracks);
+  const editableSelectedTracks = filterEditableTracks(selectedTracks);
+  const editableSelectionCount = selection
+    ? editableSelectedTracks.reduce((sum, track) => sum + (selection.get(track.id)?.size ?? 0), 0)
+    : undefined;
   const pasteTrack = selection
-    ? pasteTargets.find(track => track.type === "video") ?? pasteTargets[0]
+    ? editableSelectedTracks.find(track => track.type === "video") ?? editableSelectedTracks[0]
     : isTrackLocked(clipTrack) ? undefined : clipTrack;
   function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
     if (!selectionOverride) return;
@@ -1853,12 +1879,25 @@ export default function EditorScreen() {
       <View accessibilityLiveRegion="polite" pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 9999 }}>
         <FeedbackToast message={message} onDismiss={dismissToast} />
       </View>
+      {resetOpen && (
+        <ResetAttributesModal
+          colors={colors}
+          availableCategories={resettableCategories}
+          selectionCount={editableSelectionCount}
+          targetLabel={selected?.clip.name}
+          onCancel={() => setResetOpen(false)}
+          onApply={categories => {
+            setResetOpen(false);
+            commitBatch((rows, ids) => resetAttributesOnTracks(rows, ids, categories), "属性リセット", resetSelection);
+          }}
+        />
+      )}
       {pasteOpen && copiedAttributes && pasteTrack && (
         <PasteAttributesModal
           colors={colors}
           copied={copiedAttributes}
           track={pasteTrack}
-          selectionCount={selection ? pasteTargets.reduce((sum, track) => sum + (selection.get(track.id)?.size ?? 0), 0) : undefined}
+          selectionCount={editableSelectionCount}
           onCancel={() => setPasteOpen(false)}
           onApply={(categories, others) => {
             setPasteOpen(false);
@@ -2069,6 +2108,7 @@ export default function EditorScreen() {
         onRippleDelete: () => handleRippleDelete(selection),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
+        onResetAttributes: handleOpenResetAttributes,
         onPaste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
       } : undefined}
       onNestCommit={commitNest}
@@ -2131,6 +2171,7 @@ export default function EditorScreen() {
         setCopiedAttributes(copyClipAttributes(maskClip));
         showToast("クリップの属性をコピーしました");
       },
+      reset: handleOpenResetAttributes,
       paste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
     },
     filter: {

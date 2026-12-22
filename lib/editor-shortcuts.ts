@@ -7,6 +7,7 @@ export interface EditorShortcutActions {
   markOut?: () => void;
   jumpWorkAreaIn?: () => void;
   jumpWorkAreaOut?: () => void;
+  resetClipAttributes?: () => void;
   clearWorkArea?: () => void;
   toggleWorkAreaLoop?: () => void;
   undo: () => void;
@@ -102,6 +103,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
@@ -164,8 +166,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
-  // Option can produce µ, ß, ¬ or √ instead of the letter on macOS.
-  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v" };
+  // Option can produce µ, ß, ¬, √ or ≈ instead of the letter on macOS.
+  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x" };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     return event.key.toLowerCase();
@@ -213,7 +215,9 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Ownership follows the physical key, so releasing only Cmd/Ctrl keeps a held Z owned.
   const onKeyUp = (event: KeyboardEvent) => {
-    ownedKeys.delete(shortcutKey(event));
+    // Option may already be up while keyup still reports the alternate symbol.
+    const letter = isApple && appleAltKeyMap[event.key];
+    ownedKeys.delete(letter || event.key.toLowerCase());
   };
   // Keys released while the window is in the background send no keyup.
   const onBlur = () => ownedKeys.clear();

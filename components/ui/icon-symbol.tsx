@@ -77,6 +77,7 @@ const MAPPING = {
   "mic": "mic",
   "circle.fill": "fiber-manual-record",
   "waveform.and.magnifyingglass": "audio-file",
+  "arrow.counterclockwise": "replay",
   "arrow.clockwise": "refresh",
   "sparkles": "auto-awesome",
   "face.smiling": "emoji-emotions",

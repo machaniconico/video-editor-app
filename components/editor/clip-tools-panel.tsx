@@ -38,7 +38,7 @@ type ClipToolsPanelProps = {
   colors: ThemeColorPalette;
   styles: ClipToolsPanelStyles;
   onApply: () => void;
-  attributes: { copy: () => void; paste?: () => void };
+  attributes: { copy: () => void; paste?: () => void; reset?: () => void };
   isLocked?: boolean;
   onUpdateClipMeta: (patch: ClipMetaPatch) => void;
   onSelectSameLabelColor?: (color: string) => void;
@@ -334,11 +334,12 @@ export function ClipToolsPanel({
           {([
             ["属性をコピー", "doc.on.doc", attributes.copy],
             ["属性をペースト…", "doc.on.clipboard", attributes.paste],
-          ] as const).map(([label, icon, action]) => (
-            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+            ["属性をリセット…", "arrow.counterclockwise", attributes.reset, "clip-reset-attributes"],
+          ] as const).map(([label, icon, action, testID]) => (
+            <Pressable key={label} testID={testID} accessibilityRole="button" accessibilityLabel={label}
               accessibilityState={{ disabled: !action }} disabled={!action} onPress={action}
               style={({ pressed }) => [styles.effectRow, {
-                minHeight: 44, flexGrow: 1, gap: 6, justifyContent: "center",
+                minHeight: 44, minWidth: 44, flexGrow: 1, gap: 6, justifyContent: "center",
                 borderColor: colors.border, opacity: !action ? 0.45 : pressed ? 0.7 : 1,
               }]}>
               <IconSymbol name={icon} size={17} color={accent} />

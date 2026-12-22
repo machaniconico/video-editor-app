@@ -1,3 +1,4 @@
+import { DEFAULT_DUCK_AMOUNT } from "./audio-pro";
 import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { compoundSpeedRange } from "./compound-clips";
@@ -17,6 +18,16 @@ const fields = {
 export type AttributeCategory = keyof typeof fields;
 type AttributeField = (typeof fields)[AttributeCategory][number];
 const categories = Object.keys(fields) as AttributeCategory[];
+
+export const ATTRIBUTE_CATEGORY_LABELS: Record<AttributeCategory, string> = {
+  speed: "速度・逆再生・静止",
+  audio: "音量・フェード・音声処理",
+  transition: "トランジション",
+  transform: "変形・クロップ・キーフレーム",
+  effects: "エフェクト・合成",
+  mask: "マスク",
+  color: "色補正",
+};
 
 export interface CopiedClipAttributes {
   clipId: string;
@@ -70,6 +81,13 @@ function fitKeys(keys: { time: number }[] | undefined, duration: number) {
   }
 }
 
+function fitAudio(next: TimelineClip, duration: number) {
+  const fade = normalizeAudioFade(next.audioFadeIn, next.audioFadeOut, 0, duration);
+  if (next.audioFadeIn !== undefined) next.audioFadeIn = fade?.inSec ?? 0;
+  if (next.audioFadeOut !== undefined) next.audioFadeOut = fade?.outSec ?? 0;
+  fitKeys(next.volumeKeyframes, duration);
+}
+
 export function applyClipAttributes(
   targetClip: TimelineClip, copied: CopiedClipAttributes, selectedCategories: readonly AttributeCategory[],
 ): TimelineClip {
@@ -92,10 +110,7 @@ export function applyClipAttributes(
   }
   const duration = clipTimelineDuration(next);
   if (selected.includes("audio")) {
-    const fade = normalizeAudioFade(next.audioFadeIn, next.audioFadeOut, 0, duration);
-    if (next.audioFadeIn !== undefined) next.audioFadeIn = fade?.inSec ?? 0;
-    if (next.audioFadeOut !== undefined) next.audioFadeOut = fade?.outSec ?? 0;
-    fitKeys(next.volumeKeyframes, duration);
+    fitAudio(next, duration);
   }
   if (selected.includes("transform")) fitKeys(next.keyframes, duration);
   if (selected.includes("mask")) next.masks?.forEach((mask) => fitKeys(mask.keyframes, duration));
@@ -109,6 +124,86 @@ export function pasteAttributesToTracks(
   tracks: readonly TimelineTrack[], targetClipIds: ReadonlySet<string>, copied: CopiedClipAttributes,
   selectedCategories: readonly AttributeCategory[],
 ): { tracks: TimelineTrack[]; updatedCount: number } {
+  return editAttributesOnTracks(tracks, targetClipIds, selectedCategories,
+    (clip, allowed) => applyClipAttributes(clip, copied, allowed));
+}
+
+function resetSpeed(clip: TimelineClip) {
+  if (!clip.compound) return 1;
+  const { min, max } = compoundSpeedRange(clip);
+  return Math.min(max, Math.max(min, 1));
+}
+
+export function hasResettableAttribute(clip: TimelineClip, category: AttributeCategory): boolean {
+  return fields[category].some(key => {
+    const value = clip[key];
+    if (value == null || value === false) return false;
+    if (Array.isArray(value)) return value.length > 0;
+    switch (key) {
+      case "speed": return value !== resetSpeed(clip);
+      case "volume": return value !== 1;
+      case "blendMode": return value !== "normal";
+      case "audioFadeIn":
+      case "audioFadeOut": return value !== 0;
+      case "autoDuckAmount": return value !== DEFAULT_DUCK_AMOUNT;
+      case "audioEq":
+      case "crop": return Object.values(value).some(n => n !== 0);
+      case "transition": return clip.transition?.type !== "none";
+      default: return true; // Includes a freeze at the first frame.
+    }
+  });
+}
+
+export function availableResetCategories(
+  tracks: readonly TimelineTrack[], selection: ReadonlyMap<string, ReadonlySet<string>>,
+): AttributeCategory[] {
+  const found = new Set<AttributeCategory>();
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size || isTrackLocked(track)) continue;
+    const allowed = categories.filter(key => supportsAttribute(track.type, key) && !found.has(key));
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      for (const key of allowed) if (hasResettableAttribute(clip, key)) found.add(key);
+    }
+  }
+  return categories.filter(key => found.has(key));
+}
+
+export function resetClipAttributes(clip: TimelineClip, selectedCategories: readonly AttributeCategory[]): TimelineClip {
+  const selected = selectedCategories.filter(key => hasResettableAttribute(clip, key));
+  if (!selected.length) return clip;
+  const next = { ...clip };
+  for (const category of selected) {
+    for (const key of fields[category]) {
+      if (key === "speed") next.speed = resetSpeed(clip);
+      else if (key === "volume") next.volume = 1;
+      else delete next[key];
+    }
+  }
+  if (selected.includes("speed")) {
+    const duration = clipTimelineDuration(next);
+    // fitKeys mutates its input. Keep the prior history entry intact.
+    if (next.volumeKeyframes) next.volumeKeyframes = clone(next.volumeKeyframes);
+    if (next.keyframes) next.keyframes = clone(next.keyframes);
+    if (next.masks) next.masks = clone(next.masks);
+    fitAudio(next, duration);
+    fitKeys(next.keyframes, duration);
+    next.masks?.forEach(mask => fitKeys(mask.keyframes, duration));
+  }
+  return next;
+}
+
+export function resetAttributesOnTracks(
+  tracks: readonly TimelineTrack[], targetClipIds: ReadonlySet<string>, selectedCategories: readonly AttributeCategory[],
+) {
+  return editAttributesOnTracks(tracks, targetClipIds, selectedCategories, resetClipAttributes);
+}
+
+function editAttributesOnTracks(
+  tracks: readonly TimelineTrack[], targetClipIds: ReadonlySet<string>, selectedCategories: readonly AttributeCategory[],
+  edit: (clip: TimelineClip, allowed: readonly AttributeCategory[]) => TimelineClip,
+) {
   let updatedCount = 0;
   const unchanged = { tracks: tracks as TimelineTrack[], updatedCount };
   if (!targetClipIds.size || !selectedCategories.length) return unchanged;
@@ -119,7 +214,7 @@ export function pasteAttributesToTracks(
     const before = updatedCount;
     const clips = track.clips.map((clip) => {
       if (!targetClipIds.has(clip.id)) return clip;
-      const next = applyClipAttributes(clip, copied, allowed);
+      const next = edit(clip, allowed);
       if (next !== clip) updatedCount++;
       return next;
     });
