@@ -23,7 +23,7 @@ import {
   resetAttributesOnTracks, supportsAttribute,
   type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
-import { resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
+import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
@@ -1946,6 +1946,28 @@ export default function EditorScreen() {
     showToast(`${updatedCount}件の速度を1.0xにリセットしました`, "success");
   }
 
+  function handleAdjustClipSpeed(delta: number) {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = adjustSelectionSpeed(tracks, targets, delta);
+    const { updatedCount, skippedLockedCount, lastSpeed } = result;
+    if (!updatedCount) {
+      if (skippedLockedCount && !tracks.some(track =>
+        !isTrackLocked(track) && track.clips.some(clip => targets.get(track.id)?.has(clip.id)),
+      )) {
+        return showToast("トラックがロックされています");
+      }
+      return showToast(delta > 0 ? "これ以上速くできません" : "これ以上遅くできません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : adjustSelectionSpeed(prev, targets, delta).tracks, "separate");
+    if (updatedCount === 1 && lastSpeed !== undefined) {
+      showToast(`速度を ${lastSpeed}x に変更しました`, "success");
+    } else {
+      const sign = delta > 0 ? "+" : "";
+      showToast(`${updatedCount}件の速度を ${sign}${delta}x 調整しました`, "success");
+    }
+  }
+
   const applyAudioReset = (result: TrackAudioResetResult, label: "ミュート" | "ソロ") => {
     const { changedCount, skippedLockedCount } = result;
     if (!changedCount) {
@@ -2063,6 +2085,8 @@ export default function EditorScreen() {
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
     resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
+    decreaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_STEP) : undefined,
+    increaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(CLIP_SPEED_STEP) : undefined,
     clearClipLabelColor: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(null),
     setClipLabelColor1: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(0),
     setClipLabelColor2: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(1),

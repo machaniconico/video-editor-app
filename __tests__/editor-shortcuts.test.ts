@@ -298,6 +298,10 @@ const shortcuts = [
   ["toggleClipReverse", { key: "R", shiftKey: true }],
   ["resetClipSpeed", { key: "r", altKey: true }],
   ["resetClipSpeed", { key: "®", altKey: true }],
+  ["decreaseClipSpeed", { key: "<" }],
+  ["decreaseClipSpeed", { key: "<", shiftKey: true }],
+  ["increaseClipSpeed", { key: ">" }],
+  ["increaseClipSpeed", { key: ">", shiftKey: true }],
   ["unmuteAllTracks", { key: "m", altKey: true }],
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
@@ -551,6 +555,35 @@ describe("extended editor shortcuts", () => {
       expect(resetClipSpeed).toHaveBeenCalledOnce();
     }
     expect(toggleClipReverse).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["MacIntel", { metaKey: true }],
+    ["Win32", { ctrlKey: true }],
+  ] as const)("keeps clip speed, clip selection and roll edit shortcuts distinct on %s", (platform, modifier) => {
+    const { press, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      decreaseClipSpeed: () => run("decrease"),
+      increaseClipSpeed: () => run("increase"),
+      selectPrevClip: () => run("previous"),
+      selectNextClip: () => run("next"),
+      rollEditCoarseBackward: () => run("roll backward"),
+      rollEditCoarseForward: () => run("roll forward"),
+    });
+
+    for (const event of [
+      { key: "<" }, { key: "<", shiftKey: true },
+      { key: ">" }, { key: ">", shiftKey: true },
+      { key: "," }, { key: "." },
+      { key: "<", ...modifier, altKey: true, shiftKey: true },
+      { key: ">", ...modifier, altKey: true, shiftKey: true },
+    ]) {
+      expect(press(event).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(run.mock.calls.flat()).toEqual([
+      "decrease", "decrease", "increase", "increase", "previous", "next", "roll backward", "roll forward",
+    ]);
   });
 
   it.each([

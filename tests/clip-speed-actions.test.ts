@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { resetSelectionSpeed, toggleClipsReverse, toggleSelectionReverse } from "../lib/clip-speed-actions";
+import {
+  adjustClipSpeedOnly, adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleClipsReverse, toggleSelectionReverse,
+} from "../lib/clip-speed-actions";
 import { compoundSpeedRange } from "../lib/compound-clips";
 
 function clip(id: string, isReversed?: boolean): TimelineClip {
@@ -80,6 +82,117 @@ describe("clip speed reset", () => {
     expect(result.tracks[1]).toBe(locked);
     expect(locked.clips[0].speed).toBe(2);
     expect(resetSelectionSpeed(result.tracks, selection).tracks).toBe(result.tracks);
+  });
+});
+
+describe("clip speed adjustment", () => {
+  it.each([[-CLIP_SPEED_STEP, 0.75], [CLIP_SPEED_STEP, 1.25]])("steps by %s", (delta, expected) => {
+    expect(adjustClipSpeedOnly(clip("a"), delta).speed).toBe(expected);
+  });
+
+  it.each([NaN, Infinity, 0, -1])("uses normal speed as the base for invalid speed %s", speed => {
+    expect(adjustClipSpeedOnly({ ...clip("a"), speed }, CLIP_SPEED_STEP).speed).toBe(1.25);
+  });
+
+  it("rounds the adjusted speed to two decimal places", () => {
+    expect(adjustClipSpeedOnly({ ...clip("a"), speed: 1.234 }, CLIP_SPEED_STEP).speed).toBe(1.48);
+  });
+
+  it.each([[0.3, -0.25, 0.25], [9.9, 0.25, 10]])(
+    "clamps from %s and preserves clip and track identity at the limit",
+    (speed, delta, limit) => {
+      const adjusted = adjustClipSpeedOnly({ ...clip("a"), speed }, delta);
+      expect(adjusted.speed).toBe(limit);
+      expect(adjustClipSpeedOnly(adjusted, delta)).toBe(adjusted);
+      const tracks = [track("first", [adjusted])];
+      const result = adjustSelectionSpeed(tracks, new Map([["first", new Set(["a"])]]), delta);
+      expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+      expect(result.tracks).toBe(tracks);
+    },
+  );
+
+  it.each([
+    [16, CLIP_SPEED_STEP, 10],
+    [0.0625, -CLIP_SPEED_STEP, 0.31],
+  ])("preserves out-of-range speed %s when nudged outward", (speed, delta, inwardSpeed) => {
+    const original = { ...clip("a"), speed };
+    const adjusted = adjustClipSpeedOnly(original, delta);
+
+    expect(adjusted).toBe(original);
+    expect(adjusted.speed).toBe(speed);
+    expect(adjustClipSpeedOnly(original, -delta).speed).toBe(inwardSpeed);
+  });
+
+  it("preserves a compound clip above its child-derived range when nudged faster", () => {
+    const original = { ...compoundClip("a"), speed: 1.25 };
+    const { max } = compoundSpeedRange(original);
+
+    expect(original.speed).toBeGreaterThan(max);
+    expect(adjustClipSpeedOnly(original, CLIP_SPEED_STEP)).toBe(original);
+    expect(adjustClipSpeedOnly(original, -CLIP_SPEED_STEP).speed).toBe(max);
+  });
+
+  it("clamps to both child-derived compound speed bounds", () => {
+    const original = {
+      ...clip("a"),
+      compound: {
+        label: "a",
+        clips: [{ ...clip("fast-child"), speed: 16 }, { ...clip("slow-child"), speed: 0.125 }],
+      },
+    };
+    expect(adjustClipSpeedOnly({ ...original, speed: 0.6 }, -CLIP_SPEED_STEP).speed).toBe(0.5);
+    const faster = adjustClipSpeedOnly({ ...original, speed: 0.9 }, CLIP_SPEED_STEP);
+    expect(faster.speed).toBe(1);
+    expect(faster.compound).toBe(original.compound);
+  });
+
+  it("clears variable speed and fits clip-local values without mutating the original", () => {
+    const original: TimelineClip = {
+      ...clip("a", true), speed: 1.75, freezeFrameAt: 4, audioFadeOut: 4,
+      speedRamp: { preset: "custom", points: [{ position: 0, speed: 0.5 }, { position: 1, speed: 1 }] },
+      speedCurve: { name: "custom", points: [] },
+      volumeKeyframes: [{ time: 4, volume: 0.5, easing: "linear" }],
+      keyframes: [{ id: "transform", time: 4, property: "x", value: 2, easing: "linear" }],
+    };
+    const snapshot = structuredClone(original);
+
+    expect(adjustClipSpeedOnly(original, CLIP_SPEED_STEP)).toMatchObject({
+      speed: 2, speedRamp: undefined, speedCurve: undefined, isReversed: true,
+      freezeFrameAt: 2.5, audioFadeOut: 2.5,
+      volumeKeyframes: [{ time: 2.5 }], keyframes: [{ time: 2.5 }],
+    });
+    expect(adjustClipSpeedOnly({ ...original, speed: 10 }, CLIP_SPEED_STEP)).toMatchObject({
+      speed: 10, speedRamp: undefined, speedCurve: undefined,
+    });
+    expect(original).toEqual(snapshot);
+  });
+
+  it("adjusts selected clips, reports the last changed speed and counts locked clips", () => {
+    const unselected = clip("unselected");
+    const locked = track("locked", [clip("a"), clip("b"), clip("c")], true);
+    const tracks = [track("first", [clip("a"), unselected]), track("second", [{ ...clip("b"), speed: 2 }]), locked];
+    const selection = new Map([["first", new Set(["a"])], ["second", new Set(["b"])], ["locked", new Set(["a", "b"])]]);
+
+    const result = adjustSelectionSpeed(tracks, selection, CLIP_SPEED_STEP);
+    expect(result).toMatchObject({ updatedCount: 2, skippedLockedCount: 2, lastSpeed: 2.25 });
+    expect(result.tracks[0].clips[0].speed).toBe(1.25);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(result.tracks[1].clips[0].speed).toBe(2.25);
+    expect(result.tracks[2]).toBe(locked);
+
+    const lockedOnly = adjustSelectionSpeed(tracks, new Map([["locked", new Set(["a"])]]), CLIP_SPEED_STEP);
+    expect(lockedOnly).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 1 });
+    expect(lockedOnly.tracks).toBe(tracks);
+  });
+
+  it.each([0, NaN, Infinity, -Infinity])("preserves clips and tracks for delta %s", delta => {
+    const original = clip("a");
+    const tracks = [track("first", [original]), track("locked", [clip("b")], true)];
+    const selection = new Map([["first", new Set(["a"])], ["locked", new Set(["b"])]]);
+    expect(adjustClipSpeedOnly(original, delta)).toBe(original);
+    const result = adjustSelectionSpeed(tracks, selection, delta);
+    expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+    expect(result.tracks).toBe(tracks);
   });
 });
 

@@ -36,6 +36,8 @@ export interface EditorShortcutActions {
   toggleFreezeFrame?: () => void;
   toggleClipReverse?: () => void;
   resetClipSpeed?: () => void;
+  decreaseClipSpeed?: () => void;
+  increaseClipSpeed?: () => void;
   clearClipLabelColor?: () => void;
   setClipLabelColor1?: () => void;
   setClipLabelColor2?: () => void;
@@ -174,6 +176,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
     binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
+    binding("decreaseClipSpeed", "選択クリップの速度を0.25x遅くする", ["<"]),
+    binding("increaseClipSpeed", "選択クリップの速度を0.25x速くする", [">"]),
     binding("clearClipLabelColor", "選択クリップの色ラベルを解除", ["0"], false, false, true),
     binding("setClipLabelColor1", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[0].label}`, ["1"], false, false, true),
     binding("setClipLabelColor2", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[1].label}`, ["2"], false, false, true),
@@ -254,7 +258,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
 
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
-const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", ";", "'"]);
+const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", ";", "'"]);
 const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
