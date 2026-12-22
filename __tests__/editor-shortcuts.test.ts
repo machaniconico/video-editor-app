@@ -403,6 +403,8 @@ const shortcuts = [
   ["selectActiveTrackClips", { key: "A", ctrlKey: true, shiftKey: true }],
   ["invertClipSelection", { key: "I", metaKey: true, shiftKey: true }],
   ["invertClipSelection", { key: "I", ctrlKey: true, shiftKey: true }],
+  ["selectSameLabelColorClips", { key: "C", altKey: true, shiftKey: true }],
+  ["selectSameLabelColorClips", { key: "Ç", altKey: true, shiftKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -658,6 +660,41 @@ describe("extended editor shortcuts", () => {
       label, keysApple: [`⌥${digit}`], keysOther: [`Alt+${digit}`], modifier: false, shift: false, alt: true,
     });
   });
+
+  it("lists the same color label selection shortcut on both platforms", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "selectSameLabelColorClips")).toMatchObject({
+      label: "同じ色ラベルのクリップを一括選択", keysApple: ["⌥⇧C"], keysOther: ["Alt+Shift+C"],
+    });
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", "Ç"],
+    ["Win32", "ctrlKey", "C"],
+  ] as const)("selects same color label clips once per press without other C actions on %s",
+    (platform, modifier, key) => {
+      const { press, release, actions } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, {
+        centerPlayhead: () => run("center"),
+        toggleFilterPanel: () => run("filter"),
+        copyClipAttributes: () => run("copy"),
+        selectSameLabelColorClips: () => run("select"),
+      });
+
+      expect(press({ key: "c" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "C", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "C", [modifier]: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      release("C");
+
+      const chord = { key, altKey: true, shiftKey: true };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(release(key).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual([["center"], ["filter"], ["copy"], ["select"]]);
+    },
+  );
 
   it.each([
     ["MacIntel", "metaKey", "ctrlKey", "√"],

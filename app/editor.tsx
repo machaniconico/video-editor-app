@@ -105,7 +105,7 @@ import {
   SLIP_STEP_SECONDS,
   type SlipCommand,
 } from "@/lib/timeline-slip";
-import { TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
+import { sanitizeClipLabelColor, TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
@@ -1952,6 +1952,26 @@ export default function EditorScreen() {
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
 
+  function handleSelectSameLabelColorFromSelection() {
+    if (!activeSelection?.size) return showToast("クリップを選択してください");
+
+    const colors = new Set<string>();
+    for (const track of tracks) {
+      const selectedIds = activeSelection.get(track.id);
+      if (!selectedIds?.size) continue;
+      for (const clip of track.clips) {
+        if (!selectedIds.has(clip.id)) continue;
+        const color = sanitizeClipLabelColor(clip.labelColor);
+        if (color) colors.add(color.toLowerCase());
+      }
+    }
+
+    const [color] = colors;
+    if (!color) return showToast("選択クリップに色ラベルが設定されていません");
+    if (colors.size > 1) return showToast("単一の色ラベルを持つクリップを選択してください");
+    handleSelectSameLabelColor(color);
+  }
+
   function handleAdjustClipVolume(delta: number) {
     if (!activeSelection) return showToast("クリップを選択してください");
     const apply = (rows: TimelineTrack[]) => batchAdjustTrackSelectionVolume(rows, activeSelection, delta);
@@ -2395,6 +2415,7 @@ export default function EditorScreen() {
     selectAllClips: handleSelectAllClips,
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
+    selectSameLabelColorClips: isFullscreenPreview ? undefined : handleSelectSameLabelColorFromSelection,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
