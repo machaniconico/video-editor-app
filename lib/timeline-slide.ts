@@ -9,14 +9,25 @@ import { rollClipsMeet, stepTimelineTime, timelineUlp } from "./timeline-roll";
 import { clipEndTimeForEdit as endOf, MAX_TIMELINE_SECONDS } from "./timeline-seek";
 import { collectSnapAnchors, type SnapPatch } from "./timeline-snap";
 
+/** Timeline seconds moved by one coarse keyboard step. */
+export const SLIDE_STEP_SECONDS = 0.5;
+
 const MIN_TRIM_SECONDS = 0.5;
 const MIN_NORMAL = 2 ** -1022;
 const SNAP_DISTANCE_PX = 8;
 const SNAP_MAX_SECONDS = 0.25;
+const MIN_KEYBOARD_SLIDE_SECONDS = 1e-9;
 
 type SlideClip = Readonly<Pick<TimelineClip, "id" | "sourceUri" | "duration" | "trimStart" | "trimEnd" | "speed" | "timelineOffset" | "speedRamp">>;
 
 export type SlideBlockReason = "invalid" | "locked" | "overlap" | "unsupported";
+
+export const SLIDE_BLOCK_MESSAGES: Readonly<Record<SlideBlockReason, string>> = {
+  locked: "トラックがロックされているためスライドできません",
+  overlap: "クリップが重なっているためスライドできません",
+  unsupported: "逆再生・静止・速度カーブのあるクリップはスライドできません",
+  invalid: "クリップの範囲または速度が不正なためスライドできません",
+};
 
 /** Geometry and source bounds frozen at the start of a slide. */
 export interface SlideSession {
@@ -322,6 +333,25 @@ export function projectSlide(
     return patches;
   }
   return null;
+}
+
+/** Plan an unsnapped keyboard step, ignoring sub-nanosecond moves at a limit. */
+export function planKeyboardSlide(
+  tracks: readonly TimelineTrack[],
+  trackId: string,
+  clipId: string,
+  deltaSeconds: number,
+): { ok: true; command: SlideCommand } | { ok: false; reason: SlideBlockReason | "limit" } {
+  const started = beginSlide(tracks, trackId, clipId);
+  if (!started.ok) return started;
+
+  const { session } = started;
+  const timelineOffset = projectSlide(session, deltaSeconds)?.get(clipId)?.timelineOffset;
+  if (timelineOffset === undefined ||
+    Math.abs(timelineOffset - session.target.timelineOffset) < MIN_KEYBOARD_SLIDE_SECONDS) {
+    return { ok: false, reason: "limit" };
+  }
+  return { ok: true, command: { session, timelineOffset } };
 }
 
 /** Apply the projected position to the latest tracks. Stale and no-op commands preserve identity. */

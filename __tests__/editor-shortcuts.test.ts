@@ -358,6 +358,10 @@ const shortcuts = [
   ["slipClipFrameForward", { key: "]", altKey: true }],
   ["slipClipCoarseBackward", { key: "[", altKey: true, shiftKey: true }],
   ["slipClipCoarseForward", { key: "]", altKey: true, shiftKey: true }],
+  ["slideClipFrameBackward", { key: "[", metaKey: true, altKey: true }],
+  ["slideClipFrameForward", { key: "]", metaKey: true, altKey: true }],
+  ["slideClipCoarseBackward", { key: "[", metaKey: true, altKey: true, shiftKey: true }],
+  ["slideClipCoarseForward", { key: "]", metaKey: true, altKey: true, shiftKey: true }],
   ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
   ["nudgeClipFrameForward", { key: "ArrowRight", altKey: true }],
   ["nudgeClipCoarseBackward", { key: "ArrowLeft", altKey: true, shiftKey: true }],
@@ -985,13 +989,19 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["[", "{", "“", "”", "slipClipFrameBackward", "slipClipCoarseBackward", "alignClipStartToPlayhead", "jumpSelectedClipStart"],
-    ["]", "}", "‘", "’", "slipClipFrameForward", "slipClipCoarseForward", "alignClipEndToPlayhead", "jumpSelectedClipEnd"],
-  ] as const)("uses Alt with %s for slip and preserves alignment and seeking", (bracket, brace, fineQuote, coarseQuote, fineId, coarseId, alignId, jumpId) => {
+    ["[", "{", "“", "”", "slipClipFrameBackward", "slipClipCoarseBackward",
+      "alignClipStartToPlayhead", "jumpSelectedClipStart", "slideClipFrameBackward", "slideClipCoarseBackward"],
+    ["]", "}", "‘", "’", "slipClipFrameForward", "slipClipCoarseForward",
+      "alignClipEndToPlayhead", "jumpSelectedClipEnd", "slideClipFrameForward", "slideClipCoarseForward"],
+  ] as const)("keeps %s chords for alignment, seeking, slip and slide distinct", (
+    bracket, brace, fineQuote, coarseQuote, fineId, coarseId, alignId, jumpId, slideFineId, slideCoarseId,
+  ) => {
     for (const [platform, fineKey, coarseKey] of [["MacIntel", fineQuote, coarseQuote], ["Win32", bracket, brace], ["Linux", bracket, brace]]) {
       const { actions, press, release } = setup({ platform });
       const run = vi.fn();
-      for (const id of [fineId, coarseId, alignId, jumpId]) Object.assign(actions, { [id]: () => run(id) });
+      for (const id of [fineId, coarseId, alignId, jumpId, slideFineId, slideCoarseId]) {
+        Object.assign(actions, { [id]: () => run(id) });
+      }
 
       expect(press({ key: bracket }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: brace }).preventDefault).toHaveBeenCalledOnce();
@@ -1002,8 +1012,25 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...coarseChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
       release(coarseKey);
       expect(press({ ...coarseChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
-      expect(run.mock.calls).toEqual([[alignId], [jumpId], [jumpId], [fineId], [coarseId]]);
+
+      const modifier = platform === "MacIntel" ? "metaKey" : "ctrlKey";
+      expect(press({ key: fineKey, altKey: true, [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...coarseChord, [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([[alignId], [jumpId], [jumpId], [fineId], [coarseId], [slideFineId], [slideCoarseId]]);
     }
+  });
+
+  it.each([
+    ["slideClipFrameBackward", "選択クリップを1フレーム左へスライド", "[", false],
+    ["slideClipFrameForward", "選択クリップを1フレーム右へスライド", "]", false],
+    ["slideClipCoarseBackward", "選択クリップを0.5秒左へスライド", "[", true],
+    ["slideClipCoarseForward", "選択クリップを0.5秒右へスライド", "]", true],
+  ] as const)("lists %s in editing with both platform labels", (id, label, key, shift) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌘⌥${shift ? "⇧" : ""}${key}`], keysOther: [`Ctrl+Alt+${shift ? "Shift+" : ""}${key}`],
+      modifier: true, shift, alt: true,
+    });
   });
 
   it.each([

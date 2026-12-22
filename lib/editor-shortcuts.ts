@@ -77,6 +77,10 @@ export interface EditorShortcutActions {
   slipClipFrameForward?: () => void;
   slipClipCoarseBackward?: () => void;
   slipClipCoarseForward?: () => void;
+  slideClipFrameBackward?: () => void;
+  slideClipFrameForward?: () => void;
+  slideClipCoarseBackward?: () => void;
+  slideClipCoarseForward?: () => void;
   nudgeClipFrameBackward?: () => void;
   nudgeClipFrameForward?: () => void;
   nudgeClipCoarseBackward?: () => void;
@@ -197,6 +201,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("slipClipFrameForward", "選択クリップを1フレーム後へスリップ", ["]"], false, false, true),
     binding("slipClipCoarseBackward", "選択クリップを0.5秒前へスリップ", ["["], false, true, true),
     binding("slipClipCoarseForward", "選択クリップを0.5秒後へスリップ", ["]"], false, true, true),
+    binding("slideClipFrameBackward", "選択クリップを1フレーム左へスライド", ["["], true, false, true),
+    binding("slideClipFrameForward", "選択クリップを1フレーム右へスライド", ["]"], true, false, true),
+    binding("slideClipCoarseBackward", "選択クリップを0.5秒左へスライド", ["["], true, true, true),
+    binding("slideClipCoarseForward", "選択クリップを0.5秒右へスライド", ["]"], true, true, true),
     binding("nudgeClipFrameBackward", "選択クリップを1フレーム左へ移動", ["ArrowLeft"], false, false, true),
     binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
     binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),

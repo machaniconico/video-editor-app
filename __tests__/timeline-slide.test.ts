@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import { buildSyncPayload, pickSyncFields } from "../lib/editor-sync";
+import { frameNudgeStep } from "../lib/clip-nudge";
 import { rollClipsMeet } from "../lib/timeline-roll";
 import { MAX_TIMELINE_SECONDS } from "../lib/timeline-seek";
 import {
+  SLIDE_BLOCK_MESSAGES,
+  SLIDE_STEP_SECONDS,
   applySlide,
   beginSlide,
   collectSlideAnchors,
   isSlideCurrent,
+  planKeyboardSlide,
   projectSlide,
   type SlideCommand,
 } from "../lib/timeline-slide";
@@ -48,6 +52,68 @@ function commandAt(tracks: TimelineTrack[], delta: number): SlideCommand {
 
 const find = (tracks: TimelineTrack[], id: string) => tracks[0].clips.find((item) => item.id === id)!;
 const end = (item: TimelineClip) => item.timelineOffset + (item.trimEnd - item.trimStart) / item.speed;
+const frameStep = frameNudgeStep(30);
+
+describe("keyboard slide steps", () => {
+  it("blocks a fourth left step after moving three frames from 0.1 seconds", () => {
+    let tracks = [track([clip("c", 0.1)])];
+    for (let step = 1; step <= 3; step++) {
+      const plan = planKeyboardSlide(tracks, "main", "c", -1 / 30);
+      if (!plan.ok) throw new Error(`Slide blocked on step ${step}: ${plan.reason}`);
+      tracks = applySlide(tracks, plan.command);
+      expect(find(tracks, "c").timelineOffset).toBeCloseTo(0.1 - step / 30, 12);
+    }
+
+    expect(planKeyboardSlide(tracks, "main", "c", -1 / 30)).toEqual({ ok: false, reason: "limit" });
+  });
+
+  it("shares messages for each blocked slide reason", () => {
+    expect(SLIDE_BLOCK_MESSAGES).toEqual({
+      locked: "トラックがロックされているためスライドできません",
+      overlap: "クリップが重なっているためスライドできません",
+      unsupported: "逆再生・静止・速度カーブのあるクリップはスライドできません",
+      invalid: "クリップの範囲または速度が不正なためスライドできません",
+    });
+  });
+
+  it.each([
+    [-frameStep, -1 / 30],
+    [frameStep, 1 / 30],
+    [-SLIDE_STEP_SECONDS, -0.5],
+    [SLIDE_STEP_SECONDS, 0.5],
+  ])("slides by an unsnapped %s seconds", (step, delta) => {
+    const tracks = fixture();
+    const command = commandAt(tracks, step);
+    const next = applySlide(tracks, command);
+    expect(find(next, "c")).toEqual({ ...find(tracks, "c"), timelineOffset: command.timelineOffset });
+    expect(command.timelineOffset).toBeCloseTo(5 + delta, 12);
+    expect(find(next, "a").trimEnd).toBeCloseTo(6 + delta * 2, 12);
+    expect(find(next, "b").trimStart).toBeCloseTo(1 + delta * 0.5, 12);
+    expect(end(find(next, "b"))).toBe(end(find(tracks, "b")));
+  });
+
+  it("moves one frame even when the drag projection would snap back", () => {
+    const session = sessionOf(fixture());
+    expect(projectSlide(session, frameStep, { anchors: [5], pixelsPerSecond: 40 })).toBeNull();
+    expect(projectSlide(session, frameStep)?.get("c")?.timelineOffset).toBeCloseTo(5 + 1 / 30, 12);
+  });
+
+  it("clamps a coarse step at a gap edge without trimming the neighbour", () => {
+    const tracks = [track([clip("a", 0), clip("c", 4.25)])];
+    const next = applySlide(tracks, commandAt(tracks, -SLIDE_STEP_SECONDS));
+    expect(find(next, "c").timelineOffset).toBe(4);
+    expect(find(next, "a")).toBe(find(tracks, "a"));
+  });
+
+  it("clamps a coarse step at a touching neighbour's source limit and blocks further movement", () => {
+    const tracks = fixture();
+    find(tracks, "a").duration = 6.5;
+    const next = applySlide(tracks, commandAt(tracks, SLIDE_STEP_SECONDS));
+    expect(find(next, "c").timelineOffset).toBe(5.25);
+    expect(find(next, "a").trimEnd).toBe(6.5);
+    expect(projectSlide(sessionOf(next), frameStep)).toBeNull();
+  });
+});
 
 describe("slide with adjacent clips", () => {
   it.each([
@@ -413,5 +479,29 @@ describe("slide snapping and history", () => {
     const redone = editorReducer(undone, { type: "REDO" });
     expect(redone.currentProject?.tracks).toBe(next);
     expect(redone.currentProject?.trimStart).toBe(find(next, "b").trimStart);
+  });
+
+  it("undoes two consecutive frame steps one at a time", () => {
+    const tracks = fixture();
+    const project = { id: "p", tracks } as VideoProject;
+    const baseline = pickSyncFields({ tracks, textOverlays: [], stickers: [], beatMarkers: [], markers: [] });
+    const state: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, past: [], future: [], lastSyncAt: Date.now(),
+      isLoading: false, activePanel: "none", historyRevision: 0, openRevision: 0, projectsRevision: 0,
+    };
+    const first = applySlide(tracks, commandAt(tracks, frameStep));
+    const second = applySlide(first, commandAt(first, frameStep));
+    const firstFields = { ...baseline, tracks: first };
+    const firstEdit = editorReducer(state, {
+      type: "SYNC_CURRENT_PROJECT", payload: buildSyncPayload(firstFields, baseline)!,
+    });
+    const secondEdit = editorReducer(firstEdit, {
+      type: "SYNC_CURRENT_PROJECT", payload: buildSyncPayload({ ...baseline, tracks: second }, firstFields)!,
+    });
+    expect(secondEdit.past).toHaveLength(2);
+    expect(secondEdit.currentProject?.tracks).toBe(second);
+    const undone = editorReducer(secondEdit, { type: "UNDO" });
+    expect(undone.currentProject?.tracks).toBe(first);
+    expect(editorReducer(undone, { type: "UNDO" }).currentProject?.tracks).toBe(tracks);
   });
 });

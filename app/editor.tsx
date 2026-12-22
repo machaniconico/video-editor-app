@@ -119,7 +119,7 @@ import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
-import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
+import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
@@ -1057,10 +1057,11 @@ export default function EditorScreen() {
 
   const commitSlide = useCallback((command: SlideCommand) => {
     const current = latestLocal.current;
-    if (!project || !current) return;
+    if (!project || !current) return false;
     const next = applySlide(current.tracks, command);
-    if (next === current.tracks) return;
+    if (next === current.tracks) return false;
     commitLiveEdit(current, { tracks: next });
+    return true;
   }, [commitLiveEdit, project]);
 
   const previewWidthRef = useRef(0);
@@ -1535,6 +1536,20 @@ export default function EditorScreen() {
     const { trimStart, trimEnd } = resolveSelectedClip(nextTracks, clip.id, track.id)!.clip;
     commitSlip(command);
     showToast(`スリップしました（${trimStart.toFixed(2)}s - ${trimEnd.toFixed(2)}s）`, "success");
+  };
+  const handleSlideClip = (deltaSeconds: number) => {
+    if (selection) return showToast("クリップを1つ選択してください");
+    if (!selected) return showToast("クリップを選択してください");
+
+    const current = latestLocal.current;
+    if (!project || !current) return;
+    const { track, clip } = selected;
+    const plan = planKeyboardSlide(current.tracks, track.id, clip.id, deltaSeconds);
+    if (!plan.ok) {
+      return showToast(plan.reason === "limit" ? "これ以上スライドできません" : SLIDE_BLOCK_MESSAGES[plan.reason]);
+    }
+    if (!commitSlide(plan.command)) return showToast("これ以上スライドできません");
+    showToast(`${plan.command.timelineOffset.toFixed(2)}s へスライドしました`, "success");
   };
   const handleNudgeClip = (deltaSeconds: number) => {
     if (!selected || !selectedClipId) return;
@@ -2069,6 +2084,10 @@ export default function EditorScreen() {
     slipClipFrameForward: isFullscreenPreview ? undefined : () => handleSlipClip(nudgeFrameStepSec),
     slipClipCoarseBackward: isFullscreenPreview ? undefined : () => handleSlipClip(-SLIP_STEP_SECONDS),
     slipClipCoarseForward: isFullscreenPreview ? undefined : () => handleSlipClip(SLIP_STEP_SECONDS),
+    slideClipFrameBackward: isFullscreenPreview ? undefined : () => handleSlideClip(-nudgeFrameStepSec),
+    slideClipFrameForward: isFullscreenPreview ? undefined : () => handleSlideClip(nudgeFrameStepSec),
+    slideClipCoarseBackward: isFullscreenPreview ? undefined : () => handleSlideClip(-SLIDE_STEP_SECONDS),
+    slideClipCoarseForward: isFullscreenPreview ? undefined : () => handleSlideClip(SLIDE_STEP_SECONDS),
     nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
     nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,

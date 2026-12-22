@@ -92,6 +92,7 @@ import {
   type SlipSnapshot,
 } from "@/lib/timeline-slip";
 import {
+  SLIDE_BLOCK_MESSAGES,
   applySlide,
   beginSlide,
   collectSlideAnchors,
@@ -217,12 +218,6 @@ const ROLL_REJECTION_MESSAGES: Record<RollRejection, string> = {
   invalid: "ロールできません: クリップの範囲または速度が不正です",
 };
 const ROLL_STALE_MESSAGE = "ロールを取り消しました: クリップが変更されました";
-const SLIDE_BLOCK_MESSAGES: Record<SlideBlockReason, string> = {
-  locked: "トラックがロックされているためスライドできません",
-  overlap: "クリップが重なっているためスライドできません",
-  unsupported: "逆再生・静止・速度カーブのあるクリップはスライドできません",
-  invalid: "クリップの範囲または速度が不正なためスライドできません",
-};
 const SLIDE_STALE_MESSAGE = "タイムラインが変わったためスライドを中止しました";
 const MULTI_TOUCH_CANCEL_MESSAGE = "2本目の指が触れたためトリムを取り消しました";
 // In slip and slide modes the trim handles stay visible (dimmed) but take no input
