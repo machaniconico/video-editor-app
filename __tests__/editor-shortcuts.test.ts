@@ -397,6 +397,8 @@ const shortcuts = [
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
   ["addAdjustmentLayer", { key: "y" }],
   ["addAdjustmentLayer", { key: "Y" }],
+  ["toggleTransformKeyframeAtPlayhead", { key: "k", altKey: true }],
+  ["toggleTransformKeyframeAtPlayhead", { key: "˚", altKey: true }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["nudgeClipVolumeUp", { key: "≠", altKey: true }],
   ["nudgeClipVolumeDown", { key: "–", altKey: true }],
@@ -1041,6 +1043,38 @@ describe("extended editor shortcuts", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "addAdjustmentLayer")).toMatchObject({
       label: "調整レイヤーを追加", keysApple: ["Y"], keysOther: ["Y"],
+    });
+  });
+
+  it.each([
+    ["MacIntel", "˚", "metaKey"], ["Win32", "k", "ctrlKey"], ["Linux", "k", "ctrlKey"],
+  ])("keeps the transform keyframe, shuttle stop and timeline index shortcuts distinct on %s", (platform, key, modifier) => {
+    const { press, release, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      toggleTransformKeyframeAtPlayhead: () => run("toggle"),
+      shuttleStop: () => run("stop"),
+      openTimelineIndex: () => run("index"),
+    });
+    const chord = { key, altKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release(key);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    if (platform !== "MacIntel") expect(press({ key: "˚", altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: "k" }).preventDefault).toHaveBeenCalledOnce();
+    release("k");
+    expect(press({ key: "k", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([["toggle"], ["stop"], ["index"]]);
+  });
+
+  it("displays the transform keyframe shortcut in editing for both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "toggleTransformKeyframeAtPlayhead")).toMatchObject({
+      label: "再生位置のキーフレームを追加／削除", keysApple: ["⌥K"], keysOther: ["Alt+K"],
+      modifier: false, shift: false, alt: true,
     });
   });
 

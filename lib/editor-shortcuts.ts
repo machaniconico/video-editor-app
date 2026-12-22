@@ -79,6 +79,7 @@ export interface EditorShortcutActions {
   addMarker?: () => void;
   deleteMarkerAtPlayhead?: () => void;
   addAdjustmentLayer?: () => void;
+  toggleTransformKeyframeAtPlayhead?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
   swapClipPrev?: () => void;
@@ -229,6 +230,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),
+    binding("toggleTransformKeyframeAtPlayhead", "再生位置のキーフレームを追加／削除", ["K"], false, false, true),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
     binding("swapClipPrev", "選択クリップを前のクリップと入替", [","], false, false, true),
@@ -313,7 +315,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g",
-    "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
+    "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "≠": "=", "–": "-", "±": "=", "—": "-",

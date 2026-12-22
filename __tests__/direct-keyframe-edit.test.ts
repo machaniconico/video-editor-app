@@ -16,6 +16,7 @@ import {
   pixelToTimeValue,
   sampleKeyframeCurve,
   timeValueToPixel,
+  toggleClipTransformKeyframeAtPlayhead,
   upsertVisibleVolumeKeyframe,
   type PlotBounds,
 } from "../lib/direct-keyframe-edit";
@@ -65,6 +66,130 @@ function keyframedClip(id: string, times: number[], overrides: Partial<TimelineC
 function keyframeTrack(id: string, clips: TimelineClip[], isHidden = false): TimelineTrack {
   return { id, clips, isHidden, type: "video", label: id, isMuted: false, isSolo: false, volume: 1, color: "#fff" };
 }
+
+describe("toggleClipTransformKeyframeAtPlayhead", () => {
+  it("adds all five default transform values at the clip-local time and updates only the target clip", () => {
+    const clip = keyframedClip("clip", [], { timelineOffset: 10, keyframes: undefined, volumeKeyframes: [vol(1, 0.5)] });
+    const sibling = keyframedClip("sibling", []);
+    const otherTrack = keyframeTrack("other", [keyframedClip("clip", [1])]);
+    const tracks = [otherTrack, keyframeTrack("target", [sibling, clip])];
+
+    const result = toggleClipTransformKeyframeAtPlayhead(tracks, "target", "clip", 11.25, { idPrefix: "test" });
+    expect(result).toMatchObject({ ok: true, action: "added", localTime: 1.25, affectedCount: 5 });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.tracks[0]).toBe(otherTrack);
+    expect(result.tracks[1].clips[0]).toBe(sibling);
+    expect(result.tracks[1].clips[1]).toEqual({
+      ...clip,
+      keyframes: [["x", 0], ["y", 0], ["scale", 100], ["rotation", 0], ["opacity", 100]].map(([property, value], index) => ({
+        id: `test_${property}_${index}`, time: 1.25, property, value, easing: "ease-in-out",
+      })),
+    });
+    expect(tracks[1].clips[1].keyframes).toBeUndefined();
+  });
+
+  it("interpolates active properties in canonical order and removes only nearby keyframes on the next toggle", () => {
+    const opacityEnd = kf("opacity-end", 2, 100, { easing: "ease-in" });
+    const opacityStart = kf("opacity-start", 0, 20);
+    const scaleStart = kf("scale-start", 0, 100, { property: "scale" });
+    const scaleEnd = kf("scale-end", 2, 180, { property: "scale" });
+    const clip = keyframedClip("clip", [], { keyframes: [opacityEnd, opacityStart, scaleStart, scaleEnd] });
+    const tracks = [keyframeTrack("track", [clip])];
+    const added = toggleClipTransformKeyframeAtPlayhead(tracks, "track", "clip", 1, { idPrefix: "test" });
+    expect(added).toMatchObject({ ok: true, action: "added", localTime: 1, affectedCount: 2 });
+    if (!added.ok) throw new Error(added.reason);
+    expect(added.tracks[0].clips[0].keyframes).toEqual([
+      opacityStart, scaleStart,
+      kf("test_scale_0", 1, 140, { property: "scale", easing: "ease-in-out" }),
+      kf("test_opacity_1", 1, 40, { easing: "ease-in-out" }),
+      opacityEnd, scaleEnd,
+    ]);
+
+    const removed = toggleClipTransformKeyframeAtPlayhead(added.tracks, "track", "clip", 1.004);
+    expect(removed).toMatchObject({ ok: true, action: "removed", localTime: 1.004, affectedCount: 2 });
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.tracks[0].clips[0].keyframes).toEqual([opacityStart, scaleStart, opacityEnd, scaleEnd]);
+  });
+
+  it.each([
+    undefined,
+    { epsilon: 0.005 },
+  ])("removes a keyframe at the 5 ms boundary with options %j", (options) => {
+    const clip = keyframedClip("clip", [1], { timelineOffset: 10 });
+    const tracks = [keyframeTrack("track", [clip])];
+
+    const result = toggleClipTransformKeyframeAtPlayhead(tracks, "track", "clip", 11.005, options);
+    expect(result).toMatchObject({ ok: true, action: "removed", affectedCount: 1 });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.tracks[0].clips[0].keyframes).toEqual([]);
+  });
+
+  it("keeps a hidden keyframe when toggling at the trim end", () => {
+    const hidden = kf("hidden", 2.003, 40, { property: "x" });
+    const clip = keyframedClip("clip", [], { duration: 2, trimEnd: 2, timelineOffset: 10, keyframes: [hidden] });
+    const tracks = [keyframeTrack("track", [clip])];
+    const currentTime = clip.timelineOffset + 2;
+
+    const added = toggleClipTransformKeyframeAtPlayhead(tracks, "track", "clip", currentTime);
+    expect(added).toMatchObject({ ok: true, action: "added", localTime: 2, affectedCount: 5 });
+    if (!added.ok) throw new Error(added.reason);
+    const keys = added.tracks[0].clips[0].keyframes ?? [];
+    expect(keys.slice(0, 5).map(({ property, time }) => ({ property, time })))
+      .toEqual(["x", "y", "scale", "rotation", "opacity"].map((property) => ({ property, time: 2 })));
+    expect(keys[5]).toBe(hidden);
+
+    const removed = toggleClipTransformKeyframeAtPlayhead(added.tracks, "track", "clip", currentTime);
+    expect(removed).toMatchObject({ ok: true, action: "removed", affectedCount: 5 });
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.tracks[0].clips[0].keyframes).toEqual([hidden]);
+  });
+
+  it.each([
+    [{}, {}, "wrong-track", "clip", 1, "missing"],
+    [{}, {}, "track", "wrong-clip", 1, "missing"],
+    [{ isLocked: true }, {}, "track", "clip", 1, "locked"],
+    [{ type: "audio" }, {}, "track", "clip", 1, "unsupported"],
+    [{}, { compound: { label: "Compound", clips: [] } }, "track", "clip", 1, "unsupported"],
+    [{}, { timelineOffset: 2 }, "track", "clip", 1, "out-of-range"],
+    [{}, { speed: 2 }, "track", "clip", 2.001, "out-of-range"],
+    [{}, { trimEnd: 0 }, "track", "clip", 0, "out-of-range"],
+    [{}, { timelineOffset: Infinity }, "track", "clip", 1, "out-of-range"],
+    [{}, {}, "track", "clip", NaN, "out-of-range"],
+  ] satisfies [Partial<TimelineTrack>, Partial<TimelineClip>, string, string, number, string][])("rejects track %j and clip %j at %s/%s time %s with %s", (trackPatch, clipPatch, trackId, clipId, time, reason) => {
+    const tracks = [{ ...keyframeTrack("track", [keyframedClip("clip", [], clipPatch)]), ...trackPatch }];
+    expect(toggleClipTransformKeyframeAtPlayhead(tracks, trackId, clipId, time)).toEqual({ ok: false, reason });
+  });
+
+  it.each([[10 - 1e-12, 0], [12 + 1e-12, 2]])("clamps roundoff at timeline time %s to %s", (time, boundary) => {
+    const tracks = [keyframeTrack("track", [keyframedClip("clip", [], { timelineOffset: 10, speed: 2 })])];
+    const result = toggleClipTransformKeyframeAtPlayhead(tracks, "track", "clip", time);
+    expect(result).toMatchObject({ ok: true, action: "added", localTime: boundary });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.tracks[0].clips[0].keyframes?.map((keyframe) => keyframe.time)).toEqual(Array(5).fill(boundary));
+  });
+
+  it("assigns a distinct ID if a keyframe has already moved away from its original time", () => {
+    const existing = kf("kf_clip_1_opacity_0", 2, 50);
+    const clip = keyframedClip("clip", [], { keyframes: [existing] });
+    const result = toggleClipTransformKeyframeAtPlayhead([keyframeTrack("track", [clip])], "track", "clip", 1);
+    expect(result).toMatchObject({ ok: true, action: "added", affectedCount: 1 });
+    if (!result.ok) throw new Error(result.reason);
+    const keys = result.tracks[0].clips[0].keyframes!;
+    expect(keys[0].id).not.toBe(existing.id);
+    expect(keys[1]).toBe(existing);
+  });
+
+  it("ignores malformed persisted entries and uses only valid properties when choosing what to add", () => {
+    const unknownProperty = { ...kf("unknown", 0, 7), property: "unknown" };
+    const keyframes = [null, false, "str", {}, { time: "1" }, { time: NaN }, { time: Infinity }, unknownProperty];
+    const clip = keyframedClip("clip", [], { keyframes: keyframes as unknown as Keyframe[] });
+    const result = toggleClipTransformKeyframeAtPlayhead([keyframeTrack("track", [clip])], "track", "clip", 1);
+    expect(result).toMatchObject({ ok: true, action: "added", affectedCount: 5 });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.tracks[0].clips[0].keyframes?.map((keyframe) => keyframe.property))
+      .toEqual(["unknown", "x", "y", "scale", "rotation", "opacity"]);
+  });
+});
 
 describe("collectClipKeyframeTimelineTimes", () => {
   it("combines transform, volume and multiple masks in ascending timeline order without duplicates", () => {

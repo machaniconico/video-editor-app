@@ -14,7 +14,7 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
-import { findAdjacentKeyframeTime } from "@/lib/direct-keyframe-edit";
+import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
 import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
@@ -1608,6 +1608,33 @@ export default function EditorScreen() {
   const selected = useMemo(() => selection || isFullscreenPreview ? null
     : resolveSelectedClip(tracks, selectedClipId, selectedTrackId),
     [selection, isFullscreenPreview, tracks, selectedClipId, selectedTrackId]);
+  const handleToggleKeyframeAtPlayhead = () => {
+    if (selection) return showToast("クリップを1つ選択してください");
+    if (!selected) return showToast("クリップを選択してください");
+
+    const { track, clip } = selected;
+    const result = toggleClipTransformKeyframeAtPlayhead(tracks, track.id, clip.id, currentPlaybackTime);
+    if (!result.ok) {
+      const messages = {
+        locked: "トラックがロックされています",
+        unsupported: "映像クリップのみキーフレームを編集できます",
+        "out-of-range": "再生位置が選択クリップの範囲外です",
+        missing: "クリップが見つかりません",
+      };
+      return showToast(messages[result.reason]);
+    }
+
+    setTracks(prev => {
+      if (prev === tracks) return result.tracks;
+      const next = toggleClipTransformKeyframeAtPlayhead(prev, track.id, clip.id, currentPlaybackTime);
+      return next.ok ? next.tracks : prev;
+    }, "separate");
+    void Haptics.selectionAsync();
+    const seconds = result.localTime.toFixed(2);
+    showToast(result.action === "added"
+      ? `キーフレームを追加しました（${seconds}s）`
+      : `キーフレームを削除しました（${seconds}s）`, "success");
+  };
   const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
     ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
   [activePanel, selectedClipId, selectedTrackId, tracks]);
@@ -2328,6 +2355,7 @@ export default function EditorScreen() {
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     addAdjustmentLayer: isFullscreenPreview ? undefined : handleAddAdjustmentLayer,
+    toggleTransformKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleKeyframeAtPlayhead,
     deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);

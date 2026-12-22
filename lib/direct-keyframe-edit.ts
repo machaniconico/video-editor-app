@@ -11,12 +11,14 @@ import {
   VOLUME_KEYFRAME_SNAP_SEC,
   type VolumeKeyframe,
 } from "./audio-volume-keyframes";
+import { isCompoundClip } from "./compound-clips";
 import {
   interpolateKeyframes, KEYFRAME_PROPERTY_LABELS, type Keyframe, type KeyframeProperty,
 } from "./keyframes";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { computeSpeedRampDuration } from "./speed-ramp";
 import { MAX_TIMELINE_SECONDS, sanitizeClipTiming } from "./timeline-seek";
+import { isTrackLocked } from "./track-lock";
 
 /**
  * Clip length on the timeline, computed from the source span directly. `clipEndTime - offset`
@@ -67,7 +69,7 @@ export function collectClipKeyframeTimelineTimes(clip: TimelineClip): number[] {
   return [...times].sort((a, b) => a - b);
 }
 
-const DEFAULT_KEYFRAME_NAVIGATION_EPSILON = 0.005;
+const DEFAULT_KEYFRAME_JUMP_EPSILON = 0.005;
 
 export function findAdjacentKeyframeTime(
   tracks: readonly TimelineTrack[],
@@ -76,8 +78,8 @@ export function findAdjacentKeyframeTime(
   options?: { selectedClip?: { trackId: string; clipId: string } | null; epsilon?: number },
 ): number | null {
   const time = Number.isFinite(currentTime) ? currentTime : 0;
-  const { selectedClip, epsilon = DEFAULT_KEYFRAME_NAVIGATION_EPSILON } = options ?? {};
-  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : DEFAULT_KEYFRAME_NAVIGATION_EPSILON;
+  const { selectedClip, epsilon = DEFAULT_KEYFRAME_JUMP_EPSILON } = options ?? {};
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : DEFAULT_KEYFRAME_JUMP_EPSILON;
   let times: number[];
   if (selectedClip) {
     const clip = tracks.find((track) => track.id === selectedClip.trackId)
@@ -101,6 +103,82 @@ export function findAdjacentKeyframeTime(
     if (times[i] < time - margin) return times[i];
   }
   return null;
+}
+
+export type ToggleKeyframeBlockReason = "missing" | "locked" | "unsupported" | "out-of-range";
+
+const TRANSFORM_KEYFRAME_PROPERTIES = ["x", "y", "scale", "rotation", "opacity"] as const;
+
+export function toggleClipTransformKeyframeAtPlayhead(
+  tracks: readonly TimelineTrack[],
+  trackId: string,
+  clipId: string,
+  currentTime: number,
+  options?: { epsilon?: number; idPrefix?: string },
+): { ok: true; tracks: TimelineTrack[]; action: "added" | "removed"; localTime: number; affectedCount: number }
+  | { ok: false; reason: ToggleKeyframeBlockReason } {
+  const track = tracks.find((track) => track.id === trackId);
+  const clip = track?.clips.find((clip) => clip.id === clipId);
+  if (!track || !clip) return { ok: false, reason: "missing" };
+  if (isTrackLocked(track)) return { ok: false, reason: "locked" };
+  if (track.type !== "video" || isCompoundClip(clip)) {
+    return { ok: false, reason: "unsupported" };
+  }
+
+  const duration = clipTimelineDuration(clip);
+  const localTime = currentTime - clip.timelineOffset;
+  if (!Number.isFinite(currentTime) || !Number.isFinite(clip.timelineOffset) || !isWithinClipDuration(localTime, duration)) {
+    return { ok: false, reason: "out-of-range" };
+  }
+
+  const time = clamp(localTime, 0, duration);
+  const { epsilon = DEFAULT_KEYFRAME_JUMP_EPSILON, idPrefix } = options ?? {};
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : DEFAULT_KEYFRAME_JUMP_EPSILON;
+  const existing = Array.isArray(clip.keyframes)
+    ? clip.keyframes.filter((kf): kf is Keyframe => kf != null && typeof kf === "object"
+      && typeof kf.time === "number" && Number.isFinite(kf.time))
+    : [];
+  const isVisible = (kf: Keyframe) => isWithinClipDuration(kf.time, duration);
+  // Converting from timeline time to clip-local time can carry roundoff from the timeline offset.
+  const timelineScale = Math.max(Math.abs(currentTime), Math.abs(clip.timelineOffset));
+  const remaining = existing.filter((kf) =>
+    !isVisible(kf) || !isSameClipKeyframeTime(kf.time, time, margin, timelineScale));
+
+  let keyframes: Keyframe[];
+  let action: "added" | "removed";
+  let affectedCount: number;
+  if (remaining.length < existing.length) {
+    keyframes = remaining;
+    action = "removed";
+    affectedCount = existing.length - remaining.length;
+  } else {
+    const visible = existing.filter(isVisible);
+    const activeProperties = TRANSFORM_KEYFRAME_PROPERTIES.filter((property) => visible.some((kf) => kf.property === property));
+    const properties = activeProperties.length ? activeProperties : TRANSFORM_KEYFRAME_PROPERTIES;
+    const basePrefix = `kf_${clip.id}_${time}`;
+    let prefix = idPrefix ?? basePrefix;
+    // A moved keyframe keeps its original ID even after its old time becomes available.
+    if (idPrefix === undefined) {
+      for (let suffix = 1; existing.some((kf) => typeof kf.id === "string" && kf.id.startsWith(`${prefix}_`)); suffix++) {
+        prefix = `${basePrefix}-${suffix}`;
+      }
+    }
+    const created = properties.map<Keyframe>((property, index) => ({
+      id: `${prefix}_${property}_${index}`,
+      time,
+      property,
+      value: interpolateKeyframes(existing, property, time),
+      easing: "ease-in-out",
+    }));
+    keyframes = [...existing, ...created].sort((a, b) => a.time - b.time);
+    action = "added";
+    affectedCount = created.length;
+  }
+
+  const updatedTracks = tracks.map((item) => item === track
+    ? { ...track, clips: track.clips.map((item) => item === clip ? { ...clip, keyframes } : item) }
+    : item);
+  return { ok: true, tracks: updatedTracks, action, localTime: time, affectedCount };
 }
 
 function finiteOr(value: number, fallback: number): number {
@@ -189,8 +267,8 @@ export function moveVolumeKeyframeAtIndex(
 /** Half of the 0.01s time grid: two keyframes of one property this close are the same point. */
 const CLIP_KEYFRAME_COLLISION_SEC = 0.005;
 
-function isSameClipKeyframeTime(a: number, b: number): boolean {
-  return Math.abs(a - b) <= CLIP_KEYFRAME_COLLISION_SEC + Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
+function isSameClipKeyframeTime(a: number, b: number, margin = CLIP_KEYFRAME_COLLISION_SEC, scale = 1): boolean {
+  return Math.abs(a - b) <= margin + Number.EPSILON * Math.max(scale, Math.abs(a), Math.abs(b), 1);
 }
 
 /**
