@@ -44,3 +44,56 @@ export function toggleTracksFlag(
   });
   return { tracks: changedCount ? next : tracks as TimelineTrack[], changedCount, skippedLockedCount, skippedUnsupportedCount, nextValue };
 }
+
+export function getTrackMixQuickState(tracks: readonly TimelineTrack[], trackId: string) {
+  const target = tracks.find(track => track.id === trackId);
+  const others = target ? tracks.filter(track => track.id !== trackId && !isTrackLocked(track)) : [];
+  return {
+    isExclusiveSolo: target?.isSolo === true && others.every(track => track.isSolo !== true),
+    allOtherUnlockedMuted: others.length > 0 && others.every(track => track.isMuted === true),
+    hasEligibleOtherTracks: others.length > 0,
+    isTargetLocked: isTrackLocked(target),
+  };
+}
+
+export function soloExclusiveTrack(tracks: readonly TimelineTrack[], trackId: string) {
+  const target = tracks.find(track => track.id === trackId);
+  const targetLocked = isTrackLocked(target);
+  if (!target || targetLocked) {
+    return {
+      tracks: tracks as TimelineTrack[], changedCount: 0, skippedLockedCount: targetLocked ? 1 : 0,
+      targetLocked, missing: !target, soloActive: target?.isSolo === true,
+    };
+  }
+
+  const soloActive = !getTrackMixQuickState(tracks, trackId).isExclusiveSolo;
+  let changedCount = 0, skippedLockedCount = 0;
+  const next = tracks.map(track => {
+    if (!soloActive && track !== target) return track;
+    const isSolo = track === target && soloActive;
+    if (Boolean(track.isSolo) === isSolo) return track;
+    if (isTrackLocked(track)) {
+      skippedLockedCount++;
+      return track;
+    }
+    changedCount++;
+    return { ...track, isSolo };
+  });
+  return {
+    tracks: changedCount ? next : tracks as TimelineTrack[], changedCount, skippedLockedCount,
+    targetLocked, missing: false, soloActive,
+  };
+}
+
+export function toggleMuteOtherTracks(tracks: readonly TimelineTrack[], trackId: string) {
+  const missing = !tracks.some(track => track.id === trackId);
+  const ids = new Set<string>();
+  if (!missing) {
+    for (const track of tracks) if (track.id !== trackId) ids.add(track.id);
+  }
+  const result = toggleTracksFlag(tracks, ids, "isMuted");
+  return {
+    tracks: result.tracks, changedCount: result.changedCount, skippedLockedCount: result.skippedLockedCount,
+    missing, noOtherTracks: !missing && !ids.size, mutedOthers: result.nextValue,
+  };
+}

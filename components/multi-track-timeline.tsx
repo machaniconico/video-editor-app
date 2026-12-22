@@ -102,6 +102,7 @@ import {
   type SlidePatches,
   type SlideSession,
 } from "@/lib/timeline-slide";
+import { getTrackMixQuickState } from "@/lib/track-quick-toggle";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
 import { clearAllTrackSolo, getTrackAudioResetStatus, unmuteAllTracks } from "@/lib/track-audio-reset";
 import { getTrackVisibilityStatus, showAllTracks } from "@/lib/track-visibility";
@@ -131,6 +132,7 @@ import {
 } from "@/lib/timeline-ruler";
 
 interface MultiTrackTimelineProps {
+  onTrackMix?: (action: "solo" | "muteOthers", trackId: string) => void;
   onStartMultiSelect?: () => void;
   multiSelect?: MultiSelectBarProps & {
     selection: TrackSelection;
@@ -515,6 +517,7 @@ function useTimelineTrigger(trigger: number, action: () => void) {
 }
 
 export function MultiTrackTimeline({
+  onTrackMix,
   tracks,
   totalDuration,
   onTracksChange,
@@ -2727,6 +2730,9 @@ export function MultiTrackTimeline({
       {editingTrack && (
         <TrackSettingsModal key={editingTrack.id} colors={colors} track={editingTrack}
           index={tracks.filter(track => track.type === editingTrack.type).indexOf(editingTrack)}
+          mixQuickState={getTrackMixQuickState(tracks, editingTrack.id)}
+          onSoloExclusive={onTrackMix && (() => onTrackMix("solo", editingTrack.id))}
+          onToggleMuteOthers={onTrackMix && (() => onTrackMix("muteOthers", editingTrack.id))}
           reorderInfo={getTrackReorderInfo(tracks, editingTrack.id)}
           onMoveTrack={direction => {
             const next = moveTrack(tracks, editingTrack.id, direction);

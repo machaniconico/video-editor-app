@@ -306,6 +306,10 @@ const shortcuts = [
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackVisibility", { key: "V", altKey: true, shiftKey: true }],
+  ["soloExclusiveSelectedTrack", { key: "ß", metaKey: true, altKey: true }],
+  ["soloExclusiveSelectedTrack", { key: "s", ctrlKey: true, altKey: true }],
+  ["toggleMuteOtherTracks", { key: "µ", metaKey: true, altKey: true }],
+  ["toggleMuteOtherTracks", { key: "m", ctrlKey: true, altKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -681,6 +685,21 @@ describe("extended editor shortcuts", () => {
     expect(navigation?.items.find(item => item.id === "cyclePreviewGuide")).toMatchObject({
       label: "プレビューガイドを切替", keysApple: ["G"], keysOther: ["G"],
     });
+  });
+
+  it.each(["MacIntel", "Win32"])("keeps mixer actions distinct from resets and track toggles on %s", platform => {
+    const { actions, press } = setup({ platform });
+    const apple = platform === "MacIntel";
+    const calls: string[] = [];
+    const ids = ["soloExclusiveSelectedTrack", "clearAllTrackSolo", "toggleSelectedTrackSolo",
+      "toggleMuteOtherTracks", "unmuteAllTracks", "toggleSelectedTrackMute"];
+    for (const id of ids) Object.assign(actions, { [id]: () => calls.push(id) });
+    for (const [key, shifted] of apple ? [["ß", "Í"], ["µ", "Â"]] : [["s", "S"], ["m", "M"]]) {
+      press({ key, altKey: true, metaKey: apple, ctrlKey: !apple });
+      press({ key, altKey: true });
+      press({ key: shifted, altKey: true, shiftKey: true });
+    }
+    expect(calls).toEqual(ids);
   });
 
   it.each(["MacIntel", "Win32"])("keeps audio resets distinct from marker, split and capture on %s", platform => {

@@ -107,7 +107,7 @@ import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection }
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
+import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
@@ -1896,6 +1896,26 @@ export default function EditorScreen() {
     showToast(`${changedCount}件のトラックを表示に戻しました${note}`, "success");
   }
 
+  function handleTrackMix(action: "solo" | "muteOthers", explicitId?: string) {
+    if (!explicitId && selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = explicitId ?? (selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId);
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const apply = action === "solo" ? soloExclusiveTrack : toggleMuteOtherTracks;
+    const result = apply(tracks, trackId);
+    const note = result.skippedLockedCount ? `（ロック中の${result.skippedLockedCount}件を除外）` : "";
+    if (result.missing) return showToast("トラックが見つかりません");
+    if ("targetLocked" in result && result.targetLocked) return showToast(`排他ソロに切り替えられません${note}`);
+    if ("noOtherTracks" in result && result.noOtherTracks) return showToast("他のトラックがありません");
+    if (!result.changedCount) return showToast(`切り替え可能なトラックがありません${note}`);
+
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev, trackId).tracks, "separate");
+    const message = "soloActive" in result
+      ? result.soloActive ? "排他ソロをオンにしました" : "排他ソロを解除しました"
+      : result.mutedOthers ? "他のトラックをミュートしました" : "他のトラックのミュートを解除しました";
+    showToast(message + note, "success");
+  }
+
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
     const targetTrackIds = selection?.size ? new Set(selection.keys()) : selected ? new Set([selected.track.id]) : null;
     if (!targetTrackIds) return showToast("クリップを選択してください");
@@ -1978,6 +1998,8 @@ export default function EditorScreen() {
     showAllTracks: handleShowAllTracks,
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
+    soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),
+    toggleMuteOtherTracks: isFullscreenPreview ? undefined : () => handleTrackMix("muteOthers"),
     toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),
     toggleSelectedTrackVisibility: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isHidden"),
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
@@ -2328,6 +2350,7 @@ export default function EditorScreen() {
 
   const timeline = !isFullscreenPreview && (
     <MultiTrackTimeline
+      onTrackMix={handleTrackMix}
       tracks={tracks}
       totalDuration={timelineTotalDuration}
       zoomInTrigger={zoomInTrigger}

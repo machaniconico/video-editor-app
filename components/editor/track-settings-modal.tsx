@@ -2,6 +2,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import type { getTrackMixQuickState } from "@/lib/track-quick-toggle";
 import type { TimelineTrack } from "@/lib/editor-context";
 import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 import {
@@ -18,9 +19,15 @@ type Props = {
   reorderInfo?: TrackReorderInfo | null;
   onMoveTrack?: (direction: TrackMoveDirection) => void;
   onDuplicateTrack?: () => void;
+  mixQuickState?: ReturnType<typeof getTrackMixQuickState>;
+  onSoloExclusive?: () => void;
+  onToggleMuteOthers?: () => void;
 };
 
-export function TrackSettingsModal({ colors, track, index, onClose, onSave, reorderInfo, onMoveTrack, onDuplicateTrack }: Props) {
+export function TrackSettingsModal({
+  colors, track, index, onClose, onSave, reorderInfo, onMoveTrack, onDuplicateTrack,
+  mixQuickState, onSoloExclusive, onToggleMuteOthers,
+}: Props) {
   const [label, setLabel] = useState(track.label);
   const [color, setColor] = useState(track.color);
   const initialName = defaultTrackLabel(track.type, index);
@@ -33,6 +40,19 @@ export function TrackSettingsModal({ colors, track, index, onClose, onSave, reor
       <Pressable accessibilityRole="button" onPress={onPress}
         style={({ pressed }) => [s.button, primary && { backgroundColor: colors.primary }, pressed && s.pressed]}>
         <Text style={{ color: primary ? readableTextOn(colors.primary) : accent, fontWeight: "600" }}>{title}</Text>
+      </Pressable>
+    );
+  }
+
+  function mixAction(testID: string, title: string, disabled: boolean, onPress?: () => void) {
+    if (!onPress) return null;
+    return (
+      <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={title}
+        accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+        style={({ pressed }) => [
+          s.button, s.outlinedAction, { borderColor: pressed ? accent : colors.border }, disabled && s.disabled,
+        ]}>
+        <Text style={[s.outlinedLabel, { color: accent }]}>{title}</Text>
       </Pressable>
     );
   }
@@ -111,6 +131,15 @@ export function TrackSettingsModal({ colors, track, index, onClose, onSave, reor
                   {moveAction("up", !reorderInfo.canMoveUp)}
                   {moveAction("down", !reorderInfo.canMoveDown)}
                 </View>
+              </View>
+            )}
+            {mixQuickState && (onSoloExclusive || onToggleMuteOthers) && (
+              <View style={s.reorderSection}>
+                <Text accessibilityRole="header" style={[s.heading, ink]}>ミキサー操作</Text>
+                {mixAction("track-solo-exclusive-btn", mixQuickState.isExclusiveSolo ? "排他ソロを解除" : "このトラックのみソロ",
+                  mixQuickState.isTargetLocked, onSoloExclusive)}
+                {mixAction("track-mute-others-btn", mixQuickState.allOtherUnlockedMuted ? "他トラックのミュート解除" : "他トラックをミュート",
+                  !mixQuickState.hasEligibleOtherTracks, onToggleMuteOthers)}
               </View>
             )}
             {onDuplicateTrack && (
