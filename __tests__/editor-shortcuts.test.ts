@@ -360,6 +360,8 @@ const shortcuts = [
   ["toggleClipAudioFade", { key: "D", shiftKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
+  ["nestSelectedClips", { key: "©", altKey: true }],
+  ["unnestSelectedClip", { key: "˝", altKey: true, shiftKey: true }],
   ["addMarker", { key: "M" }],
   ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
@@ -733,6 +735,48 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === "duplicateSelected")).toMatchObject({
       label: "選択クリップを複製", keysApple: ["⌘D"], keysOther: ["Ctrl+D"],
       modifier: true, shift: false, alt: false,
+    });
+  });
+
+  it.each([
+    ["MacIntel", "©", "˝", { metaKey: true }],
+    ["Win32", "g", "G", { ctrlKey: true }],
+    ["Linux x86_64", "g", "G", { ctrlKey: true }],
+  ] as const)("keeps compound clip shortcuts distinct from other G shortcuts on %s",
+    (platform, nestKey, unnestKey, modifier) => {
+      const { actions, press, release } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, {
+        nestSelectedClips: () => run("nest"),
+        unnestSelectedClip: () => run("unnest"),
+        cyclePreviewGuide: () => run("guide"),
+        goToTimecode: () => run("timecode"),
+      });
+
+      for (const chord of [
+        { key: nestKey, altKey: true },
+        { key: unnestKey, altKey: true, shiftKey: true },
+      ]) {
+        expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+        expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+        expect(release(chord.key).preventDefault).not.toHaveBeenCalled();
+        expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ ...chord, ...modifier }).preventDefault).not.toHaveBeenCalled();
+      }
+
+      expect(press({ key: "g" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "g", ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["nest"], ["unnest"], ["guide"], ["timecode"]]);
+    },
+  );
+
+  it("lists compound clip shortcuts in editing for both platform layouts", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "nestSelectedClips")).toMatchObject({
+      label: "選択クリップをコンパウンドクリップにまとめる", keysApple: ["⌥G"], keysOther: ["Alt+G"],
+    });
+    expect(editing?.items.find(item => item.id === "unnestSelectedClip")).toMatchObject({
+      label: "選択コンパウンドクリップを展開", keysApple: ["⌥⇧G"], keysOther: ["Alt+Shift+G"],
     });
   });
 

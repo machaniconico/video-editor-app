@@ -69,7 +69,7 @@ import {
   removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
   updateAdjustmentLayer, type AdjustmentLayer, type AdjustmentLayerPatch,
 } from "@/lib/adjustment-layers";
-import { flattenCompoundClips, isCompoundClip, nestClips, sanitizeCompoundClips, unnestClip } from "@/lib/compound-clips";
+import { flattenCompoundClips, isCompoundClip, nestClips, nestRejectionMessage, sanitizeCompoundClips, unnestClip } from "@/lib/compound-clips";
 import { AudioServiceError, createVoiceRecorder, extractAudio } from "@/lib/audio-service";
 import { applySyncedSilenceCut, type TimeRange } from "@/lib/audio-analysis";
 import { applyTextBasedCut, savedTextPatchForCut } from "@/lib/text-based-edit";
@@ -838,6 +838,60 @@ export default function EditorScreen() {
     commitLiveEdit(current, { tracks: result.tracks });
     selectClip(result.clipIds[0] ?? null, result.tracks, trackId);
   }, [commitLiveEdit, selectClip]);
+
+  function handleNestSelectedClips() {
+    const current = latestLocal.current;
+    if (!current) return;
+
+    let trackId: string;
+    let clipIds: string[];
+    if (selection && selection.size > 0) {
+      if (selection.size > 1) return showToast("同一トラック上のクリップを選択してください");
+      const [[selectedTrackId, ids]] = selection;
+      trackId = selectedTrackId;
+      clipIds = [...ids];
+      if (isTrackLocked(current.tracks.find(track => track.id === trackId))) {
+        return showToast("トラックがロックされています");
+      }
+    } else if (selected) {
+      trackId = selected.track.id;
+      clipIds = [selected.clip.id];
+    } else {
+      return showToast("クリップを選択してください");
+    }
+
+    const id = `clip_${Date.now()}_${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`;
+    const result = nestClips(current.tracks, trackId, clipIds, { id });
+    if (!result.ok) return showToast(nestRejectionMessage(result.reason));
+
+    commitLiveEdit(current, { tracks: result.tracks });
+    setSelection(null);
+    selectClip(result.clipId, result.tracks, trackId);
+    showToast("コンパウンドクリップを作成しました", "success");
+  }
+
+  function handleUnnestSelectedClip() {
+    const current = latestLocal.current;
+    if (!current) return;
+    if (selection) return showToast("コンパウンドクリップを1つ選択してください");
+    if (!selected) return showToast("コンパウンドクリップを選択してください");
+
+    const trackId = selected.track.id;
+    if (isTrackLocked(current.tracks.find(track => track.id === trackId))) {
+      return showToast("トラックがロックされています");
+    }
+    const result = unnestClip(current.tracks, selected.clip.id, trackId);
+    if (!result.ok) {
+      return showToast({
+        "not-found": "対象のクリップが見つかりません",
+        "not-compound": "選択したクリップはコンパウンドクリップではありません",
+      }[result.reason]);
+    }
+
+    commitLiveEdit(current, { tracks: result.tracks });
+    selectClip(result.clipIds[0] ?? null, result.tracks, trackId);
+    showToast(`${result.clipIds.length}件のクリップに展開しました`, "success");
+  }
 
   const commitAdjustment = useCallback((change: (layers: readonly AdjustmentLayer[]) => AdjustmentLayer[]) => {
     const current = latestLocal.current;
@@ -2188,6 +2242,8 @@ export default function EditorScreen() {
         commitBatch(batchDuplicateClips, "複製", new Map([[selected.track.id, new Set([selected.clip.id])]]));
       }
     } : undefined,
+    nestSelectedClips: isFullscreenPreview ? undefined : handleNestSelectedClips,
+    unnestSelectedClip: isFullscreenPreview ? undefined : handleUnnestSelectedClip,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
     rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),

@@ -104,6 +104,8 @@ export interface EditorShortcutActions {
   nudgeClipVolumeCoarseUp?: () => void;
   nudgeClipVolumeCoarseDown?: () => void;
   duplicateSelected?: () => void;
+  nestSelectedClips?: () => void;
+  unnestSelectedClip?: () => void;
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
   closeAllGaps?: () => void;
@@ -244,6 +246,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeClipVolumeCoarseUp", "選択クリップの音量を20%上げる", ["="], false, true, true),
     binding("nudgeClipVolumeCoarseDown", "選択クリップの音量を20%下げる", ["-"], false, true, true),
     binding("duplicateSelected", "選択クリップを複製", ["D"], true),
+    binding("nestSelectedClips", "選択クリップをコンパウンドクリップにまとめる", ["G"], false, false, true),
+    binding("unnestSelectedClip", "選択コンパウンドクリップを展開", ["G"], false, true, true),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
@@ -292,6 +296,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
+    "©": "g", "˝": "g",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
