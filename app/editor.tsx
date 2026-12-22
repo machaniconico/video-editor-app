@@ -95,7 +95,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { filterEditableTracks, isTrackLocked } from "@/lib/track-lock";
+import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, shouldLoopWorkArea,
@@ -1684,6 +1684,13 @@ export default function EditorScreen() {
   const handleUnmuteAllTracks = () => applyAudioReset(unmuteAllTracks(tracks), "ミュート");
   const handleClearAllTrackSolo = () => applyAudioReset(clearAllTrackSolo(tracks), "ソロ");
 
+  function handleUnlockAllTracks() {
+    const result = unlockAllTracks(tracks);
+    if (!result.unlockedCount) return showToast("ロック中のトラックはありません");
+    setTracks(prev => prev === tracks ? result.tracks : unlockAllTracks(prev).tracks, "separate");
+    showToast(`${result.unlockedCount}件のロックを解除しました`, "success");
+  }
+
   function handleRippleDelete(targetMap?: TrackSelection) {
     const targets = targetMap ?? selection ?? (selected
       ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
@@ -1705,6 +1712,7 @@ export default function EditorScreen() {
     toggleFreezeFrame: handleToggleFreezeFrame,
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
+    unlockAllTracks: handleUnlockAllTracks,
     selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),

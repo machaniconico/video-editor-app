@@ -13,6 +13,25 @@ export function toggleTrackLock(tracks: TimelineTrack[], trackId: string): Timel
   return tracks.map(track => track === target ? next : track);
 }
 
+export type UnlockAllTracksResult = {
+  tracks: TimelineTrack[];
+  unlockedCount: number;
+};
+
+export function countLockedTracks(tracks: readonly TimelineTrack[]): number {
+  return tracks.reduce((count, track) => count + (isTrackLocked(track) ? 1 : 0), 0);
+}
+
+export function unlockAllTracks(tracks: TimelineTrack[]): UnlockAllTracksResult {
+  let unlockedCount = 0;
+  const next = tracks.map(track => {
+    if (!isTrackLocked(track)) return track;
+    unlockedCount++;
+    return { ...track, isLocked: false };
+  });
+  return { tracks: unlockedCount ? next : tracks, unlockedCount };
+}
+
 export function filterEditableTracks(tracks: readonly TimelineTrack[]) {
   return tracks.filter(track => !isTrackLocked(track));
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { TimelineTrack, VideoProject } from "../lib/editor-context";
-import { filterEditableTracks, isTrackLocked, partitionUnlockedClipIds, toggleTrackLock } from "../lib/track-lock";
+import { editorReducer, type TimelineTrack, type VideoProject } from "../lib/editor-context";
+import {
+  countLockedTracks, filterEditableTracks, isTrackLocked, partitionUnlockedClipIds, toggleTrackLock, unlockAllTracks,
+} from "../lib/track-lock";
 import { splitClipAtPlayhead } from "../lib/timeline-seek";
 import { applySlide, beginSlide } from "../lib/timeline-slide";
 import { applySlip, captureSlip, getSlipBlockReason } from "../lib/timeline-slip";
@@ -34,6 +36,42 @@ describe("track lock", () => {
     expect(toggleTrackLock(tracks, "missing")).toBe(tracks);
     expect(filterEditableTracks(tracks)).toEqual([tracks[1]]);
     expect(partitionUnlockedClipIds(tracks, selected)).toEqual({ locked: new Set(["a"]), unlocked: new Set(["b"]) });
+  });
+
+  it("counts and unlocks only locked tracks, preserving clips and audio flags", () => {
+    const rows = [...tracks, { ...row("v3", "c"), isLocked: true, isMuted: true, isSolo: true }];
+    expect(countLockedTracks(rows)).toBe(2);
+    const result = unlockAllTracks(rows);
+    expect(result.unlockedCount).toBe(2);
+    expect(countLockedTracks(result.tracks)).toBe(0);
+    expect(result.tracks[1]).toBe(rows[1]);
+    for (const i of [0, 2]) {
+      expect(rows[i].isLocked).toBe(true);
+      expect(result.tracks[i]).toStrictEqual({ ...rows[i], isLocked: false });
+      expect(result.tracks[i].clips).toBe(rows[i].clips);
+    }
+  });
+
+  it("preserves the input array when there are no locks", () => {
+    for (const rows of [[], [tracks[1], { ...tracks[0], isLocked: false }]]) {
+      expect(countLockedTracks(rows)).toBe(0);
+      const result = unlockAllTracks(rows);
+      expect(result.unlockedCount).toBe(0);
+      expect(result.tracks).toBe(rows);
+    }
+  });
+
+  it("restores all locks in one undo step", () => {
+    const rows = toggleTrackLock(tracks, "v2");
+    const project = { id: "p", tracks: rows } as VideoProject;
+    const start: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, past: [], future: [],
+      isLoading: false, activePanel: "none", historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    };
+    const edited = editorReducer(start, { type: "UPDATE_TRACKS", updater: prev => unlockAllTracks(prev).tracks });
+    expect(edited.past).toHaveLength(1);
+    expect(edited.currentProject?.tracks.map(isTrackLocked)).toEqual([false, false]);
+    expect(editorReducer(edited, { type: "UNDO" }).currentProject?.tracks).toBe(rows);
   });
 
   it("never splits a protected clip, even at a valid source time", () => {

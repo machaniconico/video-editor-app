@@ -25,6 +25,7 @@ export interface EditorShortcutActions {
   toggleFreezeFrame?: () => void;
   unmuteAllTracks?: () => void;
   clearAllTrackSolo?: () => void;
+  unlockAllTracks?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -102,6 +103,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("unmuteAllTracks", "全トラックのミュートを解除", ["M"], false, false, true),
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
+    binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
@@ -156,8 +158,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
-  // Option can produce µ or ß instead of the letter on macOS.
-  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s" };
+  // Option can produce µ, ß or ¬ instead of the letter on macOS.
+  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l" };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     return event.key.toLowerCase();

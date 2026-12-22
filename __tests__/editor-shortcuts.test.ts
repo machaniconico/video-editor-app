@@ -266,6 +266,7 @@ const shortcuts = [
   ["toggleFreezeFrame", { key: "f" }],
   ["unmuteAllTracks", { key: "m", altKey: true }],
   ["clearAllTrackSolo", { key: "s", altKey: true }],
+  ["unlockAllTracks", { key: "l", altKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -454,6 +455,8 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["¬", "KeyL", ["unlockAllTracks"]],
+    ["ø", "KeyL", []],
     ["o", "KeyS", []],
     ["ø", "KeyS", []],
     ["ß", "Semicolon", ["clearAllTrackSolo"]],
@@ -464,6 +467,7 @@ describe("extended editor shortcuts", () => {
     const { actions, press } = setup({ platform: "MacIntel" });
     const calls: string[] = [];
     Object.assign(actions, {
+      unlockAllTracks: () => calls.push("unlockAllTracks"),
       clearAllTrackSolo: () => calls.push("clearAllTrackSolo"),
       unmuteAllTracks: () => calls.push("unmuteAllTracks"),
     });
@@ -512,19 +516,24 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
-    "keeps L, Shift+L, K and modified K independent on %s", (platform, modifier) => {
+    "keeps L, Shift+L, Alt+L, K and modified K independent on %s", (platform, modifier) => {
       const { actions, press } = setup({ platform });
+      const unlockAllTracks = vi.fn();
       const shuttleForward = vi.fn();
       const toggleWorkAreaLoop = vi.fn();
       const shuttleStop = vi.fn();
       const openTimelineIndex = vi.fn();
-      Object.assign(actions, { shuttleForward, toggleWorkAreaLoop, shuttleStop, openTimelineIndex });
+      Object.assign(actions, { unlockAllTracks, shuttleForward, toggleWorkAreaLoop, shuttleStop, openTimelineIndex });
       const counts = () => [shuttleForward, toggleWorkAreaLoop, shuttleStop, openTimelineIndex]
         .map(action => action.mock.calls.length);
 
       press({ key: "L" });
       expect(counts()).toEqual([1, 0, 0, 0]);
       press({ key: "l", shiftKey: true });
+      expect(counts()).toEqual([1, 1, 0, 0]);
+      expect(unlockAllTracks).not.toHaveBeenCalled();
+      press({ key: platform === "MacIntel" ? "¬" : "l", altKey: true });
+      expect(unlockAllTracks).toHaveBeenCalledOnce();
       expect(counts()).toEqual([1, 1, 0, 0]);
       press({ key: "k" });
       expect(counts()).toEqual([1, 1, 1, 0]);
@@ -687,6 +696,9 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
+    expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({
+      label: "全トラックのロックを解除", keysApple: ["⌥L"], keysOther: ["Alt+L"],
+    });
     expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });

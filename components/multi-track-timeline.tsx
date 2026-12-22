@@ -108,7 +108,7 @@ import { countRemovableEmptyTracks, duplicateTrack, removeEmptyTracks } from "@/
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
 import { isEditableWorkArea } from "@/lib/work-area-edit";
-import { isTrackLocked, toggleTrackLock } from "@/lib/track-lock";
+import { countLockedTracks, isTrackLocked, toggleTrackLock, unlockAllTracks } from "@/lib/track-lock";
 import { clipEndTime, clipSpeed, computeDraggedPlayheadTime, safeTimelineDuration, sanitizeClipTiming, splitSourceTime, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import {
   TIMELINE_LEADING,
@@ -548,6 +548,7 @@ export function MultiTrackTimeline({
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingTrack = tracks.find(track => track.id === editingId);
   const audioResetStatus = useMemo(() => getTrackAudioResetStatus(tracks), [tracks]);
+  const lockedTrackCount = useMemo(() => countLockedTracks(tracks), [tracks]);
   const removableEmptyCount = useMemo(() => countRemovableEmptyTracks(tracks), [tracks]);
   const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
   const nestId = useRef("");
@@ -3388,12 +3389,14 @@ export function MultiTrackTimeline({
           <Text style={{ color: colors.success, fontSize: 11, fontWeight: "600" }}>BGM追加</Text>
         </Pressable>
       </View>
-      {(removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 || audioResetStatus.unlockableMutedCount > 0) && (
+      {(lockedTrackCount > 0 || removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 || audioResetStatus.unlockableMutedCount > 0) && (
         <View style={st.trackActions}>
           {audioResetStatus.unlockableSoloCount > 0 &&
             trackAction("timeline-clear-all-solo", "全ソロ解除", audioResetStatus.unlockableSoloCount, clearAllTrackSolo, colors.warning)}
           {audioResetStatus.unlockableMutedCount > 0 &&
             trackAction("timeline-unmute-all", "全ミュート解除", audioResetStatus.unlockableMutedCount, unmuteAllTracks, colors.error)}
+          {lockedTrackCount > 0 &&
+            trackAction("timeline-unlock-all-tracks", "全ロック解除", lockedTrackCount, unlockAllTracks, colors.warning)}
           {removableEmptyCount > 0 &&
             trackAction("timeline-remove-empty-tracks", "空トラック整理", removableEmptyCount, removeEmptyTracks, colors.primary)}
         </View>
