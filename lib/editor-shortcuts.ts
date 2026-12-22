@@ -127,6 +127,10 @@ export interface EditorShortcutActions {
   openTimelineIndex?: () => void;
   openExport?: () => void;
   toggleTextPanel?: () => void;
+  toggleFilterPanel?: () => void;
+  toggleSpeedPanel?: () => void;
+  toggleAudioToolsPanel?: () => void;
+  toggleMarkersPanel?: () => void;
   cyclePreviewGuide?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
@@ -291,6 +295,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("openTimelineIndex", "タイムライン索引", ["K"], true),
     binding("openExport", "書き出し画面を開く", ["E"], true),
     binding("toggleTextPanel", "テキストパネルを開閉", ["T"]),
+    binding("toggleFilterPanel", "フィルターパネルを開閉", ["C"], false, true),
+    binding("toggleSpeedPanel", "速度パネルを開閉", ["E"]),
+    binding("toggleAudioToolsPanel", "オーディオツールを開閉", ["U"]),
+    binding("toggleMarkersPanel", "マーカーパネルを開閉", ["K"], false, true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),

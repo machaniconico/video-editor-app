@@ -321,6 +321,10 @@ const shortcuts = [
   ["goToTimecode", { key: "g", metaKey: true }],
   ["toggleTextPanel", { key: "t" }],
   ["toggleTextPanel", { key: "T" }],
+  ["toggleFilterPanel", { key: "C", shiftKey: true }],
+  ["toggleSpeedPanel", { key: "e" }],
+  ["toggleAudioToolsPanel", { key: "u" }],
+  ["toggleMarkersPanel", { key: "K", shiftKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
   ["toggleFullscreenPreview", { key: "p" }],
@@ -990,6 +994,62 @@ describe("extended editor shortcuts", () => {
     expect(navigation?.items.find(item => item.id === "toggleTextPanel")).toMatchObject({
       label: "テキストパネルを開閉", keysApple: ["T"], keysOther: ["T"],
     });
+  });
+
+  it.each([
+    ["toggleFilterPanel", "フィルターパネルを開閉", "⇧C", "Shift+C"],
+    ["toggleSpeedPanel", "速度パネルを開閉", "E", "E"],
+    ["toggleAudioToolsPanel", "オーディオツールを開閉", "U", "U"],
+    ["toggleMarkersPanel", "マーカーパネルを開閉", "⇧K", "Shift+K"],
+  ] as const)("lists %s in navigation on both platforms", (id, label, apple, other) => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [apple], keysOther: [other],
+    });
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", "˚", "\uF8FF"],
+    ["Win32", "ctrlKey", "k", "K"],
+  ] as const)("keeps panel toggles distinct from existing shortcuts and View Source on %s", (platform, modifier, altK, altShiftK) => {
+    const { press, release, actions } = setup({ platform });
+    const run = vi.fn();
+    const panelChords = [
+      ["toggleFilterPanel", { key: "C", shiftKey: true }],
+      ["toggleSpeedPanel", { key: "e" }],
+      ["toggleAudioToolsPanel", { key: "u" }],
+      ["toggleMarkersPanel", { key: "K", shiftKey: true }],
+    ] as const;
+    const existingChords = [
+      ["centerPlayhead", { key: "c" }],
+      ["copyClipAttributes", { key: "C", [modifier]: true, shiftKey: true }],
+      ["openExport", { key: "e", [modifier]: true }],
+      ["shuttleStop", { key: "k" }],
+      ["openTimelineIndex", { key: "k", [modifier]: true }],
+      ["toggleTransformKeyframeAtPlayhead", { key: altK, altKey: true }],
+      ["toggleVolumeKeyframeAtPlayhead", { key: altShiftK, altKey: true, shiftKey: true }],
+    ] as const;
+    const chords = [...panelChords, ...existingChords];
+    for (const [id] of chords) {
+      Object.assign(actions, { [id]: () => run(id) });
+    }
+    for (const [id, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(run).toHaveBeenLastCalledWith(id);
+      release(chord.key);
+    }
+    for (const [, chord] of panelChords) {
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    for (const browserModifier of ["metaKey", "ctrlKey"]) {
+      const viewSource = { key: "u", [browserModifier]: true };
+      expect(press(viewSource).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...viewSource, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(run.mock.calls).toEqual([...chords, ...panelChords].map(([id]) => [id]));
   });
 
   it.each([
@@ -1777,6 +1837,7 @@ describe("extended editor shortcuts", () => {
     // Unavailable actions still belong to the browser.
     Object.assign(actions, {
       captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined, rippleDeleteSelected: undefined,
+      toggleMarkersPanel: undefined,
     });
     for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
