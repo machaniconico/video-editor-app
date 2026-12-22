@@ -346,6 +346,8 @@ const shortcuts = [
   ["resetClipAttributes", { key: "x", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "≈", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
+  ["resetClipTransform", { key: "X", altKey: true, shiftKey: true }],
+  ["resetClipTransform", { key: "˛", altKey: true, shiftKey: true }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
@@ -774,17 +776,25 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", { key: "≈", metaKey: true, altKey: true }],
-    ["Win32", { key: "x", ctrlKey: true, altKey: true }],
-  ] as const)("keeps Shift+X distinct from clearing the work area and resetting attributes on %s", (platform, resetChord) => {
-    const { actions, press } = setup({ platform });
+    ["MacIntel", { key: "≈", metaKey: true, altKey: true }, "˛"],
+    ["Win32", { key: "x", ctrlKey: true, altKey: true }, "X"],
+  ] as const)("dispatches the four X shortcuts distinctly on %s", (platform, resetChord, transformKey) => {
+    const { actions, press, release } = setup({ platform });
     const run = vi.fn();
-    const ids = ["markSelection", "clearWorkArea", "resetClipAttributes"];
+    const ids = ["markSelection", "clearWorkArea", "resetClipAttributes", "resetClipTransform"];
     for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
 
     press({ key: "X", shiftKey: true });
     press({ key: "x" });
     press(resetChord);
+    const transformChord = { key: transformKey, altKey: true, shiftKey: true };
+    if (platform === "Win32") {
+      expect(press({ ...transformChord, key: "˛", code: "KeyX" }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(press(transformChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...transformChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(transformKey).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...transformChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
     expect(run.mock.calls).toEqual(ids.map(id => [id]));
   });
 
@@ -1898,6 +1908,9 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "pasteClipAttributes")).toMatchObject({
       label: "コピーした属性をペースト", keysApple: ["⌘⇧V"], keysOther: ["Ctrl+Shift+V"],
+    });
+    expect(items.find(item => item.id === "resetClipTransform")).toMatchObject({
+      label: "選択クリップの変形・反転・クロップをリセット", keysApple: ["⌥⇧X"], keysOther: ["Alt+Shift+X"],
     });
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });

@@ -201,6 +201,29 @@ export function resetAttributesOnTracks(
   return editAttributesOnTracks(tracks, targetClipIds, selectedCategories, resetClipAttributes);
 }
 
+export function resetSelectionAttributes(
+  tracks: readonly TimelineTrack[], selection: ReadonlyMap<string, ReadonlySet<string>>,
+  selectedCategories: readonly AttributeCategory[],
+): { tracks: TimelineTrack[]; updatedCount: number; skippedLockedCount: number } {
+  if (!selection.size || !selectedCategories.length) {
+    return { tracks: tracks as TimelineTrack[], updatedCount: 0, skippedLockedCount: 0 };
+  }
+  let updatedCount = 0;
+  let skippedLockedCount = 0;
+  const result = tracks.map(track => {
+    const ids = selection.get(track.id);
+    if (!ids?.size) return track;
+    if (isTrackLocked(track)) {
+      for (const clip of track.clips) if (ids.has(clip.id)) skippedLockedCount++;
+      return track;
+    }
+    const reset = resetAttributesOnTracks([track], ids, selectedCategories);
+    updatedCount += reset.updatedCount;
+    return reset.tracks[0];
+  });
+  return { tracks: updatedCount ? result : tracks as TimelineTrack[], updatedCount, skippedLockedCount };
+}
+
 function editAttributesOnTracks(
   tracks: readonly TimelineTrack[], targetClipIds: ReadonlySet<string>, selectedCategories: readonly AttributeCategory[],
   edit: (clip: TimelineClip, allowed: readonly AttributeCategory[]) => TimelineClip,

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { applyTrackSelection } from "../lib/multi-select";
 import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import {
-  availableResetCategories, hasResettableAttribute, resetAttributesOnTracks, resetClipAttributes,
+  availableResetCategories, hasResettableAttribute, resetAttributesOnTracks, resetClipAttributes, resetSelectionAttributes,
   applyClipAttributes, availableAttributeCategories, copyClipAttributes, pasteAttributesToTracks,
 } from "../lib/clip-attributes";
 
@@ -36,6 +36,66 @@ function source() {
     }],
   });
 }
+
+describe("resetSelectionAttributes", () => {
+  it("resets all transform fields while preserving audio, speed and effects", () => {
+    const original = { ...source(), isFlippedH: true, isFlippedV: true };
+    const unselected = clip("unselected", { isFlippedH: true });
+    const tracks = [track("video", original, unselected)];
+    const selection = new Map([["video", new Set([original.id])]]);
+
+    const result = resetSelectionAttributes(tracks, selection, ["transform"]);
+    expect(result.updatedCount).toBe(1);
+    expect(result.skippedLockedCount).toBe(0);
+    const expected: TimelineClip = { ...original };
+    delete expected.keyframes;
+    delete expected.isFlippedH;
+    delete expected.isFlippedV;
+    delete expected.crop;
+    expect(result.tracks[0].clips[0]).toStrictEqual(expected);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(original).toStrictEqual({ ...source(), isFlippedH: true, isFlippedV: true });
+  });
+
+  it("scopes duplicate clip IDs to the selected track", () => {
+    const first = track("video", clip("shared", { isFlippedH: true }));
+    const second = { ...track("video", clip("shared", { isFlippedV: true })), id: "second" };
+    const result = resetSelectionAttributes([first, second], new Map([[second.id, new Set(["shared"])]]), ["transform"]);
+
+    expect(result.updatedCount).toBe(1);
+    expect(result.tracks[0]).toBe(first);
+    expect(result.tracks[1].clips[0]).toStrictEqual(clip("shared"));
+  });
+
+  it("counts only existing selected clips on locked tracks", () => {
+    const locked = { ...track("video", clip("one"), clip("two", { isFlippedH: true }), clip("unselected")), isLocked: true };
+    const editable = { ...track("video", clip("one", { isFlippedV: true })), id: "editable" };
+    const selection = new Map([[locked.id, new Set(["one", "two", "stale"])], [editable.id, new Set(["one"])]]);
+    const result = resetSelectionAttributes([locked, editable], selection, ["transform"]);
+
+    expect(result.skippedLockedCount).toBe(2);
+    expect(result.updatedCount).toBe(1);
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[1].clips[0]).toStrictEqual(clip("one"));
+  });
+
+  it.each(["audio", "bgm"] as const)("skips transform resets on %s tracks", type => {
+    const tracks = [track(type, clip("one", { isFlippedH: true }))];
+    const result = resetSelectionAttributes(tracks, new Map([[type, new Set(["one"])]]), ["transform"]);
+
+    expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("keeps the same tracks when nothing can be reset", () => {
+    const tracks = [track("video", clip("plain", { isFlippedH: false, keyframes: [] }))];
+    const selected = new Map([["video", new Set(["plain", "stale"])]]);
+
+    expect(resetSelectionAttributes(tracks, selected, ["transform"]).tracks).toBe(tracks);
+    expect(resetSelectionAttributes(tracks, new Map(), ["transform"]).tracks).toBe(tracks);
+    expect(resetSelectionAttributes(tracks, selected, []).tracks).toBe(tracks);
+  });
+});
 
 describe("clip attributes", () => {
   it("records metadata, keeps zero and false and omits empty collections and project color", () => {

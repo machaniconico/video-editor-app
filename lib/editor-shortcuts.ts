@@ -14,6 +14,7 @@ export interface EditorShortcutActions {
   copyClipAttributes?: () => void;
   pasteClipAttributes?: () => void;
   resetClipAttributes?: () => void;
+  resetClipTransform?: () => void;
   clearWorkArea?: () => void;
   markSelection?: () => void;
   toggleWorkAreaLoop?: () => void;
@@ -202,6 +203,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("copyClipAttributes", "選択クリップの属性をコピー", ["C"], true, true),
     binding("pasteClipAttributes", "コピーした属性をペースト", ["V"], true, true),
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
+    binding("resetClipTransform", "選択クリップの変形・反転・クロップをリセット", ["X"], false, true, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
     binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
@@ -342,7 +344,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "Î": "d",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
-    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
+    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",

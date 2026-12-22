@@ -21,7 +21,7 @@ import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
 import {
   availableAttributeCategories, availableResetCategories, copyClipAttributes, pasteAttributesToTracks,
-  resetAttributesOnTracks, supportsAttribute,
+  resetAttributesOnTracks, resetSelectionAttributes, supportsAttribute,
   type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
 import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
@@ -2120,6 +2120,23 @@ export default function EditorScreen() {
     showToast(`${updatedCount}件の速度を1.0xにリセットしました`, "success");
   }
 
+  function handleResetClipTransform() {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = resetSelectionAttributes(tracks, targets, ["transform"]);
+    if (!result.updatedCount) {
+      const hasEditableTarget = tracks.some(track => {
+        const ids = targets.get(track.id);
+        return !isTrackLocked(track) && track.clips.some(clip => ids?.has(clip.id));
+      });
+      if (result.skippedLockedCount && !hasEditableTarget) return showToast("トラックがロックされています");
+      return showToast("リセットする変形・反転・クロップはありません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["transform"]).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.updatedCount}件の変形・クロップをリセットしました`, "success");
+  }
+
   function handleAdjustClipSpeed(delta: number) {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2326,6 +2343,7 @@ export default function EditorScreen() {
     copyClipAttributes: isFullscreenPreview ? undefined : handleCopyAttributes,
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
+    resetClipTransform: !isFullscreenPreview && activeSelection?.size ? handleResetClipTransform : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
     toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,
