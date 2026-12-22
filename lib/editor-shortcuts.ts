@@ -86,6 +86,8 @@ export interface EditorShortcutActions {
   toggleVolumeKeyframeAtPlayhead?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
+  moveSelectedTrackUp?: () => void;
+  moveSelectedTrackDown?: () => void;
   swapClipPrev?: () => void;
   swapClipNext?: () => void;
   alignClipStartToPlayhead?: () => void;
@@ -226,6 +228,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),
+    binding("moveSelectedTrackUp", "選択トラックを上へ移動", ["ArrowUp"], true, false, true),
+    binding("moveSelectedTrackDown", "選択トラックを下へ移動", ["ArrowDown"], true, false, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),

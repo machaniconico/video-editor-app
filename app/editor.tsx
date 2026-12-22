@@ -115,7 +115,7 @@ import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
-import type { TrackMoveDirection } from "@/lib/track-meta";
+import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
@@ -2197,6 +2197,21 @@ export default function EditorScreen() {
     showToast(`${result.newTrackLabel ?? "トラック"} を複製しました`, "success");
   }
 
+  function handleMoveSelectedTrack(direction: TrackMoveDirection) {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const next = moveTrack(tracks, trackId, direction);
+    if (next === tracks) {
+      return showToast(direction === "up" ? "これ以上上へ移動できません" : "これ以上下へ移動できません");
+    }
+
+    setTracks(prev => prev === tracks ? next : moveTrack(prev, trackId, direction), "separate");
+    void Haptics.selectionAsync();
+    showToast(direction === "up" ? "トラックを上へ移動しました" : "トラックを下へ移動しました", "success");
+  }
+
   function handleCleanEmptyTracks() {
     const result = removeEmptyTracks(tracks);
     if (!result.removedCount) return showToast("削除できる空トラックはありません");
@@ -2334,6 +2349,8 @@ export default function EditorScreen() {
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,
+    moveSelectedTrackUp: isFullscreenPreview ? undefined : () => handleMoveSelectedTrack("up"),
+    moveSelectedTrackDown: isFullscreenPreview ? undefined : () => handleMoveSelectedTrack("down"),
     cleanEmptyTracks: isFullscreenPreview ? undefined : handleCleanEmptyTracks,
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),

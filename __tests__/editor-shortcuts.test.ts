@@ -435,6 +435,10 @@ const shortcuts = [
   ...pageSeekShortcuts.map(([id, chord]) => [id, chord] as const),
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
+  ["moveSelectedTrackUp", { key: "ArrowUp", metaKey: true, altKey: true }],
+  ["moveSelectedTrackUp", { key: "ArrowUp", ctrlKey: true, altKey: true }],
+  ["moveSelectedTrackDown", { key: "ArrowDown", metaKey: true, altKey: true }],
+  ["moveSelectedTrackDown", { key: "ArrowDown", ctrlKey: true, altKey: true }],
   ["swapClipPrev", { key: ",", altKey: true }],
   ["swapClipNext", { key: ".", altKey: true }],
   ["alignClipStartToPlayhead", { key: "[" }],
@@ -1476,6 +1480,44 @@ describe("extended editor shortcuts", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === moveId)).toMatchObject({
       keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
+    });
+  });
+
+  describe.each([
+    ["MacIntel", { metaKey: true }],
+    ["Win32", { ctrlKey: true }],
+  ] as const)("track reorder shortcuts on %s", (platform, modifier) => {
+    it.each([
+      ["ArrowUp", "moveSelectedTrackUp", "jumpPrevEditPoint", "jumpPrevMarker", "moveClipTrackUp", "jumpPrevKeyframe", "上", "↑"],
+      ["ArrowDown", "moveSelectedTrackDown", "jumpNextEditPoint", "jumpNextMarker", "moveClipTrackDown", "jumpNextKeyframe", "下", "↓"],
+    ] as const)("reorders with the platform modifier and Alt+%s once per press", (key, id, editId, markerId, clipMoveId, keyframeId, direction, arrow) => {
+      const { press, release, actions } = setup({ platform });
+      const reorder = vi.fn();
+      const otherShortcuts = [
+        { shortcutId: editId, modifiers: {}, handler: vi.fn() },
+        { shortcutId: markerId, modifiers: { shiftKey: true }, handler: vi.fn() },
+        { shortcutId: clipMoveId, modifiers: { altKey: true }, handler: vi.fn() },
+        { shortcutId: keyframeId, modifiers: { shiftKey: true, altKey: true }, handler: vi.fn() },
+      ];
+      Object.assign(actions, Object.fromEntries(otherShortcuts.map(({ shortcutId, handler }) => [shortcutId, handler])), { [id]: reorder });
+
+      const chord = { key, ...modifier, altKey: true };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+
+      for (const { modifiers, handler } of otherShortcuts) {
+        expect(handler).not.toHaveBeenCalled();
+        expect(press({ key, ...modifiers }).preventDefault).toHaveBeenCalledOnce();
+        expect(handler).toHaveBeenCalledOnce();
+      }
+      expect(reorder).toHaveBeenCalledOnce();
+
+      const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+      expect(editing?.items.find(item => item.id === id)).toMatchObject({
+        label: `選択トラックを${direction}へ移動`, keysApple: [`⌘⌥${arrow}`], keysOther: [`Ctrl+Alt+${arrow}`],
+      });
     });
   });
 
