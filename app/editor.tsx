@@ -45,6 +45,8 @@ import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
 import { EditorHeader, EditorToolbar } from "@/components/editor/editor-toolbar";
 import { captureStillFrameToLibrary, resolveStillFrameFallbackSource } from "@/lib/still-frame";
 import { frameIndexAt } from "@/lib/preview/paused-frame";
+import { GoToTimecodeModal } from "@/components/editor/go-to-timecode-modal";
+import { formatSecondsAsTimecode } from "@/lib/timecode-parse";
 import { FrameStepBar } from "@/components/editor/frame-step-bar";
 import { MissingMediaBanner } from "@/components/editor/missing-media-banner";
 import { buildRelinkSyncPayload, collectProjectMediaRefs, defaultCheckMediaExists, detectMissingMedia, pickReplacementMedia, type MediaRef } from "@/lib/media-relink";
@@ -288,6 +290,7 @@ export default function EditorScreen() {
   const [beatMarkers, setBeatMarkers] = useState<BeatMarker[]>(initial?.beatMarkers ?? []);
 
   // Timeline markers
+  const [showGoToTimecodeModal, setShowGoToTimecodeModal] = useState(false);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -1969,6 +1972,7 @@ export default function EditorScreen() {
     jumpNextEditPoint: handleJumpNextEditPoint,
     jumpPrevMarker: () => handleJumpMarker("prev"),
     jumpNextMarker: () => handleJumpMarker("next"),
+    goToTimecode: () => setShowGoToTimecodeModal(true),
     jumpTimelineStart: handleJumpTimelineStart,
     jumpTimelineEnd: handleJumpTimelineEnd,
     moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
@@ -2214,6 +2218,18 @@ export default function EditorScreen() {
 
   const header = (
     <>
+      <GoToTimecodeModal
+        visible={showGoToTimecodeModal}
+        colors={colors}
+        currentTime={currentPlaybackTime}
+        maxDuration={timelineTotalDuration}
+        onClose={() => setShowGoToTimecodeModal(false)}
+        onJump={(sec) => {
+          seekToTimelineTime(sec);
+          setShowGoToTimecodeModal(false);
+          showToast(`${formatSecondsAsTimecode(sec)} へ移動しました`, "success");
+        }}
+      />
       <ShortcutsHelpModal visible={shortcutsHelpOpen} onClose={() => setShortcutsHelpOpen(false)} />
       {!isFullscreenPreview && <EditorHeader
         onOpenShortcuts={() => setShortcutsHelpOpen(true)}
@@ -2259,6 +2275,7 @@ export default function EditorScreen() {
   const nativeDurationSec = "durationSec" in realtime.state ? realtime.state.durationSec : null;
   const frameStepBar = !isFullscreenPreview && (
     <FrameStepBar
+      onPressTimecode={() => setShowGoToTimecodeModal(true)}
       timecode={transportMap ? formatTimecode(displayFrame(transportMap, currentPlaybackTime)) : null}
       reason={nativePreview ? null : timing.reason ?? (timeUnreadable ? "再生位置を取得できません" : shuttleRateRefused ? PREVIEW_RATE_REFUSED : null)}
       shuttleLabel={formatShuttleLabel(shuttleRate)}

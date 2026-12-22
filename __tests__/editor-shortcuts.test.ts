@@ -253,6 +253,7 @@ describe("editor keyboard shortcuts", () => {
 });
 
 const shortcuts = [
+  ["goToTimecode", { key: "g", metaKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
   ["markIn", { key: "i" }],
@@ -607,6 +608,20 @@ describe("extended editor shortcuts", () => {
     dialogs.push({ getClientRects: () => [{}], visibility: "visible" });
     expect(press(chord).preventDefault).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([["MacIntel", "metaKey"], ["Win32", "ctrlKey"]])("opens timecode with modified G on %s", (platform, modifier) => {
+    const { press, actions } = setup({ platform });
+    const goToTimecode = vi.fn();
+    const cyclePreviewGuide = vi.fn();
+    Object.assign(actions, { goToTimecode, cyclePreviewGuide });
+    expect(press({ key: "g", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(goToTimecode).toHaveBeenCalledOnce();
+    expect(cyclePreviewGuide).not.toHaveBeenCalled();
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
+    expect(playback?.items.find(item => item.id === "goToTimecode")).toMatchObject({
+      label: "タイムコードへ移動", keysApple: ["⌘G"], keysOther: ["Ctrl+G"],
+    });
   });
 
   it("keeps G separate from navigation commands and modified browser shortcuts", () => {

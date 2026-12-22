@@ -13,6 +13,7 @@ interface FrameStepBarProps {
   shuttleLabel?: string | null;
   canStepBack: boolean;
   canStepForward: boolean;
+  onPressTimecode?: () => void;
   onCaptureFrame?: () => void;
   canCaptureFrame?: boolean;
   isCapturingFrame?: boolean;
@@ -21,7 +22,7 @@ interface FrameStepBarProps {
 
 export function FrameStepBar({
   timecode, reason, shuttleLabel, canStepBack, canStepForward, onStep,
-  onCaptureFrame, canCaptureFrame = true, isCapturingFrame = false,
+  onPressTimecode, onCaptureFrame, canCaptureFrame = true, isCapturingFrame = false,
 }: FrameStepBarProps) {
   const disabled = !canCaptureFrame || isCapturingFrame;
   const colors = useColors();
@@ -47,28 +48,46 @@ export function FrameStepBar({
     </Pressable>
   );
 
+  const readout = (
+    <>
+      {/* Not a live region: it changes with every frame during playback. */}
+      <Text
+        accessibilityLabel={timecode ? `タイムコード ${timecode}` : "タイムコードは表示できません"}
+        adjustsFontSizeToFit
+        style={[st.timecode, { color: timecode ? colors.foreground : colors.muted }]}
+        numberOfLines={1}
+      >
+        {timecode ?? "--:--:--:--"}
+      </Text>
+      {/* The reason replaces the caption instead of adding a line, so the timeline does not jump. */}
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[st.caption, { color: captionColor }, showShuttle && st.shuttleCaption]}
+        numberOfLines={reason ? 2 : 1}
+      >
+        {reason || shuttleLabel || `タイムライン ${EDITOR_FPS} fps`}
+      </Text>
+    </>
+  );
+
   return (
     <View style={[st.bar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
       {renderButton("前のフレーム", "backward.frame.fill", canStepBack, -1)}
-      <View style={st.readout}>
-        {/* Not a live region: it changes with every frame during playback. */}
-        <Text
-          accessibilityLabel={timecode ? `タイムコード ${timecode}` : "タイムコードは表示できません"}
-          adjustsFontSizeToFit
-          style={[st.timecode, { color: timecode ? colors.foreground : colors.muted }]}
-          numberOfLines={1}
+      {onPressTimecode ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[
+            timecode ? `タイムコード ${timecode}` : "タイムコードは表示できません",
+            reason || shuttleLabel,
+            "タップして指定位置へ移動",
+          ].filter(Boolean).join("、")}
+          testID="editor-timecode-button"
+          onPress={onPressTimecode}
+          style={({ pressed }) => [st.readout, st.target, pressed && { backgroundColor: colors.border }]}
         >
-          {timecode ?? "--:--:--:--"}
-        </Text>
-        {/* The reason replaces the caption instead of adding a line, so the timeline does not jump. */}
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[st.caption, { color: captionColor }, showShuttle && st.shuttleCaption]}
-          numberOfLines={reason ? 2 : 1}
-        >
-          {reason || shuttleLabel || `タイムライン ${EDITOR_FPS} fps`}
-        </Text>
-      </View>
+          {readout}
+        </Pressable>
+      ) : <View style={st.readout}>{readout}</View>}
       {renderButton("次のフレーム", "forward.frame.fill", canStepForward, 1)}
       {onCaptureFrame && (
         <Pressable
@@ -121,6 +140,7 @@ const st = StyleSheet.create({
     maxWidth: 180,
     alignItems: "center",
   },
+  target: { minHeight: 48, justifyContent: "center", borderRadius: 8 },
   timecode: {
     fontSize: 17,
     fontWeight: "700",
