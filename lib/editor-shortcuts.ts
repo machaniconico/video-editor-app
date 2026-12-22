@@ -113,6 +113,7 @@ export interface EditorShortcutActions {
   extractWorkArea?: () => void;
   openTimelineIndex?: () => void;
   cyclePreviewGuide?: () => void;
+  toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
   centerPlayhead?: () => void;
@@ -259,6 +260,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
   { id: "navigation", title: "ナビゲーション", items: [
     binding("openTimelineIndex", "タイムライン索引", ["K"], true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
+    binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),

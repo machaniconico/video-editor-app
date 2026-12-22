@@ -294,6 +294,8 @@ const shortcuts = [
   ["goToTimecode", { key: "g", metaKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
+  ["toggleFullscreenPreview", { key: "p" }],
+  ["toggleFullscreenPreview", { key: "P" }],
   ["markIn", { key: "i" }],
   ["markOut", { key: "O" }],
   ["jumpWorkAreaIn", { key: "I", shiftKey: true }],
@@ -870,6 +872,39 @@ describe("extended editor shortcuts", () => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
     expect(navigation?.items.find(item => item.id === "cyclePreviewGuide")).toMatchObject({
       label: "プレビューガイドを切替", keysApple: ["G"], keysOther: ["G"],
+    });
+  });
+
+  it.each(["MacIntel", "Win32"])("toggles fullscreen preview on each unmodified P press on %s", platform => {
+    const { press, release, actions } = setup({ platform });
+    const toggleFullscreenPreview = vi.fn();
+    Object.assign(actions, { toggleFullscreenPreview });
+
+    expect(press({ key: "p" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "p", repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(toggleFullscreenPreview).toHaveBeenCalledOnce();
+    release("p");
+    expect(press({ key: "P" }).preventDefault).toHaveBeenCalledOnce();
+    expect(toggleFullscreenPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["MacIntel", "Win32"])("leaves modified P presses to the browser on %s", platform => {
+    const { press, actions } = setup({ platform });
+    const toggleFullscreenPreview = vi.fn();
+    Object.assign(actions, { toggleFullscreenPreview });
+
+    for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"]) {
+      const chord = { key: modifier === "shiftKey" ? "P" : "p", [modifier]: true };
+      expect(press(chord).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(toggleFullscreenPreview).not.toHaveBeenCalled();
+  });
+
+  it("displays P for fullscreen preview on Apple and other platforms", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "toggleFullscreenPreview")).toMatchObject({
+      label: "プレビュー全画面を切替", keysApple: ["P"], keysOther: ["P"],
     });
   });
 
