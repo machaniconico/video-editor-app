@@ -7,6 +7,7 @@ import { isClipDisabled } from "./clip-disable";
 import { findLinkedAudioClips, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
+import { supportsAttribute } from "./clip-attributes";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -214,6 +215,53 @@ export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolum
 
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
+
+export type ClipFlipAxis = "horizontal" | "vertical";
+
+export function batchToggleTrackSelectionFlip(
+  tracks: readonly TimelineTrack[], selection: TrackSelection, axis: ClipFlipAxis,
+): {
+  tracks: TimelineTrack[];
+  updatedCount: number;
+  nextFlipped: boolean;
+  skippedLockedCount: number;
+  skippedUnsupportedCount: number;
+} {
+  const field = axis === "horizontal" ? "isFlippedH" : "isFlippedV";
+  let hasEditable = false;
+  let nextFlipped = false;
+  let skippedLockedCount = 0;
+  let skippedUnsupportedCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    const supportsTransform = supportsAttribute(track.type, "transform");
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) {
+        skippedLockedCount++;
+      } else if (!supportsTransform || isCompoundClip(clip)) {
+        skippedUnsupportedCount++;
+      } else {
+        hasEditable = true;
+        if (clip[field] !== true) nextFlipped = true;
+      }
+    }
+  }
+
+  if (!hasEditable) {
+    return { tracks: tracks as TimelineTrack[], updatedCount: 0, nextFlipped, skippedLockedCount, skippedUnsupportedCount };
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextFlipped, (clip, track) => {
+      if (!supportsAttribute(track.type, "transform") || isCompoundClip(clip) || clip[field] === nextFlipped) return clip;
+      return { ...clip, [field]: nextFlipped };
+    }));
+  return { tracks: result.tracks, updatedCount: result.count, nextFlipped, skippedLockedCount, skippedUnsupportedCount };
+}
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {
   const originalTracks = tracks as TimelineTrack[];

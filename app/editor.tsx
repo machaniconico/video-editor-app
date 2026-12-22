@@ -31,8 +31,8 @@ import {
   batchAdjustTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
-  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, pruneSelection,
-  selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip, pruneSelection,
+  selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
@@ -1975,6 +1975,25 @@ export default function EditorScreen() {
       : `${result.count}件の音声フェードを解除しました`, "success");
   }
 
+  function handleToggleClipFlip(axis: ClipFlipAxis) {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = batchToggleTrackSelectionFlip(tracks, targets, axis);
+    const { updatedCount, nextFlipped, skippedLockedCount, skippedUnsupportedCount } = result;
+    if (!updatedCount) {
+      if (skippedLockedCount && !skippedUnsupportedCount) {
+        showToast("トラックがロックされています");
+      } else if (skippedUnsupportedCount) {
+        showToast("映像クリップのみ反転できます");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : batchToggleTrackSelectionFlip(prev, targets, axis).tracks, "separate");
+    const label = axis === "horizontal" ? "左右反転" : "上下反転";
+    const prefix = updatedCount > 1 ? `${updatedCount}件の` : "";
+    showToast(`${prefix}${label}を${nextFlipped ? "オン" : "オフ"}にしました`, "success");
+  }
+
   function handleToggleClipReverse() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2149,6 +2168,8 @@ export default function EditorScreen() {
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
+    toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
+    toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,
     toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
     resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
     decreaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_STEP) : undefined,

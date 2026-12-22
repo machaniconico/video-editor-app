@@ -289,6 +289,33 @@ describe.each(["MacIntel", "Win32"])("Page seek shortcuts on %s", platform => {
   });
 });
 
+const clipFlipShortcuts = [
+  ["toggleClipFlipH", { key: "h" }],
+  ["toggleClipFlipV", { key: "H", shiftKey: true }],
+] as const;
+
+describe.each(["MacIntel", "Win32"])("Clip flip shortcuts on %s", platform => {
+  it.each(clipFlipShortcuts)("runs %s once per press and leaves modified presses alone", (id, chord) => {
+    const { press, release, actions } = setup({ platform });
+    const handlers = { toggleClipFlipH: vi.fn(), toggleClipFlipV: vi.fn() };
+    Object.assign(actions, handlers);
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
+      expect(press({ ...chord, repeat: true, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    release(chord.key);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
+      expect(press({ ...chord, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+
+    expect(handlers.toggleClipFlipH).toHaveBeenCalledTimes(id === "toggleClipFlipH" ? 1 : 0);
+    expect(handlers.toggleClipFlipV).toHaveBeenCalledTimes(id === "toggleClipFlipV" ? 1 : 0);
+  });
+});
+
 const shortcuts = [
   ...clipLabelShortcuts.map(([id, key]) => [id, { key, altKey: true }] as const),
   ["goToTimecode", { key: "g", metaKey: true }],
@@ -319,6 +346,7 @@ const shortcuts = [
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
+  ...clipFlipShortcuts,
   ["zoomToSelection", { key: "F", shiftKey: true }],
   ["selectClipAtPlayhead", { key: "v" }],
   ["toggleClipReverse", { key: "R", shiftKey: true }],
@@ -1401,6 +1429,12 @@ describe("extended editor shortcuts", () => {
       keysApple: ["⇧Backspace", "⇧Delete"], keysOther: ["Shift+Backspace", "Shift+Delete"],
     });
     expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
+    expect(items.find(item => item.id === "toggleClipFlipH")).toMatchObject({
+      label: "選択クリップを左右反転", keysApple: ["H"], keysOther: ["H"],
+    });
+    expect(items.find(item => item.id === "toggleClipFlipV")).toMatchObject({
+      label: "選択クリップを上下反転", keysApple: ["⇧H"], keysOther: ["Shift+H"],
+    });
     expect(items.find(item => item.id === "toggleClipReverse")).toMatchObject({
       label: "選択クリップの逆再生を切替", keysApple: ["⇧R"], keysOther: ["Shift+R"],
     });

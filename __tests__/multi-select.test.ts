@@ -6,7 +6,7 @@ import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
-  batchToggleTrackSelectionAudioFade, DEFAULT_BATCH_AUDIO_FADE_SEC,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionFlip, DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectEditableClipsOnTracks,
   pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
@@ -445,6 +445,79 @@ describe("batch clip volume adjustment", () => {
     expect(result).toMatchObject({ changedCount: 1, editableCount: 1, lastVolume: 1.2 });
     expect(result.tracks[0].clips[0].compound).toBe(compound);
     expect(flattenCompoundClips(result.tracks)[0].clips.map(target => target.volume)).toEqual([0.6]);
+  });
+});
+
+describe("batch clip flip", () => {
+  it.each([
+    ["horizontal", "isFlippedH", "isFlippedV"],
+    ["vertical", "isFlippedV", "isFlippedH"],
+  ] as const)("toggles a single clip on the %s axis", (axis, field, otherField) => {
+    const original = clip("selected", 0, { [otherField]: true });
+    const rows = [row("video", original, clip("unselected"))];
+    const selection = new Map([["video", ids("selected")]]);
+
+    const enabled = batchToggleTrackSelectionFlip(rows, selection, axis);
+    expect(enabled).toMatchObject({ updatedCount: 1, nextFlipped: true });
+    expect(enabled.tracks[0].clips[0]).toEqual({ ...original, [field]: true });
+    expect(enabled.tracks[0].clips[1]).toBe(rows[0].clips[1]);
+
+    const disabled = batchToggleTrackSelectionFlip(enabled.tracks, selection, axis);
+    expect(disabled).toMatchObject({ updatedCount: 1, nextFlipped: false });
+    expect(disabled.tracks[0].clips[0]).toEqual({ ...original, [field]: false });
+    expect(original[field]).toBeUndefined();
+  });
+
+  it("turns a mixed selection on across tracks, then turns the entire selection off", () => {
+    const rows = [
+      row("video", clip("same", 0, { isFlippedH: true })),
+      { ...row("video", clip("same", 0, { isFlippedH: false }), clip("unselected")), id: "second" },
+      { ...row("video", clip("same")), id: "third" },
+    ];
+    const selection = new Map([["video", ids("same")], ["second", ids("same")]]);
+    const enabled = batchToggleTrackSelectionFlip(rows, selection, "horizontal");
+    expect(enabled).toMatchObject({ updatedCount: 1, nextFlipped: true, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
+    expect(enabled.tracks[0]).toBe(rows[0]);
+    expect(enabled.tracks[1].clips[0].isFlippedH).toBe(true);
+    expect(enabled.tracks[1].clips[1]).toBe(rows[1].clips[1]);
+    expect(enabled.tracks[2]).toBe(rows[2]);
+
+    const disabled = batchToggleTrackSelectionFlip(enabled.tracks, selection, "horizontal");
+    expect(disabled).toMatchObject({ updatedCount: 2, nextFlipped: false });
+    expect(disabled.tracks.slice(0, 2).map(track => track.clips[0].isFlippedH)).toEqual([false, false]);
+  });
+
+  it("excludes locked tracks, non-video tracks and compound clips from the toggle decision", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      row("video", clip("selected", 0, { isFlippedV: true }), compound),
+      { ...row("video", clip("locked")), id: "locked-video", isLocked: true },
+      { ...row("audio", clip("locked")), id: "locked-audio", isLocked: true },
+      row("audio", clip("unsupported")),
+      row("bgm", clip("unsupported")),
+      // Text and overlay are outside TrackType. Exercise the runtime transform guard.
+      row("text" as TimelineTrack["type"], clip("unsupported")),
+      row("overlay" as TimelineTrack["type"], clip("unsupported")),
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids(...track.clips.map(item => item.id))]));
+    selection.get("locked-video")?.add("missing");
+
+    const result = batchToggleTrackSelectionFlip(rows, selection, "vertical");
+    expect(result).toMatchObject({ updatedCount: 1, nextFlipped: false, skippedLockedCount: 2, skippedUnsupportedCount: 5 });
+    expect(result.tracks[0].clips[0].isFlippedV).toBe(false);
+    expect(result.tracks[0].clips[1]).toBe(compound);
+    rows.slice(1).forEach((track, index) => expect(result.tracks[index + 1]).toBe(track));
+
+    selection.set("video", ids("group"));
+    const skipped = batchToggleTrackSelectionFlip(rows, selection, "vertical");
+    expect(skipped).toMatchObject({ updatedCount: 0, nextFlipped: false, skippedLockedCount: 2, skippedUnsupportedCount: 5 });
+    expect(skipped.tracks).toBe(rows);
+  });
+
+  it.each([new Map(), new Map([["video", ids("missing")]])])("preserves references for absent targets %s", selection => {
+    const result = batchToggleTrackSelectionFlip(tracks, selection, "horizontal");
+    expect(result).toMatchObject({ updatedCount: 0, nextFlipped: false, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
+    expect(result.tracks).toBe(tracks);
   });
 });
 

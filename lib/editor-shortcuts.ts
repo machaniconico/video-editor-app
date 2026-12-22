@@ -38,6 +38,8 @@ export interface EditorShortcutActions {
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
   toggleFreezeFrame?: () => void;
+  toggleClipFlipH?: () => void;
+  toggleClipFlipV?: () => void;
   toggleClipReverse?: () => void;
   resetClipSpeed?: () => void;
   decreaseClipSpeed?: () => void;
@@ -187,6 +189,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("invertClipSelection", "クリップの選択を反転", ["I"], true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
+    binding("toggleClipFlipH", "選択クリップを左右反転", ["H"]),
+    binding("toggleClipFlipV", "選択クリップを上下反転", ["H"], false, true),
     binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
     binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
     binding("decreaseClipSpeed", "選択クリップの速度を0.25x遅くする", ["<"]),
