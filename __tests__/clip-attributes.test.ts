@@ -144,6 +144,44 @@ describe("resetSelectionAttributes", () => {
     expect(result.skippedLockedCount).toBe(1);
     expect(result.tracks).toBe(tracks);
   });
+
+  it("resets only effects on selected clips on editable video tracks", () => {
+    const effects = {
+      chromaKey: { enabled: true, keyColor: "#00FF00", similarity: 35, smoothness: 15, spillSuppression: 50 },
+      blendMode: "multiply",
+      isStabilized: true,
+      blur: { mode: "gaussian", intensity: 10, target: "clip" },
+    } satisfies Partial<TimelineClip>;
+    const expected = clip("selected", { speed: 2, volume: 0.5, audioFadeIn: 1, isFlippedH: true });
+    const original = { ...expected, ...effects };
+    const unselected = clip("unselected", effects);
+    const audio = track("audio", clip("selected", effects));
+    const locked = { ...track("video", clip("selected", effects)), id: "locked", isLocked: true };
+    const tracks = [track("video", original, unselected), audio, locked];
+    const selection = new Map(tracks.map(({ id }) => [id, new Set(["selected"])]));
+
+    const result = resetSelectionAttributes(tracks, selection, ["effects"]);
+
+    expect(result.updatedCount).toBe(1);
+    expect(result.skippedLockedCount).toBe(1);
+    expect(result.tracks[0].clips[0]).toStrictEqual(expected);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(result.tracks[1]).toBe(audio);
+    expect(result.tracks[2]).toBe(locked);
+    expect(original).toStrictEqual({ ...expected, ...effects });
+  });
+
+  it("preserves track and clip identity when selected effects are already at defaults", () => {
+    const selected = clip("selected", { blendMode: "normal", isStabilized: false, speed: 2 });
+    const tracks = [track("video", selected)];
+    const selection = new Map([["video", new Set([selected.id])]]);
+
+    const result = resetSelectionAttributes(tracks, selection, ["effects"]);
+
+    expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+    expect(result.tracks).toBe(tracks);
+    expect(result.tracks[0].clips[0]).toBe(selected);
+  });
 });
 
 describe("clip attributes", () => {

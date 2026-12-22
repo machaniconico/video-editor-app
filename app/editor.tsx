@@ -2169,6 +2169,19 @@ export default function EditorScreen() {
     showToast(`${result.updatedCount}件の音声属性をリセットしました`, "success");
   }
 
+  function handleResetClipEffects() {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = resetSelectionAttributes(tracks, targets, ["effects"]);
+    if (!result.updatedCount) {
+      if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
+      return showToast("リセットするエフェクト・合成はありません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["effects"]).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.updatedCount}件のエフェクト・合成をリセットしました`, "success");
+  }
+
   function handleAdjustClipSpeed(delta: number) {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2377,6 +2390,7 @@ export default function EditorScreen() {
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     resetClipTransform: !isFullscreenPreview && activeSelection?.size ? handleResetClipTransform : undefined,
     resetClipAudio: !isFullscreenPreview && activeSelection?.size ? handleResetClipAudio : undefined,
+    resetClipEffects: !isFullscreenPreview && activeSelection?.size ? handleResetClipEffects : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
     toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,

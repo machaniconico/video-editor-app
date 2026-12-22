@@ -354,6 +354,8 @@ const shortcuts = [
   ["resetClipTransform", { key: "˛", altKey: true, shiftKey: true }],
   ["resetClipAudio", { key: "A", altKey: true, shiftKey: true }],
   ["resetClipAudio", { key: "Å", altKey: true, shiftKey: true }],
+  ["resetClipEffects", { key: "E", altKey: true, shiftKey: true }],
+  ["resetClipEffects", { key: "´", altKey: true, shiftKey: true }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
@@ -882,6 +884,30 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
       expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"], ["add audio"], ["reset audio"]]);
     });
+
+  it.each([
+    ["MacIntel", { metaKey: true }, "´"],
+    ["Win32", { ctrlKey: true }, "E"],
+  ] as const)("dispatches speed, export and effects reset separately on %s", (platform, modifier, resetKey) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      toggleSpeedPanel: () => run("speed"),
+      openExport: () => run("export"),
+      resetClipEffects: () => run("reset effects"),
+    });
+    expect(press({ key: "e" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "e", ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    const resetChord = { key: resetKey, altKey: true, shiftKey: true };
+    if (platform === "Win32") {
+      expect(press({ ...resetChord, key: "´", code: "KeyE" }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(press(resetChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(resetKey).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(run.mock.calls).toEqual([["speed"], ["export"], ["reset effects"]]);
+  });
 
   it.each([
     ["MacIntel", { metaKey: true }, "√", "◊"],
@@ -2014,6 +2040,9 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "resetClipAudio")).toMatchObject({
       label: "選択クリップの音声属性をリセット", keysApple: ["⌥⇧A"], keysOther: ["Alt+Shift+A"],
+    });
+    expect(items.find(item => item.id === "resetClipEffects")).toMatchObject({
+      label: "選択クリップのエフェクト・合成をリセット", keysApple: ["⌥⇧E"], keysOther: ["Alt+Shift+E"],
     });
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });

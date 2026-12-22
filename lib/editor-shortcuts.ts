@@ -16,6 +16,7 @@ export interface EditorShortcutActions {
   resetClipAttributes?: () => void;
   resetClipTransform?: () => void;
   resetClipAudio?: () => void;
+  resetClipEffects?: () => void;
   clearWorkArea?: () => void;
   markSelection?: () => void;
   toggleWorkAreaLoop?: () => void;
@@ -211,6 +212,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("resetClipTransform", "選択クリップの変形・反転・クロップをリセット", ["X"], false, true, true),
     binding("resetClipAudio", "選択クリップの音声属性をリセット", ["A"], false, true, true),
+    binding("resetClipEffects", "選択クリップのエフェクト・合成をリセット", ["E"], false, true, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
     binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
@@ -355,7 +357,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "Î": "d",
-    "†": "t", "ƒ": "f", "Ç": "c",
+    "†": "t", "ƒ": "f", "Ç": "c", "´": "e",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
