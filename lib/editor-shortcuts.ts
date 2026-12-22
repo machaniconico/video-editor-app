@@ -125,6 +125,7 @@ export interface EditorShortcutActions {
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
+  resetTimelineZoom?: () => void;
   centerPlayhead?: () => void;
   selectPrevClip?: () => void;
   selectNextClip?: () => void;
@@ -282,6 +283,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
+    binding("resetTimelineZoom", "タイムラインのズームを標準に戻す", ["0"]),
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
     binding("selectPrevClip", "前のクリップを選択", [","]),
     binding("selectNextClip", "次のクリップを選択", ["."]),

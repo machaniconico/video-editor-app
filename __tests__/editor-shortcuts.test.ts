@@ -461,6 +461,7 @@ const shortcuts = [
   ["zoomTimelineIn", { key: "+" }],
   ["zoomTimelineIn", { key: "+", shiftKey: true }],
   ["zoomTimelineOut", { key: "-" }],
+  ["resetTimelineZoom", { key: "0" }],
   ["centerPlayhead", { key: "c" }],
   ["centerPlayhead", { key: "C" }],
   ["selectPrevClip", { key: "," }],
@@ -1466,8 +1467,35 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["MacIntel", "º"],
+    ["Win32", "0"],
+  ])("resets timeline zoom once per plain 0 press on %s", (platform, altKeyValue) => {
+    const { press, release, actions } = setup({ platform });
+    const resetTimelineZoom = vi.fn();
+    const clearClipLabelColor = vi.fn();
+    Object.assign(actions, { resetTimelineZoom, clearClipLabelColor });
+
+    expect(press({ key: "0" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "0", repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    for (const modifier of ["metaKey", "ctrlKey", "shiftKey"]) {
+      expect(press({ key: "0", [modifier]: true, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    release("0");
+    expect(press({ key: "0", repeat: true }).preventDefault).not.toHaveBeenCalled();
+    for (const modifier of ["metaKey", "ctrlKey", "shiftKey"]) {
+      expect(press({ key: "0", [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+
+    expect(clearClipLabelColor).not.toHaveBeenCalled();
+    expect(press({ key: altKeyValue, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(clearClipLabelColor).toHaveBeenCalledOnce();
+    expect(resetTimelineZoom).toHaveBeenCalledOnce();
+  });
+
+  it.each([
     ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],
     ["zoomTimelineOut", "タイムラインを縮小", ["-"]],
+    ["resetTimelineZoom", "タイムラインのズームを標準に戻す", ["0"]],
     ["centerPlayhead", "再生位置を中央に表示", ["C"]],
     ["selectPrevClip", "前のクリップを選択", [","]],
     ["selectNextClip", "次のクリップを選択", ["."]],

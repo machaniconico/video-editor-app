@@ -147,6 +147,7 @@ interface MultiTrackTimelineProps {
   isLandscape?: boolean;
   zoomInTrigger?: number;
   zoomOutTrigger?: number;
+  resetZoomTrigger?: number;
   centerPlayheadTrigger?: number;
   fitZoomTrigger?: number;
   zoomToSelectionTrigger?: number;
@@ -504,6 +505,7 @@ export function MultiTrackTimeline({
   isLandscape = false,
   zoomInTrigger = 0,
   zoomOutTrigger = 0,
+  resetZoomTrigger = 0,
   centerPlayheadTrigger = 0,
   fitZoomTrigger = 0,
   zoomToSelectionTrigger = 0,
@@ -803,6 +805,12 @@ export function MultiTrackTimeline({
   };
 
   const pendingZoom = useRef<ReturnType<typeof computeZoomToRange> | null>(null);
+  const resetZoom = () => {
+    pendingZoom.current = null;
+    setSecondsPerScreen(TIMELINE_ZOOM_DEFAULT);
+    haptic();
+  };
+
   useEffect(() => {
     const target = pendingZoom.current;
     pendingZoom.current = null;
@@ -826,6 +834,7 @@ export function MultiTrackTimeline({
   useTimelineTrigger(fitZoomTrigger, fitTimelineToWindow);
   useTimelineTrigger(zoomInTrigger, zoomIn);
   useTimelineTrigger(zoomOutTrigger, zoomOut);
+  useTimelineTrigger(resetZoomTrigger, resetZoom);
   useTimelineTrigger(toggleSnapTrigger, toggleSnap);
 
   // ---- Pinch zoom on ruler ----

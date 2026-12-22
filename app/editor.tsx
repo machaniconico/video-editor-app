@@ -715,6 +715,7 @@ export default function EditorScreen() {
   // Web keyboard shortcuts, active only while this screen is in front.
   const [zoomInTrigger, setZoomInTrigger] = useState(0);
   const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
+  const [resetZoomTrigger, setResetZoomTrigger] = useState(0);
   const [centerPlayheadTrigger, setCenterPlayheadTrigger] = useState(0);
   const [zoomToSelectionTrigger, setZoomToSelectionTrigger] = useState(0);
   const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
@@ -2401,6 +2402,7 @@ export default function EditorScreen() {
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),
+    resetTimelineZoom: isFullscreenPreview ? undefined : () => setResetZoomTrigger(count => count + 1),
     zoomToSelection: isFullscreenPreview ? undefined : handleZoomToSelection,
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
@@ -2683,6 +2685,7 @@ export default function EditorScreen() {
       totalDuration={timelineTotalDuration}
       zoomInTrigger={zoomInTrigger}
       zoomOutTrigger={zoomOutTrigger}
+      resetZoomTrigger={resetZoomTrigger}
       centerPlayheadTrigger={centerPlayheadTrigger}
       zoomToSelectionTrigger={zoomToSelectionTrigger}
       zoomToSelectionRange={zoomToSelectionRange}
