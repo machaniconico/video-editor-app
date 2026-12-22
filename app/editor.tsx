@@ -28,6 +28,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
+  batchSetTrackSelectionLabelColor,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, pruneSelection,
@@ -94,7 +95,7 @@ import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate }
 import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
 import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
-import { updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
+import { TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
@@ -1737,6 +1738,30 @@ export default function EditorScreen() {
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
 
+  function handleQuickSetClipLabelColor(paletteIndex: number | null) {
+    if (!activeSelection) return showToast("クリップを選択してください");
+    const paletteEntry = paletteIndex === null ? null : TRACK_COLOR_PALETTE[paletteIndex];
+    if (paletteEntry === undefined) return;
+
+    const targets = activeSelection;
+    const color = paletteEntry?.color ?? null;
+    const apply = (rows: TimelineTrack[]) => batchSetTrackSelectionLabelColor(rows, targets, color);
+    const result = apply(tracks);
+    const { changedCount, skippedLockedCount, alreadyMatchingCount } = result;
+    if (!changedCount) {
+      if (alreadyMatchingCount) {
+        return showToast(color ? "すでに同じ色ラベルが設定されています" : "解除する色ラベルがありません");
+      }
+      return showToast(skippedLockedCount ? "トラックがロックされています" : "クリップを選択してください");
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+    const subject = changedCount > 1 ? `${changedCount}件の色ラベル` : "色ラベル";
+    const action = paletteEntry ? `を「${paletteEntry.label}」に設定しました` : "を解除しました";
+    const skipped = skippedLockedCount ? `（ロック中${skippedLockedCount}件は除外）` : "";
+    showToast(subject + action + skipped, "success");
+  }
+
   function handleInvertSelection() {
     enterMultiSelection(invertTrackSelection(tracks, activeSelection ?? new Map()), "反転後に選択できるクリップがありません");
   }
@@ -1938,6 +1963,15 @@ export default function EditorScreen() {
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
     resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
+    clearClipLabelColor: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(null),
+    setClipLabelColor1: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(0),
+    setClipLabelColor2: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(1),
+    setClipLabelColor3: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(2),
+    setClipLabelColor4: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(3),
+    setClipLabelColor5: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(4),
+    setClipLabelColor6: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(5),
+    setClipLabelColor7: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(6),
+    setClipLabelColor8: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(7),
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,

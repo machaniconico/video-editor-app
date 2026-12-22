@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { EDITOR_SHORTCUT_GROUPS, listenForEditorShortcuts, type EditorShortcutActions } from "../lib/editor-shortcuts";
+import { TRACK_COLOR_PALETTE } from "../lib/track-meta";
 
 function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
   const body = { isContentEditable: false };
@@ -252,7 +253,20 @@ describe("editor keyboard shortcuts", () => {
   });
 });
 
+const clipLabelShortcuts = [
+  ["clearClipLabelColor", "0", "º"],
+  ["setClipLabelColor1", "1", "¡"],
+  ["setClipLabelColor2", "2", "™"],
+  ["setClipLabelColor3", "3", "£"],
+  ["setClipLabelColor4", "4", "¢"],
+  ["setClipLabelColor5", "5", "∞"],
+  ["setClipLabelColor6", "6", "§"],
+  ["setClipLabelColor7", "7", "¶"],
+  ["setClipLabelColor8", "8", "•"],
+] as const;
+
 const shortcuts = [
+  ...clipLabelShortcuts.map(([id, key]) => [id, { key, altKey: true }] as const),
   ["goToTimecode", { key: "g", metaKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
@@ -363,6 +377,32 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each(clipLabelShortcuts)("dispatches %s on macOS and Win32 with Alt only", (id, digit, appleKey) => {
+    for (const platform of ["MacIntel", "Win32"]) {
+      const { press, actions } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, { [id]: run });
+      const key = platform === "MacIntel" ? appleKey : digit;
+
+      expect(press({ key: digit }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: digit, metaKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key, altKey: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "x", code: `Digit${digit}`, altKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each(clipLabelShortcuts)("lists %s in editing shortcuts with the palette label", (id, digit) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const label = digit === "0" ? "選択クリップの色ラベルを解除"
+      : `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[Number(digit) - 1].label}`;
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌥${digit}`], keysOther: [`Alt+${digit}`], modifier: false, shift: false, alt: true,
+    });
+  });
+
   it.each([
     ["MacIntel", "metaKey", "ctrlKey", "√"],
     ["Win32", "ctrlKey", "metaKey", "v"],

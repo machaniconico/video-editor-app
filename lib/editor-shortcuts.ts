@@ -1,3 +1,5 @@
+import { TRACK_COLOR_PALETTE } from "./track-meta";
+
 export interface EditorShortcutActions {
   togglePlay: () => void;
   shuttleReverse?: () => void;
@@ -34,6 +36,15 @@ export interface EditorShortcutActions {
   toggleFreezeFrame?: () => void;
   toggleClipReverse?: () => void;
   resetClipSpeed?: () => void;
+  clearClipLabelColor?: () => void;
+  setClipLabelColor1?: () => void;
+  setClipLabelColor2?: () => void;
+  setClipLabelColor3?: () => void;
+  setClipLabelColor4?: () => void;
+  setClipLabelColor5?: () => void;
+  setClipLabelColor6?: () => void;
+  setClipLabelColor7?: () => void;
+  setClipLabelColor8?: () => void;
   unmuteAllTracks?: () => void;
   clearAllTrackSolo?: () => void;
   unlockAllTracks?: () => void;
@@ -145,6 +156,15 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
     binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
+    binding("clearClipLabelColor", "選択クリップの色ラベルを解除", ["0"], false, false, true),
+    binding("setClipLabelColor1", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[0].label}`, ["1"], false, false, true),
+    binding("setClipLabelColor2", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[1].label}`, ["2"], false, false, true),
+    binding("setClipLabelColor3", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[2].label}`, ["3"], false, false, true),
+    binding("setClipLabelColor4", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[3].label}`, ["4"], false, false, true),
+    binding("setClipLabelColor5", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[4].label}`, ["5"], false, false, true),
+    binding("setClipLabelColor6", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[5].label}`, ["6"], false, false, true),
+    binding("setClipLabelColor7", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[6].label}`, ["7"], false, false, true),
+    binding("setClipLabelColor8", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[7].label}`, ["8"], false, false, true),
     binding("unmuteAllTracks", "全トラックのミュートを解除", ["M"], false, false, true),
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
@@ -222,6 +242,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const appleAltKeyMap: Record<string, string> = {
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".",
+    "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];

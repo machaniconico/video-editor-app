@@ -209,6 +209,30 @@ export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolum
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
 
+export function batchSetTrackSelectionLabelColor(tracks: Tracks, selection: TrackSelection, labelColor: string | null) {
+  let editableCount = 0;
+  let skippedLockedCount = 0;
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLockedCount++;
+      else editableCount++;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) => batchSetClipLabelColor(rows, ids, labelColor));
+  const validColor = labelColor === null || sanitizeClipLabelColor(labelColor) !== undefined;
+  return {
+    tracks: result.tracks,
+    changedCount: result.count,
+    skippedLockedCount,
+    alreadyMatchingCount: validColor ? editableCount - result.count : 0,
+  };
+}
+
 export const DEFAULT_BATCH_AUDIO_FADE_SEC = 0.3;
 
 export function batchToggleTrackSelectionAudioFade(

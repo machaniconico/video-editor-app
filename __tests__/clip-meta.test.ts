@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineTrack } from "../lib/editor-context";
 import { MAX_CLIP_NOTE_LENGTH, resolveClipDisplayColor, sanitizeClipLabelColor, sanitizeClipNote, updateClipMeta } from "../lib/clip-meta";
+import { batchSetTrackSelectionLabelColor } from "../lib/multi-select";
+import { TRACK_COLOR_PALETTE } from "../lib/track-meta";
 
 function row(id: string): TimelineTrack {
   return { id, type: "video", label: id, color: "#ffffff", volume: 1, isMuted: false, isSolo: false,
@@ -51,5 +53,75 @@ describe("clip metadata", () => {
     const next = updateClipMeta(tracks, "a", patch, "b");
     expect(next[0]).toBe(tracks[0]);
     expect(next[1].clips[0].note).toBe("NG");
+  });
+});
+
+describe("batchSetTrackSelectionLabelColor", () => {
+  const { color } = TRACK_COLOR_PALETTE[0];
+
+  it("assigns and clears one clip while preserving its other metadata", () => {
+    const track = row("v");
+    track.clips[0].note = "重要";
+    const tracks = [track];
+    const selection = new Map([["v", new Set(["a"])]]);
+
+    const assigned = batchSetTrackSelectionLabelColor(tracks, selection, color);
+    expect(assigned).toMatchObject({ changedCount: 1, skippedLockedCount: 0, alreadyMatchingCount: 0 });
+    expect(assigned.tracks[0].clips[0]).toMatchObject({ labelColor: color, note: "重要" });
+    expect(tracks[0].clips[0]).not.toHaveProperty("labelColor");
+
+    const cleared = batchSetTrackSelectionLabelColor(assigned.tracks, selection, null);
+    expect(cleared).toMatchObject({ changedCount: 1, skippedLockedCount: 0, alreadyMatchingCount: 0 });
+    expect(cleared.tracks).toStrictEqual(tracks);
+    expect(assigned.tracks[0].clips[0].labelColor).toBe(color);
+  });
+
+  it("counts changes, matching clips and locked clips across tracks with duplicate clip IDs", () => {
+    const first = row("v");
+    const matching = { ...first.clips[0], id: "b", labelColor: color.toLowerCase() };
+    first.clips.push(matching);
+    const tracks = [first, row("second"), { ...row("locked"), isLocked: true }, row("unselected")];
+    const selection = new Map([
+      ["v", new Set(["a", "b"])], ["second", new Set(["a"])], ["locked", new Set(["a", "stale"])],
+    ]);
+
+    const result = batchSetTrackSelectionLabelColor(tracks, selection, color);
+    expect(result).toMatchObject({ changedCount: 2, skippedLockedCount: 1, alreadyMatchingCount: 1 });
+    expect(result.tracks[0].clips[0].labelColor).toBe(color);
+    expect(result.tracks[0].clips[1]).toBe(matching);
+    expect(result.tracks[1].clips[0].labelColor).toBe(color);
+    expect(result.tracks[2]).toBe(tracks[2]);
+    expect(result.tracks[3]).toBe(tracks[3]);
+  });
+
+  it.each([null, color])("preserves the original references when the requested value is already %s", labelColor => {
+    const track = row("v");
+    if (labelColor) track.clips[0].labelColor = labelColor.toLowerCase();
+    const tracks = [track];
+    const result = batchSetTrackSelectionLabelColor(tracks, new Map([["v", new Set(["a"])]]), labelColor);
+    expect(result).toMatchObject({ changedCount: 0, skippedLockedCount: 0, alreadyMatchingCount: 1 });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("rejects invalid colors without clearing or counting the existing color as a match", () => {
+    const tracks = [row("v")];
+    tracks[0].clips[0].labelColor = color;
+    const result = batchSetTrackSelectionLabelColor(tracks, new Map([["v", new Set(["a"])]]), "invalid");
+    expect(result).toMatchObject({ changedCount: 0, skippedLockedCount: 0, alreadyMatchingCount: 0 });
+    expect(result.tracks).toBe(tracks);
+    expect(tracks[0].clips[0].labelColor).toBe(color);
+  });
+
+  it("distinguishes a locked selection from empty or stale selections", () => {
+    const tracks = [{ ...row("locked"), isLocked: true }];
+    const locked = batchSetTrackSelectionLabelColor(tracks, new Map([["locked", new Set(["a"])]]), color);
+    expect(locked).toMatchObject({ changedCount: 0, skippedLockedCount: 1, alreadyMatchingCount: 0 });
+    expect(locked.tracks).toBe(tracks);
+
+    for (const selection of [new Map(), new Map([["locked", new Set(["stale"])], ["missing", new Set(["a"])]])]) {
+      const result = batchSetTrackSelectionLabelColor(tracks, selection, color);
+      expect(result).toMatchObject({ changedCount: 0, skippedLockedCount: 0, alreadyMatchingCount: 0 });
+      expect(result.tracks).toBe(tracks);
+    }
   });
 });
