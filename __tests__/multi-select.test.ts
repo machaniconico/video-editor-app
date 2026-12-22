@@ -5,7 +5,8 @@ import {
   applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchToggleTrackSelectionAudioFade, DEFAULT_BATCH_AUDIO_FADE_SEC,
-  batchSetClipLabelColor, selectAllEditableClips, selectClipsByLabelColor,
+  batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
+  selectEditableClipsOnTracks,
   pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -62,6 +63,34 @@ describe("editable selection and clip labels", () => {
 
   it("selects every editable clip by track, omitting locked and empty tracks", () => {
     expect(selectAllEditableClips(rows)).toEqual(new Map([["video", ids("a", "b")], ["audio", ids("a")]]));
+  });
+
+  it("inverts partial selection across tracks independently of shared IDs and skips locked tracks", () => {
+    const selection = new Map([["video", ids("a")], ["audio", ids("c")]]);
+    const withExtraAudio = rows.map(track => track.id === "audio"
+      ? { ...track, clips: [...track.clips, clip("c")] } : track);
+    expect(invertTrackSelection(withExtraAudio, selection))
+      .toEqual(new Map([["video", ids("b")], ["audio", ids("a")]]));
+  });
+
+  it("inverts a complete editable selection to an empty map", () => {
+    const selection = new Map([["video", ids("a", "b")], ["audio", ids("a")]]);
+    expect(invertTrackSelection(rows, selection)).toEqual(new Map());
+  });
+
+  it("inverts an empty selection to all editable clips", () => {
+    expect(invertTrackSelection(rows, new Map())).toEqual(new Map([["video", ids("a", "b")], ["audio", ids("a")]]));
+  });
+
+  it("selects all clips on target tracks and omits locked, empty and unspecified tracks", () => {
+    expect(selectEditableClipsOnTracks(rows, ids("video", "bgm", "empty")))
+      .toEqual(new Map([["video", ids("a", "b")]]));
+    expect(selectEditableClipsOnTracks(rows, ids("video", "audio")))
+      .toEqual(new Map([["video", ids("a", "b")], ["audio", ids("a")]]));
+  });
+
+  it("returns an empty map when no tracks are targeted", () => {
+    expect(selectEditableClipsOnTracks(rows, ids())).toEqual(new Map());
   });
 
   it("matches explicit labels case-insensitively and excludes locked or invalid matches", () => {

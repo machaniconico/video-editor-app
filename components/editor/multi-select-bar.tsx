@@ -16,6 +16,7 @@ export interface MultiSelectBarProps {
   onPaste?: () => void;
   onResetAttributes?: () => void;
   onSelectForward?: () => void;
+  onInvertSelection?: () => void;
   onDuplicate?: () => void;
   onToggleDisabled?: () => void;
   onSetLabelColor?: (color: string | null) => void;
@@ -23,7 +24,7 @@ export interface MultiSelectBarProps {
 
 export function MultiSelectBar({
   count, onClear, onDone, onDelete, onRippleDelete, onShift, onMute, onToggleAudioFade, onPaste, onResetAttributes,
-  onSelectForward, onDuplicate, onToggleDisabled, onSetLabelColor,
+  onSelectForward, onInvertSelection, onDuplicate, onToggleDisabled, onSetLabelColor,
 }: MultiSelectBarProps) {
   const colors = useColors();
   const accent = readableAccentOn(colors.surface, colors.primary);
@@ -60,6 +61,8 @@ export function MultiSelectBar({
         <Text accessibilityLiveRegion="polite" style={[s.count, { color: colors.foreground }]}>{count}件選択中</Text>
         {onSelectForward && button("以降を選択", onSelectForward, accent,
           "再生位置以降のクリップをすべて選択", "multi-select-forward")}
+        {onInvertSelection && button("選択反転", onInvertSelection, accent,
+          "選択中のクリップを反転", "multi-select-invert")}
         {button("全解除", count ? onClear : undefined)}
         {button("完了", onDone, accent)}
       </View>

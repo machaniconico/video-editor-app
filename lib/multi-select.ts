@@ -35,7 +35,8 @@ export function selectClipsInTimeRange(tracks: Tracks, startSec: number, endSec:
 }
 
 function collectSelection(
-  tracks: Tracks, matches: (clip: TimelineClip) => boolean, options?: { trackId?: string; includeLocked?: boolean },
+  tracks: Tracks, matches: (clip: TimelineClip, trackId: string) => boolean,
+  options?: { trackId?: string; includeLocked?: boolean },
 ): Map<string, Set<string>> {
   const selection = new Map<string, Set<string>>();
   for (const track of tracks) {
@@ -43,7 +44,7 @@ function collectSelection(
     if (!options?.includeLocked && isTrackLocked(track)) continue;
     const ids = new Set<string>();
     for (const clip of track.clips) {
-      if (matches(clip)) ids.add(clip.id);
+      if (matches(clip, track.id)) ids.add(clip.id);
     }
     if (ids.size) selection.set(track.id, ids);
   }
@@ -66,6 +67,14 @@ export function selectTrackClipsInTimeRange(tracks: Tracks, startSec: number, en
 
 export function selectAllEditableClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, () => true);
+}
+
+export function invertTrackSelection(tracks: Tracks, selection: TrackSelection): Map<string, Set<string>> {
+  return collectSelection(tracks, (clip, trackId) => !selection.get(trackId)?.has(clip.id));
+}
+
+export function selectEditableClipsOnTracks(tracks: Tracks, trackIds: ReadonlySet<string>): Map<string, Set<string>> {
+  return selectAllEditableClips(tracks.filter(track => trackIds.has(track.id)));
 }
 
 export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map<string, Set<string>> {

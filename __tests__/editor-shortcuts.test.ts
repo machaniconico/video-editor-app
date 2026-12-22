@@ -292,6 +292,10 @@ const shortcuts = [
   ["selectClipsInWorkArea", { key: "A", shiftKey: true }],
   ["selectAllClips", { key: "a", metaKey: true }],
   ["selectAllClips", { key: "a", ctrlKey: true }],
+  ["selectActiveTrackClips", { key: "A", metaKey: true, shiftKey: true }],
+  ["selectActiveTrackClips", { key: "A", ctrlKey: true, shiftKey: true }],
+  ["invertClipSelection", { key: "I", metaKey: true, shiftKey: true }],
+  ["invertClipSelection", { key: "I", ctrlKey: true, shiftKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -434,19 +438,36 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
-    "distinguishes plain, Shift and platform-modified A on %s", (platform, modifier) => {
+    "distinguishes all four A shortcuts on %s", (platform, modifier) => {
       const { actions, press } = setup({ platform });
       const run = vi.fn();
       Object.assign(actions, {
         selectAllClips: () => run("all"),
         selectForwardFromPlayhead: () => run("forward"),
         selectClipsInWorkArea: () => run("work area"),
+        selectActiveTrackClips: () => run("active tracks"),
       });
       expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "a" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
-      expect(press({ key: "A", shiftKey: true, ...modifier }).preventDefault).not.toHaveBeenCalled();
-      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"]]);
+      expect(press({ key: "A", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"]]);
+    });
+
+  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
+    "distinguishes marking, jumping and inverting selection on %s", (platform, modifier) => {
+      const { actions, press } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, {
+        markIn: () => run("mark in"),
+        jumpWorkAreaIn: () => run("jump to in"),
+        invertClipSelection: () => run("invert"),
+      });
+      expect(press({ key: "i" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "I", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "i", ...modifier }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "I", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["mark in"], ["jump to in"], ["invert"]]);
     });
 
   it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
@@ -860,6 +881,12 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });
     expect(items.find(item => item.id === "selectClipsInWorkArea")).toMatchObject({ keysApple: ["⇧A"], keysOther: ["Shift+A"] });
+    expect(items.find(item => item.id === "selectActiveTrackClips")).toMatchObject({
+      label: "選択中トラックのクリップを全選択", keysApple: ["⌘⇧A"], keysOther: ["Ctrl+Shift+A"],
+    });
+    expect(items.find(item => item.id === "invertClipSelection")).toMatchObject({
+      label: "クリップの選択を反転", keysApple: ["⌘⇧I"], keysOther: ["Ctrl+Shift+I"],
+    });
     expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });

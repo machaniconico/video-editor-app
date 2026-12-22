@@ -28,6 +28,7 @@ import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
+  invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, pruneSelection,
   selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
 } from "@/lib/multi-select";
@@ -1685,6 +1686,14 @@ export default function EditorScreen() {
     enterMultiSelection(selectAllEditableClips(tracks), "選択できるクリップがありません");
   }
 
+  function handleSelectActiveTrackClips() {
+    const targetTrackIds = selection?.size ? new Set(selection.keys()) : new Set(selected ? [selected.track.id] : []);
+    if (!targetTrackIds.size) return showToast("クリップを選択してください");
+    const targetTracks = tracks.filter(track => targetTrackIds.has(track.id));
+    if (targetTracks.length && targetTracks.every(isTrackLocked)) return showToast("トラックがロックされています");
+    enterMultiSelection(selectEditableClipsOnTracks(tracks, targetTrackIds), "選択できるクリップがありません");
+  }
+
   function handleSelectSameLabelColor(color: string) {
     enterMultiSelection(selectClipsByLabelColor(tracks, color), "同じ色ラベルのクリップがありません",
       total => `同じ色ラベルの${total}件を選択しました`);
@@ -1703,6 +1712,11 @@ export default function EditorScreen() {
 
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
+
+  function handleInvertSelection() {
+    enterMultiSelection(invertTrackSelection(tracks, activeSelection ?? new Map()), "反転後に選択できるクリップがありません");
+  }
+
   const zoomToSelectionRange = useMemo(() => activeSelection
     ? computeSelectionTimeRange(tracks, activeSelection) : null, [tracks, activeSelection]);
 
@@ -1865,6 +1879,8 @@ export default function EditorScreen() {
     showAllTracks: handleShowAllTracks,
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectAllClips: handleSelectAllClips,
+    selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
+    invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
@@ -2213,6 +2229,7 @@ export default function EditorScreen() {
         onDone: () => setSelection(null),
         onClear: () => setSelection(new Map()),
         onSelectForward: handleSelectForwardFromPlayhead,
+        onInvertSelection: handleInvertSelection,
         onSetLabelColor: color => commitBatch((rows, ids) => batchSetClipLabelColor(rows, ids, color),
           color ? "色ラベル変更" : "色ラベル解除"),
         onDuplicate: () => commitBatch(batchDuplicateClips, "複製"),

@@ -42,6 +42,8 @@ export interface EditorShortcutActions {
   selectClipsInWorkArea?: () => void;
   selectClipAtPlayhead?: () => void;
   selectAllClips?: () => void;
+  selectActiveTrackClips?: () => void;
+  invertClipSelection?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   addMarker?: () => void;
@@ -121,6 +123,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
     binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
+    binding("selectActiveTrackClips", "選択中トラックのクリップを全選択", ["A"], true, true),
+    binding("invertClipSelection", "クリップの選択を反転", ["I"], true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
