@@ -26,6 +26,8 @@ export interface EditorShortcutActions {
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
   toggleFreezeFrame?: () => void;
+  toggleClipReverse?: () => void;
+  resetClipSpeed?: () => void;
   unmuteAllTracks?: () => void;
   clearAllTrackSolo?: () => void;
   unlockAllTracks?: () => void;
@@ -108,6 +110,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
+    binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
+    binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
     binding("unmuteAllTracks", "全トラックのミュートを解除", ["M"], false, false, true),
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
@@ -167,7 +171,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const ownedKeys = new Set<string>();
 
   // Option can produce µ, ß, ¬, √ or ≈ instead of the letter on macOS.
-  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x" };
+  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r" };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     return event.key.toLowerCase();

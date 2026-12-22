@@ -19,8 +19,10 @@ import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
 import {
-  availableResetCategories, copyClipAttributes, pasteAttributesToTracks, resetAttributesOnTracks, type CopiedClipAttributes,
+  availableResetCategories, copyClipAttributes, pasteAttributesToTracks, resetAttributesOnTracks,
+  type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
+import { resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
@@ -1688,6 +1690,46 @@ export default function EditorScreen() {
     showToast(clearing ? "フリーズフレームを解除しました" : `${relTime.toFixed(1)}s にフリーズフレームを設定しました`, "success");
   };
 
+  const clipSpeedSelection = selection ?? (selected
+    ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
+
+  function handleToggleClipReverse() {
+    if (!clipSpeedSelection?.size) return;
+    const targets = clipSpeedSelection;
+    const result = toggleSelectionReverse(tracks, targets);
+    const { updatedCount, skippedLockedCount, skippedCompoundCount, nextReversed } = result;
+    if (!updatedCount) {
+      if (skippedLockedCount && skippedCompoundCount) {
+        showToast("ロック中のトラックと複合クリップは逆再生できません");
+      } else if (skippedLockedCount) {
+        showToast("トラックがロックされています");
+      } else if (skippedCompoundCount) {
+        showToast("複合クリップは逆再生できません");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : toggleSelectionReverse(prev, targets).tracks, "separate");
+    const prefix = updatedCount > 1 ? `${updatedCount}件の` : "";
+    showToast(`${prefix}逆再生を${nextReversed ? "オン" : "オフ"}にしました`, "success");
+  }
+
+  function handleResetClipSpeed() {
+    if (!clipSpeedSelection?.size) return;
+    const targets = clipSpeedSelection;
+    const result = resetSelectionSpeed(tracks, targets);
+    const { updatedCount, skippedLockedCount } = result;
+    if (!updatedCount) {
+      const hasEditableTarget = tracks.some(track => {
+        const ids = targets.get(track.id);
+        return !isTrackLocked(track) && track.clips.some(clip => ids?.has(clip.id));
+      });
+      if (skippedLockedCount && !hasEditableTarget) return showToast("トラックがロックされています");
+      return showToast("速度はすでに標準（1.0x）です");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : resetSelectionSpeed(prev, targets).tracks, "separate");
+    showToast(`${updatedCount}件の速度を1.0xにリセットしました`, "success");
+  }
+
   const applyAudioReset = (result: TrackAudioResetResult, label: "ミュート" | "ソロ") => {
     const { changedCount, skippedLockedCount } = result;
     if (!changedCount) {
@@ -1753,6 +1795,8 @@ export default function EditorScreen() {
   shortcutActions.current = project ? {
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
+    toggleClipReverse: !isFullscreenPreview && clipSpeedSelection?.size ? handleToggleClipReverse : undefined,
+    resetClipSpeed: !isFullscreenPreview && clipSpeedSelection?.size ? handleResetClipSpeed : undefined,
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,

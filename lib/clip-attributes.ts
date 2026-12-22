@@ -128,7 +128,7 @@ export function pasteAttributesToTracks(
     (clip, allowed) => applyClipAttributes(clip, copied, allowed));
 }
 
-function resetSpeed(clip: TimelineClip) {
+export function resetSpeed(clip: TimelineClip) {
   if (!clip.compound) return 1;
   const { min, max } = compoundSpeedRange(clip);
   return Math.min(max, Math.max(min, 1));
@@ -181,17 +181,18 @@ export function resetClipAttributes(clip: TimelineClip, selectedCategories: read
       else delete next[key];
     }
   }
-  if (selected.includes("speed")) {
-    const duration = clipTimelineDuration(next);
-    // fitKeys mutates its input. Keep the prior history entry intact.
-    if (next.volumeKeyframes) next.volumeKeyframes = clone(next.volumeKeyframes);
-    if (next.keyframes) next.keyframes = clone(next.keyframes);
-    if (next.masks) next.masks = clone(next.masks);
-    fitAudio(next, duration);
-    fitKeys(next.keyframes, duration);
-    next.masks?.forEach(mask => fitKeys(mask.keyframes, duration));
-  }
+  if (selected.includes("speed")) fitDurationDependentAttributes(next, clipTimelineDuration(next));
   return next;
+}
+
+export function fitDurationDependentAttributes(next: TimelineClip, duration: number) {
+  // fitKeys mutates its input. Keep the prior history entry intact.
+  if (next.volumeKeyframes) next.volumeKeyframes = clone(next.volumeKeyframes);
+  if (next.keyframes) next.keyframes = clone(next.keyframes);
+  if (next.masks) next.masks = clone(next.masks);
+  fitAudio(next, duration);
+  fitKeys(next.keyframes, duration);
+  next.masks?.forEach(mask => fitKeys(mask.keyframes, duration));
 }
 
 export function resetAttributesOnTracks(

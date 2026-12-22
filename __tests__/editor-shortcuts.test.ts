@@ -269,6 +269,9 @@ const shortcuts = [
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
+  ["toggleClipReverse", { key: "R", shiftKey: true }],
+  ["resetClipSpeed", { key: "r", altKey: true }],
+  ["resetClipSpeed", { key: "®", altKey: true }],
   ["unmuteAllTracks", { key: "m", altKey: true }],
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
@@ -328,6 +331,26 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([["MacIntel", "®"], ["Win32", "r"]])("dispatches clip speed shortcuts on %s", (platform, altKeyValue) => {
+    const { press, actions } = setup({ platform });
+    const toggleClipReverse = vi.fn();
+    const resetClipSpeed = vi.fn();
+    Object.assign(actions, { toggleClipReverse, resetClipSpeed });
+
+    expect(press({ key: "R", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(toggleClipReverse).toHaveBeenCalledOnce();
+    expect(resetClipSpeed).not.toHaveBeenCalled();
+
+    expect(press({ key: altKeyValue, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(resetClipSpeed).toHaveBeenCalledOnce();
+
+    if (platform === "Win32") {
+      expect(press({ key: "®", code: "KeyR", altKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(resetClipSpeed).toHaveBeenCalledOnce();
+    }
+    expect(toggleClipReverse).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["I", "markIn", "jumpWorkAreaIn"],
     ["O", "markOut", "jumpWorkAreaOut"],
@@ -744,6 +767,12 @@ describe("extended editor shortcuts", () => {
       keysApple: ["⇧Backspace", "⇧Delete"], keysOther: ["Shift+Backspace", "Shift+Delete"],
     });
     expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
+    expect(items.find(item => item.id === "toggleClipReverse")).toMatchObject({
+      label: "選択クリップの逆再生を切替", keysApple: ["⇧R"], keysOther: ["Shift+R"],
+    });
+    expect(items.find(item => item.id === "resetClipSpeed")).toMatchObject({
+      label: "選択クリップの速度を1.0xにリセット", keysApple: ["⌥R"], keysOther: ["Alt+R"],
+    });
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({
