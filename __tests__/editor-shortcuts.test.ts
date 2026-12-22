@@ -327,6 +327,8 @@ const shortcuts = [
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
+  ["swapClipPrev", { key: ",", altKey: true }],
+  ["swapClipNext", { key: ".", altKey: true }],
   ["alignClipStartToPlayhead", { key: "[" }],
   ["alignClipEndToPlayhead", { key: "]" }],
   ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
@@ -799,6 +801,35 @@ describe("extended editor shortcuts", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === moveId)).toMatchObject({
       keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
+    });
+  });
+
+  it.each([
+    [",", "≤", "swapClipPrev", "selectPrevClip"],
+    [".", "≥", "swapClipNext", "selectNextClip"],
+  ] as const)("keeps swapping and selection distinct for %s (Option produces %s)", (key, appleKey, swapId, selectId) => {
+    for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
+      const { press, actions } = setup({ platform });
+      const swap = vi.fn();
+      const select = vi.fn();
+      Object.assign(actions, { [swapId]: swap, [selectId]: select });
+
+      const altEvent = press({ key: platform === "MacIntel" ? appleKey : key, altKey: true });
+      expect(altEvent.preventDefault).toHaveBeenCalledOnce();
+      expect(swap).toHaveBeenCalledOnce();
+      expect(select).not.toHaveBeenCalled();
+
+      if (platform !== "MacIntel") {
+        expect(press({ key: appleKey, altKey: true }).preventDefault).not.toHaveBeenCalled();
+      }
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+      expect(select).toHaveBeenCalledOnce();
+      expect(swap).toHaveBeenCalledOnce();
+    }
+
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === swapId)).toMatchObject({
+      keysApple: [`⌥${key}`], keysOther: [`Alt+${key}`],
     });
   });
 

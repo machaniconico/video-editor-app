@@ -100,6 +100,7 @@ import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tra
 import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
+import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
@@ -1498,6 +1499,10 @@ export default function EditorScreen() {
   const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
     ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
   [activePanel, selectedClipId, selectedTrackId, tracks]);
+  const swapAvailability = useMemo(
+    () => selected ? getClipSwapAvailability(tracks, selected.track.id, selected.clip.id) : null,
+    [selected, tracks],
+  );
   const nudgeFrameStepSec = frameNudgeStep(EDITOR_FPS);
   const handleNudgeClip = (deltaSeconds: number) => {
     if (!selected || !selectedClipId) return;
@@ -1532,6 +1537,20 @@ export default function EditorScreen() {
     }
     setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
     showToast(edge === "start" ? `クリップ先頭を ${result.nextOffset.toFixed(2)}s へ揃えました` : "クリップ末尾を再生位置へ揃えました", "success");
+  };
+  const handleSwapClip = (direction: ClipSwapDirection) => {
+    if (!selected) return;
+    const apply = (current: TimelineTrack[]) => swapClipWithNeighbor(current, selected.track.id, selected.clip.id, direction);
+    const result = apply(tracks);
+    switch (result.status) {
+      case "locked": return showToast("トラックがロックされています");
+      case "boundary": return showToast(direction === "prev" ? "前のクリップがありません" : "次のクリップがありません");
+      case "overlap": return showToast("重なっているクリップとは入れ替えできません");
+      case "not-found": return showToast("クリップが見つかりません");
+      case "swapped":
+        setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+        showToast(direction === "prev" ? "前のクリップと入れ替えました" : "次のクリップと入れ替えました", "success");
+    }
   };
   const handleMoveClipTrack = (direction: TrackMoveDirection) => {
     if (!selected || !selectedClipId) return;
@@ -1954,6 +1973,8 @@ export default function EditorScreen() {
     jumpTimelineEnd: handleJumpTimelineEnd,
     moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
     moveClipTrackDown: selected ? () => handleMoveClipTrack("down") : undefined,
+    swapClipPrev: !isFullscreenPreview && selected ? () => handleSwapClip("prev") : undefined,
+    swapClipNext: !isFullscreenPreview && selected ? () => handleSwapClip("next") : undefined,
     alignClipStartToPlayhead: selected ? () => handleAlignClipToPlayhead("start") : undefined,
     alignClipEndToPlayhead: selected ? () => handleAlignClipToPlayhead("end") : undefined,
     nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
@@ -2372,6 +2393,7 @@ export default function EditorScreen() {
     onSelectSameLabelColor: handleSelectSameLabelColor,
     trackMove, currentTrackLabel: selected?.track.label, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
     onAlignClipToPlayhead: selected ? handleAlignClipToPlayhead : undefined,
+    swapAvailability, onSwapClip: selected ? handleSwapClip : undefined,
     nudgeFrameStepSec, onNudgeClip: selected ? handleNudgeClip : undefined,
     onToggleClipMute: selected ? handleToggleClipMute : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,

@@ -7,6 +7,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
 import type { ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { frameNudgeStep, NUDGE_COARSE_SEC } from "@/lib/clip-nudge";
+import type { ClipSwapAvailability, ClipSwapDirection } from "@/lib/clip-reorder";
 import { sanitizeClipTiming } from "@/lib/timeline-seek";
 import { isCompoundClip } from "@/lib/compound-clips";
 import { MAX_CLIP_NOTE_LENGTH, TRACK_COLOR_PALETTE, sanitizeClipLabelColor, sanitizeClipNote, type ClipMetaPatch } from "@/lib/clip-meta";
@@ -45,6 +46,8 @@ type ClipToolsPanelProps = {
   trackMove?: ClipTrackMoveAvailability | null;
   currentTrackLabel?: string;
   onAlignClipToPlayhead?: (edge: ClipAlignEdge) => void;
+  swapAvailability?: ClipSwapAvailability | null;
+  onSwapClip?: (direction: ClipSwapDirection) => void;
   onNudgeClip?: (deltaSeconds: number) => void;
   nudgeFrameStepSec?: number;
   onMoveClipTrack?: (direction: TrackMoveDirection) => void;
@@ -150,6 +153,7 @@ export function ClipToolsPanel({
   attributes,
   isLocked,
   trackMove, currentTrackLabel, onMoveClipTrack, onAlignClipToPlayhead, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
+  swapAvailability, onSwapClip,
   onToggleClipDisabled,
   clipAudioMuted, clipMuteLocked, onToggleClipMute,
   onUpdateClipMeta,
@@ -193,6 +197,7 @@ export function ClipToolsPanel({
     </Pressable>
   );
   const activeInk = readableAccentOn(colors.surface, colors.primary);
+  const controlInk = (disabled: boolean) => disabled ? colors.muted : activeInk;
   const controlStyle = (disabled: boolean, pressed: boolean): ViewStyle => ({
     flex: 1, minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", justifyContent: "center",
     gap: 4, borderWidth: 1, borderRadius: 10,
@@ -218,7 +223,7 @@ export function ClipToolsPanel({
           ["down", "下トラックへ", "chevron.down", trackMove.canMoveDown, trackMove.downTrackLabel],
         ] as const).map(([direction, label, icon, allowed, target]) => {
           const disabled = !!isLocked || !allowed;
-          const ink = disabled ? colors.muted : activeInk;
+          const ink = controlInk(disabled);
           return (
             <Pressable key={direction} testID={`clip-move-track-${direction}`} accessibilityRole="button"
               accessibilityLabel={target ? `${label}（${target}）` : label}
@@ -254,7 +259,7 @@ export function ClipToolsPanel({
               accessibilityLabel={description} accessibilityState={{ disabled }}
               disabled={disabled} onPress={() => onNudgeClip(delta)}
               style={({ pressed }) => controlStyle(disabled, pressed)}>
-              <Text style={{ color: disabled ? colors.muted : activeInk, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+              <Text style={{ color: controlInk(disabled), fontSize: 13, fontWeight: "600" }}>{label}</Text>
             </Pressable>
           );
         })}
@@ -268,11 +273,31 @@ export function ClipToolsPanel({
           accessibilityLabel={label} accessibilityState={{ disabled: !!isLocked }}
           disabled={isLocked} onPress={() => onAlignClipToPlayhead(edge)}
           style={({ pressed }) => controlStyle(!!isLocked, pressed)}>
-          <Text style={{ color: isLocked ? colors.muted : activeInk, fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "center" }}>
+          <Text style={{ color: controlInk(!!isLocked), fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "center" }}>
             {label}
           </Text>
         </Pressable>
       ))}
+    </View>
+  );
+  const swapRow = onSwapClip && (
+    <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+      {([
+        ["prev", "前と入替", swapAvailability?.canPrev],
+        ["next", "次と入替", swapAvailability?.canNext],
+      ] as const).map(([direction, label, allowed]) => {
+        const disabled = !!isLocked || !allowed;
+        return (
+          <Pressable key={direction} testID={`clip-swap-${direction}`} accessibilityRole="button"
+            accessibilityLabel={label} accessibilityState={{ disabled }}
+            disabled={disabled} onPress={() => onSwapClip(direction)}
+            style={({ pressed }) => controlStyle(disabled, pressed)}>
+            <Text style={{ color: controlInk(disabled), fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "center" }}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
   const meta = (
@@ -286,6 +311,7 @@ export function ClipToolsPanel({
         {moveRow}
         {nudgeRow}
         {alignRow}
+        {swapRow}
         {meta}
         <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
       </ScrollView>
@@ -328,6 +354,7 @@ export function ClipToolsPanel({
         {moveRow}
         {nudgeRow}
         {alignRow}
+        {swapRow}
         {meta}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>

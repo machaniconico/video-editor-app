@@ -52,6 +52,8 @@ type EditorToolPanelProps = {
   currentTrackLabel?: string;
   onMoveClipTrack?: ComponentProps<typeof ClipToolsPanel>["onMoveClipTrack"];
   onAlignClipToPlayhead?: ComponentProps<typeof ClipToolsPanel>["onAlignClipToPlayhead"];
+  swapAvailability?: ComponentProps<typeof ClipToolsPanel>["swapAvailability"];
+  onSwapClip?: ComponentProps<typeof ClipToolsPanel>["onSwapClip"];
   onNudgeClip?: ComponentProps<typeof ClipToolsPanel>["onNudgeClip"];
   nudgeFrameStepSec?: number;
   onToggleClipMute?: () => void;
@@ -84,6 +86,7 @@ export function renderEditorToolPanel({
   project, trackingRevision, onSeek,
   currentPlaybackTime, trimStart, trimEnd, formatTime, updateSelectedClip, attributes, onToggleClipDisabled, onToggleClipMute, onUpdateClipMeta,
   onSelectSameLabelColor, trackMove, currentTrackLabel, onMoveClipTrack, onAlignClipToPlayhead, onNudgeClip, nudgeFrameStepSec,
+  swapAvailability, onSwapClip,
   filter, text, bgm, frame, transition, keyframe, effects, color, adjustment, sticker, audio, markers, loudness, template,
 }: EditorToolPanelProps) {
   const selected = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
@@ -183,6 +186,8 @@ export function renderEditorToolPanel({
           currentTrackLabel={currentTrackLabel}
           onMoveClipTrack={onMoveClipTrack}
           onAlignClipToPlayhead={onAlignClipToPlayhead}
+          swapAvailability={swapAvailability}
+          onSwapClip={onSwapClip}
           onNudgeClip={onNudgeClip}
           nudgeFrameStepSec={nudgeFrameStepSec}
           clipAudioMuted={mute.muted}
