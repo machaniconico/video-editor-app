@@ -449,6 +449,8 @@ const shortcuts = [
   ["jumpTimelineEnd", { key: "End" }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
   ["openTimelineIndex", { key: "K", ctrlKey: true }],
+  ["openExport", { key: "e", metaKey: true }],
+  ["openExport", { key: "e", ctrlKey: true }],
   ["zoomTimelineIn", { key: "=" }],
   ["zoomTimelineIn", { key: "+" }],
   ["zoomTimelineIn", { key: "+", shiftKey: true }],
@@ -464,6 +466,32 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+  ])("requires the platform modifier alone to open export on %s", (platform, modifier) => {
+    const { press, actions } = setup({ platform });
+    const openExport = vi.fn();
+    Object.assign(actions, { openExport });
+    const chord = { key: "e", [modifier]: true };
+
+    expect(press({ key: "e" }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, key: "E", shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(openExport).not.toHaveBeenCalled();
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(openExport).toHaveBeenCalledOnce();
+  });
+
+  it("lists the platform-specific export shortcut in navigation", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "openExport")).toMatchObject({
+      label: "書き出し画面を開く", keysApple: ["⌘E"], keysOther: ["Ctrl+E"],
+    });
+  });
+
   it.each([
     ["MacIntel", "≠", "–", "±", "—"],
     ["Win32", "=", "-", "+", "_"],

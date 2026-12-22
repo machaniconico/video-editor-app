@@ -2320,6 +2320,7 @@ export default function EditorScreen() {
     liftWorkArea: isFullscreenPreview ? undefined : handleLiftWorkArea,
     extractWorkArea: isFullscreenPreview ? undefined : handleExtractWorkArea,
     openTimelineIndex: () => setIndexOpen(true),
+    openExport: goToExport,
     cyclePreviewGuide: handleCycleGuideMode,
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
