@@ -144,6 +144,8 @@ interface MultiTrackTimelineProps {
   zoomOutTrigger?: number;
   centerPlayheadTrigger?: number;
   fitZoomTrigger?: number;
+  toggleSnapTrigger?: number;
+  onSnapChange?: (enabled: boolean) => void;
   /** Current playback position in seconds (for playhead display) */
   currentTime?: number;
   /** Text overlays to show on timeline (video category) */
@@ -519,6 +521,8 @@ export function MultiTrackTimeline({
   zoomOutTrigger = 0,
   centerPlayheadTrigger = 0,
   fitZoomTrigger = 0,
+  toggleSnapTrigger = 0,
+  onSnapChange,
   currentTime = 0,
   textOverlays = [],
   onTextOverlaysChange,
@@ -635,6 +639,7 @@ export function MultiTrackTimeline({
   // Clip-edge snapping: opt-in, not persisted. snapPatch overrides the dragged
   // geometry in both the preview and the commit while an edge is snapped.
   const [snapEnabled, setSnapEnabled] = useState(false);
+  const snapEnabledRef = useRef(snapEnabled);
   const [snapPatch, setSnapPatch] = useState<SnapPatch | null>(null);
 
   // Store latest pixelsPerSecond in ref for use in trim callbacks
@@ -665,8 +670,11 @@ export function MultiTrackTimeline({
   }, []);
 
   const toggleSnap = () => {
-    setSnapEnabled((prev) => !prev);
+    const next = !snapEnabledRef.current;
+    snapEnabledRef.current = next;
+    setSnapEnabled(next);
     haptic();
+    onSnapChange?.(next);
   };
 
   // Trim mode: opt-in, not persisted. Ripple / roll / slip are mutually exclusive.
@@ -807,6 +815,7 @@ export function MultiTrackTimeline({
   useTimelineTrigger(fitZoomTrigger, fitTimelineToWindow);
   useTimelineTrigger(zoomInTrigger, zoomIn);
   useTimelineTrigger(zoomOutTrigger, zoomOut);
+  useTimelineTrigger(toggleSnapTrigger, toggleSnap);
 
   // ---- Pinch zoom on ruler ----
   const getDistance = (touches: NativeTouchEvent[]) => {

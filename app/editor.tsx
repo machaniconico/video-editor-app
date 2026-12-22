@@ -688,6 +688,7 @@ export default function EditorScreen() {
   const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
   const [centerPlayheadTrigger, setCenterPlayheadTrigger] = useState(0);
   const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
+  const [toggleSnapTrigger, setToggleSnapTrigger] = useState(0);
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -1732,6 +1733,14 @@ export default function EditorScreen() {
     nudgeClipCoarseForward: selected ? () => handleNudgeClip(NUDGE_COARSE_SEC) : undefined,
     toggleClipMute: handleToggleClipMute,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
+    duplicateSelected: !isFullscreenPreview && (selection?.size || selected) ? () => {
+      if (selection?.size) {
+        commitBatch(batchDuplicateClips, "複製");
+      } else if (selected) {
+        if (isTrackLocked(selected.track)) return showToast("トラックがロックされています");
+        commitBatch(batchDuplicateClips, "複製", new Map([[selected.track.id, new Set([selected.clip.id])]]));
+      }
+    } : undefined,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
     rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),
@@ -1754,6 +1763,7 @@ export default function EditorScreen() {
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
+    toggleSnap: isFullscreenPreview ? undefined : () => setToggleSnapTrigger(count => count + 1),
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
 
@@ -1975,6 +1985,8 @@ export default function EditorScreen() {
       zoomOutTrigger={zoomOutTrigger}
       centerPlayheadTrigger={centerPlayheadTrigger}
       fitZoomTrigger={fitZoomTrigger}
+      toggleSnapTrigger={toggleSnapTrigger}
+      onSnapChange={enabled => showToast(enabled ? "スナップをオンにしました" : "スナップをオフにしました")}
       currentTime={currentPlaybackTime}
       workArea={normalizedWorkArea}
       onMarkIn={handleMarkIn}

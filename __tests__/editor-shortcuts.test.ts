@@ -280,6 +280,8 @@ const shortcuts = [
   ["rippleTrimEnd", { key: "W" }],
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
+  ["duplicateSelected", { key: "d", metaKey: true }],
+  ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["addMarker", { key: "M" }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["deleteSelected", { key: "Backspace" }],
@@ -313,6 +315,7 @@ const shortcuts = [
   ["centerPlayhead", { key: "c" }],
   ["centerPlayhead", { key: "C" }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
+  ["toggleSnap", { key: "n" }],
   ["toggleShortcutsHelp", { key: "?" }],
   ["toggleShortcutsHelp", { key: "?", shiftKey: true }],
 ] as const;
@@ -332,6 +335,36 @@ describe("extended editor shortcuts", () => {
       expect(selectForwardFromPlayhead).toHaveBeenCalledOnce();
       expect(selectAllClips).toHaveBeenCalledOnce();
     });
+
+  it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
+    "keeps clip duplication independent from plain D and browser shortcuts on %s",
+    (platform, modifier, otherModifier) => {
+      const { actions, press } = setup({ platform });
+      const duplicateSelected = vi.fn();
+      const toggleClipDisabled = vi.fn();
+      Object.assign(actions, { duplicateSelected, toggleClipDisabled });
+
+      expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(duplicateSelected).toHaveBeenCalledOnce();
+      expect(toggleClipDisabled).not.toHaveBeenCalled();
+      expect(press({ key: "d" }).preventDefault).toHaveBeenCalledOnce();
+      expect(toggleClipDisabled).toHaveBeenCalledOnce();
+
+      expect(press({ key: "D", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "d", altKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "d", [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+      expect(duplicateSelected).toHaveBeenCalledOnce();
+      expect(toggleClipDisabled).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("lists clip duplication in editing with the platform modifier", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "duplicateSelected")).toMatchObject({
+      label: "選択クリップを複製", keysApple: ["⌘D"], keysOther: ["Ctrl+D"],
+      modifier: true, shift: false, alt: false,
+    });
+  });
 
   it("applies transitions only with Shift+T and leaves plain T unbound", () => {
     const { press, actions } = setup();
@@ -562,8 +595,8 @@ describe("extended editor shortcuts", () => {
   it.each(["MacIntel", "Win32"])("preserves modified timeline keys on %s", platform => {
     const { press, actions } = setup({ platform });
     const run = vi.fn();
-    Object.assign(actions, { zoomTimelineIn: run, zoomTimelineOut: run, centerPlayhead: run });
-    for (const key of ["=", "+", "-", "c", "C"]) {
+    Object.assign(actions, { zoomTimelineIn: run, zoomTimelineOut: run, centerPlayhead: run, toggleSnap: run });
+    for (const key of ["=", "+", "-", "c", "C", "n", "N"]) {
       for (const modifier of ["altKey", "metaKey", "ctrlKey"]) {
         expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
         expect(press({ key, [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
@@ -577,6 +610,7 @@ describe("extended editor shortcuts", () => {
     ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],
     ["zoomTimelineOut", "タイムラインを縮小", ["-"]],
     ["centerPlayhead", "再生位置を中央に表示", ["C"]],
+    ["toggleSnap", "スナップを切替", ["N"]],
   ] as const)("lists %s in navigation on both platforms", (id, label, keys) => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
     expect(navigation?.items.find(item => item.id === id)).toMatchObject({

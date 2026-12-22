@@ -43,6 +43,7 @@ export interface EditorShortcutActions {
   nudgeClipCoarseForward?: () => void;
   toggleClipMute?: () => void;
   toggleClipDisabled?: () => void;
+  duplicateSelected?: () => void;
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
   openTimelineIndex?: () => void;
@@ -51,6 +52,7 @@ export interface EditorShortcutActions {
   zoomTimelineOut?: () => void;
   centerPlayhead?: () => void;
   fitTimelineZoom?: () => void;
+  toggleSnap?: () => void;
   toggleShortcutsHelp?: () => void;
 }
 
@@ -116,6 +118,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeClipCoarseForward", "選択クリップを0.5秒右へ移動", ["ArrowRight"], false, true, true),
     binding("toggleClipMute", "選択クリップの音声をミュート切替", ["M"], false, true, false),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
+    binding("duplicateSelected", "選択クリップを複製", ["D"], true),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("undo", "元に戻す", ["Z"], true),
@@ -128,6 +131,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
+    binding("toggleSnap", "スナップを切替", ["N"]),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
   ] },
 ];
