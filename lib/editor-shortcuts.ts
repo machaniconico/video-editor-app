@@ -133,6 +133,10 @@ export interface EditorShortcutActions {
   toggleSpeedPanel?: () => void;
   toggleAudioToolsPanel?: () => void;
   toggleMarkersPanel?: () => void;
+  toggleAdjustmentPanel?: () => void;
+  toggleMusicPanel?: () => void;
+  toggleTrimPanel?: () => void;
+  toggleFramePanel?: () => void;
   cyclePreviewGuide?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
@@ -303,6 +307,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleSpeedPanel", "速度パネルを開閉", ["E"]),
     binding("toggleAudioToolsPanel", "オーディオツールを開閉", ["U"]),
     binding("toggleMarkersPanel", "マーカーパネルを開閉", ["K"], false, true),
+    binding("toggleAdjustmentPanel", "調整レイヤーパネルを開閉", ["Y"], false, true),
+    binding("toggleMusicPanel", "BGM・音楽パネルを開閉", ["B"], false, true),
+    binding("toggleTrimPanel", "トリムパネルを開閉", ["T"], false, false, true),
+    binding("toggleFramePanel", "フレームパネルを開閉", ["F"], false, false, true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
@@ -345,6 +353,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "Î": "d",
+    "†": "t", "ƒ": "f",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",

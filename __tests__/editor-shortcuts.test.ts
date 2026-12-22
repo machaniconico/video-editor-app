@@ -325,6 +325,10 @@ const shortcuts = [
   ["toggleSpeedPanel", { key: "e" }],
   ["toggleAudioToolsPanel", { key: "u" }],
   ["toggleMarkersPanel", { key: "K", shiftKey: true }],
+  ["toggleAdjustmentPanel", { key: "Y", shiftKey: true }],
+  ["toggleMusicPanel", { key: "B", shiftKey: true }],
+  ["toggleTrimPanel", { key: "t", altKey: true }],
+  ["toggleFramePanel", { key: "f", altKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
   ["toggleFullscreenPreview", { key: "p" }],
@@ -1024,6 +1028,10 @@ describe("extended editor shortcuts", () => {
     ["toggleSpeedPanel", "速度パネルを開閉", "E", "E"],
     ["toggleAudioToolsPanel", "オーディオツールを開閉", "U", "U"],
     ["toggleMarkersPanel", "マーカーパネルを開閉", "⇧K", "Shift+K"],
+    ["toggleAdjustmentPanel", "調整レイヤーパネルを開閉", "⇧Y", "Shift+Y"],
+    ["toggleMusicPanel", "BGM・音楽パネルを開閉", "⇧B", "Shift+B"],
+    ["toggleTrimPanel", "トリムパネルを開閉", "⌥T", "Alt+T"],
+    ["toggleFramePanel", "フレームパネルを開閉", "⌥F", "Alt+F"],
   ] as const)("lists %s in navigation on both platforms", (id, label, apple, other) => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
     expect(navigation?.items.find(item => item.id === id)).toMatchObject({
@@ -1073,6 +1081,48 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...viewSource, repeat: true }).preventDefault).not.toHaveBeenCalled();
     }
     expect(run.mock.calls).toEqual([...chords, ...panelChords].map(([id]) => [id]));
+  });
+
+  it.each([
+    ["MacIntel", "†", "ƒ"],
+    ["Win32", "t", "f"],
+  ] as const)("keeps adjustment, music, trim and frame panel shortcuts distinct on %s", (platform, altT, altF) => {
+    const { press, release, actions } = setup({ platform });
+    const run = vi.fn();
+    const panelChords = [
+      ["toggleAdjustmentPanel", { key: "Y", shiftKey: true }],
+      ["toggleMusicPanel", { key: "B", shiftKey: true }],
+      ["toggleTrimPanel", { key: altT, altKey: true }],
+      ["toggleFramePanel", { key: altF, altKey: true }],
+    ] as const;
+    const existingChords = [
+      ["addAdjustmentLayer", { key: "y" }],
+      ["splitAllAtPlayhead", { key: "b" }],
+      ["toggleTextPanel", { key: "t" }],
+      ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
+      ["toggleFreezeFrame", { key: "f" }],
+      ["zoomToSelection", { key: "F", shiftKey: true }],
+    ] as const;
+
+    for (const [id] of [...panelChords, ...existingChords]) {
+      Object.assign(actions, { [id]: () => run(id) });
+    }
+    for (const [, chord] of panelChords) {
+      const repeat = { ...chord, repeat: true };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+      expect(release(chord.key).preventDefault).not.toHaveBeenCalled();
+      expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    }
+    for (const [, chord] of existingChords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    for (const key of ["t", "f"]) {
+      expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(run.mock.calls).toEqual([...panelChords, ...existingChords].map(([id]) => [id]));
   });
 
   it.each([
