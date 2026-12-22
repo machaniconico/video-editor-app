@@ -348,6 +348,8 @@ const shortcuts = [
   ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
   ["resetClipTransform", { key: "X", altKey: true, shiftKey: true }],
   ["resetClipTransform", { key: "˛", altKey: true, shiftKey: true }],
+  ["resetClipAudio", { key: "A", altKey: true, shiftKey: true }],
+  ["resetClipAudio", { key: "Å", altKey: true, shiftKey: true }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
@@ -809,9 +811,12 @@ describe("extended editor shortcuts", () => {
     expect(showAllTracks).toHaveBeenCalledOnce();
   });
 
-  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
-    "distinguishes all five A shortcuts on %s", (platform, modifier) => {
-      const { actions, press } = setup({ platform });
+  it.each([
+    ["MacIntel", { metaKey: true }, "å", "Å"],
+    ["Win32", { ctrlKey: true }, "a", "A"],
+  ] as const)(
+    "distinguishes all six A shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
+      const { actions, press, release } = setup({ platform });
       const run = vi.fn();
       Object.assign(actions, {
         selectAllClips: () => run("all"),
@@ -819,14 +824,22 @@ describe("extended editor shortcuts", () => {
         selectClipsInWorkArea: () => run("work area"),
         selectActiveTrackClips: () => run("active tracks"),
         addAudioTrack: () => run("add audio"),
+        resetClipAudio: () => run("reset audio"),
       });
       expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "a" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
-      const altKey = platform === "MacIntel" ? "å" : "a";
       expect(press({ key: altKey, ...modifier, altKey: true }).preventDefault).toHaveBeenCalledOnce();
-      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"], ["add audio"]]);
+      const resetChord = { key: altShiftKey, altKey: true, shiftKey: true };
+      if (platform === "Win32") {
+        expect(press({ ...resetChord, key: "Å", code: "KeyA" }).preventDefault).not.toHaveBeenCalled();
+      }
+      expect(press(resetChord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(release(altShiftKey).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"], ["add audio"], ["reset audio"]]);
     });
 
   it.each([
@@ -1911,6 +1924,9 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "resetClipTransform")).toMatchObject({
       label: "選択クリップの変形・反転・クロップをリセット", keysApple: ["⌥⇧X"], keysOther: ["Alt+Shift+X"],
+    });
+    expect(items.find(item => item.id === "resetClipAudio")).toMatchObject({
+      label: "選択クリップの音声属性をリセット", keysApple: ["⌥⇧A"], keysOther: ["Alt+Shift+A"],
     });
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });

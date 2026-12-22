@@ -95,6 +95,55 @@ describe("resetSelectionAttributes", () => {
     expect(resetSelectionAttributes(tracks, new Map(), ["transform"]).tracks).toBe(tracks);
     expect(resetSelectionAttributes(tracks, selected, []).tracks).toBe(tracks);
   });
+
+  it("resets only audio attributes on selected video, audio and BGM clips", () => {
+    const audioAttributes = {
+      volume: 0.4,
+      volumeKeyframes: [{ time: 1, easing: "linear", volume: 0.5 }],
+      audioFadeIn: 1,
+      audioFadeOut: 2,
+      audioEq: { lowDb: 3, midDb: 0, highDb: -2 },
+      autoDuck: true,
+      autoDuckAmount: 75,
+    } satisfies Partial<TimelineClip>;
+    const video = clip("video", {
+      speed: 2, isReversed: true, isFlippedH: true, crop: { left: 2, top: 0, bottom: 0, right: 0 },
+      keyframes: [{ time: 1, id: "k", property: "x", value: 3, easing: "linear" }],
+    });
+    const audio = clip("audio", { speed: 0.5 });
+    const bgm = clip("bgm", { speed: 1.5 });
+    const unselected = clip("unselected", audioAttributes);
+    const tracks = [
+      track("video", { ...video, ...audioAttributes }, unselected),
+      track("audio", { ...audio, ...audioAttributes }),
+      track("bgm", { ...bgm, ...audioAttributes }),
+    ];
+    const selection = new Map(tracks.map(({ id }) => [id, new Set([id])]));
+
+    const result = resetSelectionAttributes(tracks, selection, ["audio"]);
+
+    expect(result.updatedCount).toBe(3);
+    expect(result.skippedLockedCount).toBe(0);
+    expect(result.tracks.map(({ clips }) => clips[0])).toStrictEqual([video, audio, bgm]);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(tracks[0].clips[0]).toStrictEqual({ ...video, ...audioAttributes });
+  });
+
+  it("skips locked audio clips and preserves tracks when editable audio is already at defaults", () => {
+    const locked = { ...track("audio", clip("locked", { volume: 0.4, autoDuck: true })), isLocked: true };
+    const editable = track("video", clip("default-audio", { audioFadeIn: 0, volumeKeyframes: [], speed: 2 }));
+    const tracks = [locked, editable];
+    const selection = new Map([
+      [locked.id, new Set(["locked", "missing"])],
+      [editable.id, new Set(["default-audio"])],
+    ]);
+
+    const result = resetSelectionAttributes(tracks, selection, ["audio"]);
+
+    expect(result.updatedCount).toBe(0);
+    expect(result.skippedLockedCount).toBe(1);
+    expect(result.tracks).toBe(tracks);
+  });
 });
 
 describe("clip attributes", () => {

@@ -2103,17 +2103,20 @@ export default function EditorScreen() {
     showToast(`${prefix}逆再生を${nextReversed ? "オン" : "オフ"}にしました`, "success");
   }
 
+  function hasEditableSelectedTarget(rows: readonly TimelineTrack[], targets: TrackSelection) {
+    return rows.some(track => {
+      const ids = targets.get(track.id);
+      return !isTrackLocked(track) && track.clips.some(clip => ids?.has(clip.id));
+    });
+  }
+
   function handleResetClipSpeed() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
     const result = resetSelectionSpeed(tracks, targets);
     const { updatedCount, skippedLockedCount } = result;
     if (!updatedCount) {
-      const hasEditableTarget = tracks.some(track => {
-        const ids = targets.get(track.id);
-        return !isTrackLocked(track) && track.clips.some(clip => ids?.has(clip.id));
-      });
-      if (skippedLockedCount && !hasEditableTarget) return showToast("トラックがロックされています");
+      if (skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
       return showToast("速度はすでに標準（1.0x）です");
     }
     setTracks(prev => prev === tracks ? result.tracks : resetSelectionSpeed(prev, targets).tracks, "separate");
@@ -2125,16 +2128,25 @@ export default function EditorScreen() {
     const targets = activeSelection;
     const result = resetSelectionAttributes(tracks, targets, ["transform"]);
     if (!result.updatedCount) {
-      const hasEditableTarget = tracks.some(track => {
-        const ids = targets.get(track.id);
-        return !isTrackLocked(track) && track.clips.some(clip => ids?.has(clip.id));
-      });
-      if (result.skippedLockedCount && !hasEditableTarget) return showToast("トラックがロックされています");
+      if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
       return showToast("リセットする変形・反転・クロップはありません");
     }
     setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["transform"]).tracks, "separate");
     void Haptics.selectionAsync();
     showToast(`${result.updatedCount}件の変形・クロップをリセットしました`, "success");
+  }
+
+  function handleResetClipAudio() {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = resetSelectionAttributes(tracks, targets, ["audio"]);
+    if (!result.updatedCount) {
+      if (result.skippedLockedCount && !hasEditableSelectedTarget(tracks, targets)) return showToast("トラックがロックされています");
+      return showToast("リセットする音声属性はありません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : resetSelectionAttributes(prev, targets, ["audio"]).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.updatedCount}件の音声属性をリセットしました`, "success");
   }
 
   function handleAdjustClipSpeed(delta: number) {
@@ -2344,6 +2356,7 @@ export default function EditorScreen() {
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     resetClipTransform: !isFullscreenPreview && activeSelection?.size ? handleResetClipTransform : undefined,
+    resetClipAudio: !isFullscreenPreview && activeSelection?.size ? handleResetClipAudio : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
     toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,
