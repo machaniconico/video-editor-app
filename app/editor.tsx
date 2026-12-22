@@ -28,7 +28,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchSetTrackSelectionLabelColor,
+  batchAdjustTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, pruneSelection,
@@ -1781,6 +1781,27 @@ export default function EditorScreen() {
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
 
+  function handleAdjustClipVolume(delta: number) {
+    if (!activeSelection) return showToast("クリップを選択してください");
+    const apply = (rows: TimelineTrack[]) => batchAdjustTrackSelectionVolume(rows, activeSelection, delta);
+    const result = apply(tracks);
+    const { changedCount, editableCount, skippedLockedCount, lastVolume } = result;
+    if (editableCount === 0) {
+      return showToast(skippedLockedCount ? "トラックがロックされています" : "クリップを選択してください");
+    }
+    const skipped = skippedLockedCount ? `（ロック中${skippedLockedCount}件を除外）` : "";
+    if (changedCount === 0) {
+      const limit = delta > 0 ? "すでに最大音量（200%）です" : "すでに最小音量（0%）です";
+      return showToast(limit + skipped);
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+    const message = changedCount === 1 && lastVolume !== undefined
+      ? `音量を ${Math.round(lastVolume * 100)}% に調整しました`
+      : `${changedCount}件の音量を ${delta > 0 ? "+" : ""}${Math.round(delta * 100)}% 調整しました`;
+    showToast(message + skipped, "success");
+  }
+
   function handleQuickSetClipLabelColor(paletteIndex: number | null) {
     if (!activeSelection) return showToast("クリップを選択してください");
     const paletteEntry = paletteIndex === null ? null : TRACK_COLOR_PALETTE[paletteIndex];
@@ -2095,6 +2116,10 @@ export default function EditorScreen() {
     toggleClipMute: handleToggleClipMute,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
+    nudgeClipVolumeUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_FINE_STEP),
+    nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
+    nudgeClipVolumeCoarseUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_COARSE_STEP),
+    nudgeClipVolumeCoarseDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_COARSE_STEP),
     duplicateSelected: !isFullscreenPreview && (selection?.size || selected) ? () => {
       if (selection?.size) {
         commitBatch(batchDuplicateClips, "複製");

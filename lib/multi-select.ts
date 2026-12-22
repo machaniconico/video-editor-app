@@ -4,6 +4,7 @@ import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
+import { findLinkedAudioClips, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 
@@ -185,8 +186,13 @@ export function batchShiftClips(tracks: Tracks, selected: Selection, deltaSec: n
   return { tracks: result.tracks, movedCount: result.updatedCount };
 }
 
+export const CLIP_VOLUME_FINE_STEP = 0.05;
+export const CLIP_VOLUME_COARSE_STEP = 0.2;
+export const MIN_CLIP_VOLUME = 0;
+export const MAX_CLIP_VOLUME = 2;
+
 export function batchSetClipVolume(tracks: Tracks, selected: Selection, volume: number) {
-  const clamped = Math.min(2, Math.max(0, volume));
+  const clamped = Math.min(MAX_CLIP_VOLUME, Math.max(MIN_CLIP_VOLUME, volume));
   return updateSelected(tracks, selected, volume, clip =>
     clip.volume === clamped ? clip : { ...clip, volume: clamped });
 }
@@ -208,6 +214,73 @@ export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolum
 
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
+
+export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {
+  const originalTracks = tracks as TimelineTrack[];
+  let changedCount = 0;
+  let editableCount = 0;
+  let skippedLockedCount = 0;
+  let lastVolume: number | undefined;
+  if (!selection.size || !Number.isFinite(delta) || delta === 0) {
+    return { tracks: originalTracks, changedCount, editableCount, skippedLockedCount, lastVolume };
+  }
+
+  const selected = tracks.flatMap(track => {
+    const ids = selection.get(track.id);
+    return ids?.size ? track.clips.filter(clip => ids.has(clip.id)).map(clip => ({ track, clip })) : [];
+  });
+  // Process videos first so explicitly selected linked audio counts only once.
+  const ordered = [...selected.filter(({ track }) => track.type === "video"),
+    ...selected.filter(({ track }) => track.type !== "video")];
+  const handled = new Map<TimelineTrack, Map<TimelineClip, TimelineClip>>();
+  for (const selectedClip of ordered) {
+    const { track, clip } = selectedClip;
+    if (handled.get(track)?.has(clip)) continue;
+    const locked = isTrackLocked(track);
+    const linked = locked ? [] : findLinkedAudioClips(originalTracks, track, clip, { includePartial: true });
+    if (!locked) editableCount++;
+
+    // Render resolves same-source matches within the first audio track.
+    const changedAudio: TimelineClip[] = [];
+    let audioTrack: TimelineTrack | undefined;
+    let selectedVolume: number | undefined;
+    for (const { track: targetTrack, clip: targetClip } of [selectedClip, ...linked]) {
+      const clips = handled.get(targetTrack) ?? new Map<TimelineClip, TimelineClip>();
+      if (clips.has(targetClip)) continue;
+      let next = targetClip;
+      if (isTrackLocked(targetTrack)) skippedLockedCount++;
+      else {
+        const base = Number.isFinite(targetClip.volume) ? targetClip.volume : 1;
+        const volume = Math.min(MAX_CLIP_VOLUME, Math.max(MIN_CLIP_VOLUME, Math.round((base + delta) * 100) / 100));
+        if (volume !== targetClip.volume) {
+          next = { ...targetClip, volume };
+          if (targetTrack === track) selectedVolume = volume;
+          else {
+            audioTrack ??= targetTrack;
+            if (targetTrack === audioTrack) changedAudio.push(next);
+          }
+        }
+      }
+      clips.set(targetClip, next);
+      handled.set(targetTrack, clips);
+    }
+    if (selectedVolume !== undefined || changedAudio.length) {
+      changedCount++;
+      lastVolume = changedAudio.length
+        ? resolveLinkedAudioClip(changedAudio, clip.timelineOffset, clipEndTime(clip))?.volume
+        : selectedVolume;
+    }
+  }
+
+  const nextTracks = changedCount ? tracks.map(track => {
+    const updates = handled.get(track);
+    if (!updates) return track;
+    const clips = track.clips.map(clip => updates.get(clip) ?? clip);
+    return clips.some((clip, index) => clip !== track.clips[index]) ? { ...track, clips } : track;
+  }) : originalTracks;
+
+  return { tracks: nextTracks, changedCount, editableCount, skippedLockedCount, lastVolume };
+}
 
 export function batchSetTrackSelectionLabelColor(tracks: Tracks, selection: TrackSelection, labelColor: string | null) {
   let editableCount = 0;

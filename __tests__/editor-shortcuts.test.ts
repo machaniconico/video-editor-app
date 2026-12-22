@@ -41,8 +41,8 @@ function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
     listeners.get("keydown")?.(event as unknown as KeyboardEvent);
     return event;
   };
-  const release = (key: string) => {
-    const event = { key, preventDefault: vi.fn() };
+  const release = (key: string, code?: string) => {
+    const event = { key, code, preventDefault: vi.fn() };
     listeners.get("keyup")?.(event as unknown as KeyboardEvent);
     return event;
   };
@@ -334,6 +334,10 @@ const shortcuts = [
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["addMarker", { key: "M" }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
+  ["nudgeClipVolumeUp", { key: "≠", altKey: true }],
+  ["nudgeClipVolumeDown", { key: "–", altKey: true }],
+  ["nudgeClipVolumeCoarseUp", { key: "±", altKey: true, shiftKey: true }],
+  ["nudgeClipVolumeCoarseDown", { key: "—", altKey: true, shiftKey: true }],
   ["deleteSelected", { key: "Backspace" }],
   ["deleteSelected", { key: "Delete" }],
   ["rippleDeleteSelected", { key: "Backspace", shiftKey: true }],
@@ -389,6 +393,72 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["MacIntel", "≠", "–", "±", "—"],
+    ["Win32", "=", "-", "+", "_"],
+    ["Linux", "=", "-", "+", "_"],
+  ])("keeps clip volume and timeline zoom shortcuts distinct on %s", (platform, up, down, coarseUp, coarseDown) => {
+    const { press, actions, release } = setup({ platform });
+    const handlers = {
+      nudgeClipVolumeUp: vi.fn(), nudgeClipVolumeDown: vi.fn(),
+      nudgeClipVolumeCoarseUp: vi.fn(), nudgeClipVolumeCoarseDown: vi.fn(),
+      zoomTimelineIn: vi.fn(), zoomTimelineOut: vi.fn(),
+    };
+    Object.assign(actions, handlers);
+    const chords = [
+      ["nudgeClipVolumeUp", { key: up, altKey: true }],
+      ["nudgeClipVolumeDown", { key: down, altKey: true }],
+      ["nudgeClipVolumeCoarseUp", { key: coarseUp, altKey: true, shiftKey: true }],
+      ["nudgeClipVolumeCoarseDown", { key: coarseDown, altKey: true, shiftKey: true }],
+      ["zoomTimelineIn", { key: "=" }],
+      ["zoomTimelineIn", { key: "+", shiftKey: true }],
+      ["zoomTimelineOut", { key: "-" }],
+    ] as const;
+
+    for (const [id, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      const repeat = { ...chord, repeat: true };
+      expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+      expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+      for (const [name, handler] of Object.entries(handlers)) {
+        expect(handler).toHaveBeenCalledTimes(name === id ? 1 : 0);
+        handler.mockClear();
+      }
+    }
+  });
+
+  it.each(["Win32", "Linux x86_64"])("decreases clip volume for JIS Alt+Shift+Minus on %s", platform => {
+    const { press, release, actions } = setup({ platform });
+    const nudgeClipVolumeCoarseDown = vi.fn();
+    const nudgeClipVolumeCoarseUp = vi.fn();
+    Object.assign(actions, { nudgeClipVolumeCoarseDown, nudgeClipVolumeCoarseUp });
+
+    const chord = { key: "=", code: "Minus", altKey: true, shiftKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release("=", "Minus");
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(nudgeClipVolumeCoarseDown).toHaveBeenCalledOnce();
+    expect(nudgeClipVolumeCoarseUp).not.toHaveBeenCalled();
+
+    expect(press({ ...chord, code: "Equal" }).preventDefault).toHaveBeenCalledOnce();
+    expect(nudgeClipVolumeCoarseUp).toHaveBeenCalledOnce();
+  });
+
+  it("disambiguates the Windows minus key only for Alt volume shortcuts", () => {
+    const { press, actions } = setup({ platform: "Win32" });
+    const nudgeClipVolumeDown = vi.fn();
+    const zoomTimelineIn = vi.fn();
+    Object.assign(actions, { nudgeClipVolumeDown, zoomTimelineIn });
+
+    const chord = { key: "=", code: "Minus" };
+    expect(press({ ...chord, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(nudgeClipVolumeDown).toHaveBeenCalledOnce();
+    expect(zoomTimelineIn).toHaveBeenCalledOnce();
+  });
+
   it.each(clipLabelShortcuts)("dispatches %s on macOS and Win32 with Alt only", (id, digit, appleKey) => {
     for (const platform of ["MacIntel", "Win32"]) {
       const { press, actions } = setup({ platform });

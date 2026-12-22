@@ -88,6 +88,10 @@ export interface EditorShortcutActions {
   toggleClipMute?: () => void;
   toggleClipDisabled?: () => void;
   toggleClipAudioFade?: () => void;
+  nudgeClipVolumeUp?: () => void;
+  nudgeClipVolumeDown?: () => void;
+  nudgeClipVolumeCoarseUp?: () => void;
+  nudgeClipVolumeCoarseDown?: () => void;
   duplicateSelected?: () => void;
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
@@ -212,6 +216,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleClipMute", "選択クリップの音声をミュート切替", ["M"], false, true, false),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("toggleClipAudioFade", "選択クリップの音声フェードを切替", ["D"], false, true),
+    binding("nudgeClipVolumeUp", "選択クリップの音量を5%上げる", ["="], false, false, true),
+    binding("nudgeClipVolumeDown", "選択クリップの音量を5%下げる", ["-"], false, false, true),
+    binding("nudgeClipVolumeCoarseUp", "選択クリップの音量を20%上げる", ["="], false, true, true),
+    binding("nudgeClipVolumeCoarseDown", "選択クリップの音量を20%下げる", ["-"], false, true, true),
     binding("duplicateSelected", "選択クリップを複製", ["D"], true),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
@@ -239,7 +247,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
 const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", ";", "'"]);
-const shiftedBrackets = new Map([["{", "["], ["}", "]"]]);
+const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["+", "="], ["_", "-"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -264,12 +272,16 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
+    "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };
+  // JIS keyboards can report "=" for Shift on the physical minus key.
+  const isJisMinus = (event: KeyboardEvent) => !isApple && event.code === "Minus" && event.key === "=";
   const shortcutKey = (event: KeyboardEvent) => {
+    if (event.altKey && isJisMinus(event)) return "-";
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     const key = event.key.toLowerCase();
-    return event.altKey && event.shiftKey ? shiftedBrackets.get(key) ?? key : key;
+    return event.altKey && event.shiftKey ? shiftedAltPunctuation.get(key) ?? key : key;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -316,9 +328,9 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // Option may already be up while keyup still reports the alternate symbol.
     const letter = isApple && appleAltKeyMap[event.key];
     ownedKeys.delete(letter || event.key.toLowerCase());
-    // Alt may already be up while a shifted bracket still reports a brace.
-    const bracket = shiftedBrackets.get(event.key);
-    if (bracket) ownedKeys.delete(bracket);
+    // Alt may already be up while the key still reports shifted punctuation.
+    const unshifted = isJisMinus(event) ? "-" : shiftedAltPunctuation.get(event.key);
+    if (unshifted) ownedKeys.delete(unshifted);
   };
   // Keys released while the window is in the background send no keyup.
   const onBlur = () => ownedKeys.clear();

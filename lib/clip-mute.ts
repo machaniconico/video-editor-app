@@ -66,6 +66,7 @@ export function resolveLinkedAudioClip(
 
 function inspectLinkedAudio(
   tracks: TimelineTrack[], videoTrack: TimelineTrack, videoClip: TimelineClip,
+  options?: { includePartial?: boolean },
 ) {
   const linked: Target[] = [];
   let partial = false;
@@ -79,8 +80,11 @@ function inspectLinkedAudio(
       const otherStart = clip.timelineOffset;
       const otherEnd = otherStart + clipTimelineDuration(clip);
       if (!(otherStart < end - CLIP_MUTE_EPS && start < otherEnd - CLIP_MUTE_EPS)) continue;
-      if (otherStart < start - CLIP_MUTE_EPS || otherEnd > end + CLIP_MUTE_EPS) partial = true;
-      else linked.push({ track, clip });
+      if (otherStart < start - CLIP_MUTE_EPS || otherEnd > end + CLIP_MUTE_EPS) {
+        partial = true;
+        if (!options?.includePartial) continue;
+      }
+      linked.push({ track, clip });
     }
   }
   return { linked, partial };
@@ -88,8 +92,9 @@ function inspectLinkedAudio(
 
 export function findLinkedAudioClips(
   tracks: TimelineTrack[], videoTrack: TimelineTrack, videoClip: TimelineClip,
+  options?: { includePartial?: boolean },
 ): Target[] {
-  return inspectLinkedAudio(tracks, videoTrack, videoClip).linked;
+  return inspectLinkedAudio(tracks, videoTrack, videoClip, options).linked;
 }
 
 export function resolveClipMuteTargets(
