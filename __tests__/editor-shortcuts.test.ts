@@ -368,6 +368,8 @@ const shortcuts = [
   ["addAudioTrack", { key: "a", metaKey: true, altKey: true }],
   ["addAudioTrack", { key: "å", metaKey: true, altKey: true }],
   ["addAudioTrack", { key: "a", ctrlKey: true, altKey: true }],
+  ["duplicateSelectedTrack", { key: "D", altKey: true, shiftKey: true }],
+  ["duplicateSelectedTrack", { key: "Î", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackMute", { key: "M", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
@@ -420,6 +422,8 @@ const shortcuts = [
   ["rippleDeleteSelected", { key: "Delete", shiftKey: true }],
   ["closeAllGaps", { key: "Backspace", altKey: true }],
   ["closeAllGaps", { key: "Delete", altKey: true }],
+  ["cleanEmptyTracks", { key: "Backspace", metaKey: true, altKey: true }],
+  ["cleanEmptyTracks", { key: "Backspace", ctrlKey: true, altKey: true }],
   ["liftWorkArea", { key: ";" }],
   ["liftWorkArea", { key: ";", shiftKey: true }],
   ["extractWorkArea", { key: "'" }],
@@ -857,13 +861,14 @@ describe("extended editor shortcuts", () => {
     });
 
   it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
-    "keeps clip duplication, plain D, and Shift+D distinct on %s",
+    "keeps track duplication, clip duplication, plain D, and Shift+D distinct on %s",
     (platform, modifier, otherModifier) => {
       const { actions, press } = setup({ platform });
+      const duplicateSelectedTrack = vi.fn();
       const duplicateSelected = vi.fn();
       const toggleClipDisabled = vi.fn();
       const toggleClipAudioFade = vi.fn();
-      Object.assign(actions, { duplicateSelected, toggleClipDisabled, toggleClipAudioFade });
+      Object.assign(actions, { duplicateSelectedTrack, duplicateSelected, toggleClipDisabled, toggleClipAudioFade });
 
       expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
       expect(duplicateSelected).toHaveBeenCalledOnce();
@@ -877,6 +882,12 @@ describe("extended editor shortcuts", () => {
       expect(press({ key: "D", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", altKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "d", [modifier]: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(duplicateSelectedTrack).not.toHaveBeenCalled();
+      expect(press({
+        key: platform === "MacIntel" ? "Î" : "D", altKey: true, shiftKey: true,
+      }).preventDefault).toHaveBeenCalledOnce();
+      expect(duplicateSelectedTrack).toHaveBeenCalledOnce();
       expect(duplicateSelected).toHaveBeenCalledOnce();
       expect(toggleClipDisabled).toHaveBeenCalledOnce();
       expect(toggleClipAudioFade).toHaveBeenCalledOnce();
@@ -888,6 +899,19 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === "duplicateSelected")).toMatchObject({
       label: "選択クリップを複製", keysApple: ["⌘D"], keysOther: ["Ctrl+D"],
       modifier: true, shift: false, alt: false,
+    });
+  });
+
+  it("lists track duplication and cleanup in editing with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "duplicateSelectedTrack")).toMatchObject({
+      label: "選択トラックを複製", keysApple: ["⌥⇧D"], keysOther: ["Alt+Shift+D"],
+      modifier: false, shift: true, alt: true,
+    });
+    expect(editing?.items.find(item => item.id === "cleanEmptyTracks")).toMatchObject({
+      label: "空トラックを一括削除", keys: ["backspace"],
+      keysApple: ["⌘⌥Backspace"], keysOther: ["Ctrl+Alt+Backspace"],
+      modifier: true, shift: false, alt: true,
     });
   });
 
@@ -964,22 +988,33 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it.each(["Backspace", "Delete"])("uses Shift for ripple delete and Alt to close gaps with %s", key => {
-    const { actions, press, release } = setup();
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+  ] as const)("keeps track cleanup and other deletion shortcuts distinct on %s", (platform, modifier) => {
+    const { actions, press, release } = setup({ platform });
+    const key = "Backspace";
     const deleteSelected = vi.fn();
     const rippleDeleteSelected = vi.fn();
     const closeAllGaps = vi.fn();
-    Object.assign(actions, { deleteSelected, rippleDeleteSelected, closeAllGaps });
+    const cleanEmptyTracks = vi.fn();
+    Object.assign(actions, { deleteSelected, rippleDeleteSelected, closeAllGaps, cleanEmptyTracks });
     expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(closeAllGaps).toHaveBeenCalledOnce();
     expect(deleteSelected).not.toHaveBeenCalled();
     expect(rippleDeleteSelected).not.toHaveBeenCalled();
     release(key);
-    press({ key, shiftKey: true });
+    expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();
     expect(deleteSelected).not.toHaveBeenCalled();
     release(key);
-    press({ key, shiftKey: false });
+    expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+    expect(deleteSelected).toHaveBeenCalledOnce();
+    expect(press({ key: "Delete", [modifier]: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(cleanEmptyTracks).not.toHaveBeenCalled();
+    release(key);
+    expect(press({ key, [modifier]: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(cleanEmptyTracks).toHaveBeenCalledOnce();
     expect(deleteSelected).toHaveBeenCalledOnce();
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();
     expect(closeAllGaps).toHaveBeenCalledOnce();

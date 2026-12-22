@@ -116,7 +116,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
-import { createTrack } from "@/lib/track-manage";
+import { createTrack, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
@@ -2182,6 +2182,33 @@ export default function EditorScreen() {
     showToast(`${newTrack.label} を追加しました`, "success");
   }
 
+  function handleDuplicateSelectedTrack() {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const result = duplicateTrack(tracks, trackId);
+    if (!result.duplicated || !result.newTrackId) return showToast("トラックを複製できません");
+
+    setTracks(prev => prev === tracks ? result.tracks : duplicateTrack(prev, trackId).tracks, "separate");
+    setSelection(null);
+    selectClip(null, result.tracks, result.newTrackId);
+    void Haptics.selectionAsync();
+    showToast(`${result.newTrackLabel ?? "トラック"} を複製しました`, "success");
+  }
+
+  function handleCleanEmptyTracks() {
+    const result = removeEmptyTracks(tracks);
+    if (!result.removedCount) return showToast("削除できる空トラックはありません");
+
+    setTracks(prev => prev === tracks ? result.tracks : removeEmptyTracks(prev).tracks, "separate");
+    if (selectedTrackId && !result.tracks.some(track => track.id === selectedTrackId)) {
+      setSelectedTrackId(result.tracks[0]?.id ?? null);
+    }
+    void Haptics.selectionAsync();
+    showToast(`${result.removedCount}件の空トラックを削除しました`, "success");
+  }
+
   function handleTrackMix(action: "solo" | "muteOthers", explicitId?: string) {
     if (!explicitId && selection && selection.size > 1) return showToast("単一のトラックを選択してください");
     const trackId = explicitId ?? (selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId);
@@ -2306,6 +2333,8 @@ export default function EditorScreen() {
     showAllTracks: handleShowAllTracks,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
+    duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,
+    cleanEmptyTracks: isFullscreenPreview ? undefined : handleCleanEmptyTracks,
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),

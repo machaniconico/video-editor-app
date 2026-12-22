@@ -61,6 +61,7 @@ export interface EditorShortcutActions {
   showAllTracks?: () => void;
   addVideoTrack?: () => void;
   addAudioTrack?: () => void;
+  duplicateSelectedTrack?: () => void;
   toggleSelectedTrackMute?: () => void;
   toggleSelectedTrackSolo?: () => void;
   toggleSelectedTrackLock?: () => void;
@@ -118,6 +119,7 @@ export interface EditorShortcutActions {
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
   closeAllGaps?: () => void;
+  cleanEmptyTracks?: () => void;
   liftWorkArea?: () => void;
   extractWorkArea?: () => void;
   openTimelineIndex?: () => void;
@@ -223,6 +225,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("showAllTracks", "非表示トラックを全表示に戻す", ["V"], false, false, true),
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
+    binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
@@ -274,6 +277,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
+    binding("cleanEmptyTracks", "空トラックを一括削除", ["Backspace"], true, false, true),
     binding("liftWorkArea", "イン／アウト範囲をリフト（空白を残して削除）", [";"]),
     binding("extractWorkArea", "イン／アウト範囲を抽出（詰めて削除）", ["'"]),
     binding("undo", "元に戻す", ["Z"], true),
@@ -324,7 +328,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
-    "©": "g", "˝": "g",
+    "©": "g", "˝": "g", "Î": "d",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
