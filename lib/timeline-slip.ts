@@ -87,6 +87,17 @@ export type SlipBlockReason =
   | "invalid"
   | "linked-audio";
 
+export const SLIP_BLOCK_MESSAGES: Readonly<Record<SlipBlockReason, string>> = {
+  locked: "トラックのロックを解除してください",
+  missing: "クリップをタップして選択してください",
+  "no-source": "素材がないため対象外です",
+  reversed: "逆再生のクリップは対象外です",
+  freeze: "静止フレームのクリップは対象外です",
+  "speed-ramp": "速度ランプのクリップは対象外です",
+  invalid: "素材の長さ・範囲が不正なため対象外です",
+  "linked-audio": "映像の音量用です。映像側をスリップしてください",
+};
+
 /** The target and everything its slip depends on, frozen when a gesture starts. */
 export interface SlipSnapshot {
   trackId: string;

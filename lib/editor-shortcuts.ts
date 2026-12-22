@@ -73,6 +73,10 @@ export interface EditorShortcutActions {
   swapClipNext?: () => void;
   alignClipStartToPlayhead?: () => void;
   alignClipEndToPlayhead?: () => void;
+  slipClipFrameBackward?: () => void;
+  slipClipFrameForward?: () => void;
+  slipClipCoarseBackward?: () => void;
+  slipClipCoarseForward?: () => void;
   nudgeClipFrameBackward?: () => void;
   nudgeClipFrameForward?: () => void;
   nudgeClipCoarseBackward?: () => void;
@@ -189,6 +193,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("swapClipNext", "選択クリップを次のクリップと入替", ["."], false, false, true),
     binding("alignClipStartToPlayhead", "選択クリップの先頭を再生位置へ", ["["]),
     binding("alignClipEndToPlayhead", "選択クリップの末尾を再生位置へ", ["]"]),
+    binding("slipClipFrameBackward", "選択クリップを1フレーム前へスリップ", ["["], false, false, true),
+    binding("slipClipFrameForward", "選択クリップを1フレーム後へスリップ", ["]"], false, false, true),
+    binding("slipClipCoarseBackward", "選択クリップを0.5秒前へスリップ", ["["], false, true, true),
+    binding("slipClipCoarseForward", "選択クリップを0.5秒後へスリップ", ["]"], false, true, true),
     binding("nudgeClipFrameBackward", "選択クリップを1フレーム左へ移動", ["ArrowLeft"], false, false, true),
     binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
     binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),
@@ -223,6 +231,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
 const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", ";", "'"]);
+const shiftedBrackets = new Map([["{", "["], ["}", "]"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -246,11 +255,13 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const appleAltKeyMap: Record<string, string> = {
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".",
+    "“": "[", "‘": "]", "”": "[", "’": "]",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
-    return event.key.toLowerCase();
+    const key = event.key.toLowerCase();
+    return event.altKey && event.shiftKey ? shiftedBrackets.get(key) ?? key : key;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -297,6 +308,9 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // Option may already be up while keyup still reports the alternate symbol.
     const letter = isApple && appleAltKeyMap[event.key];
     ownedKeys.delete(letter || event.key.toLowerCase());
+    // Alt may already be up while a shifted bracket still reports a brace.
+    const bracket = shiftedBrackets.get(event.key);
+    if (bracket) ownedKeys.delete(bracket);
   };
   // Keys released while the window is in the background send no keyup.
   const onBlur = () => ownedKeys.clear();

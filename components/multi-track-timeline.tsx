@@ -79,6 +79,7 @@ import {
   type RollRejection,
 } from "@/lib/timeline-roll";
 import {
+  SLIP_BLOCK_MESSAGES,
   SLIP_STEP_SECONDS,
   applySlip,
   captureSlip,
@@ -87,7 +88,6 @@ import {
   resolveSelectedClip,
   slipDeltaFromDrag,
   slipRange,
-  type SlipBlockReason,
   type SlipCommand,
   type SlipSnapshot,
 } from "@/lib/timeline-slip";
@@ -239,16 +239,6 @@ const DISABLED_TRIM_HANDLE_PROPS = {
 const BODY_TRIM_DRAG_THRESHOLD = 8;
 // Vertical touch pans still scroll; sideways ones reach the trim drag
 const WEB_BODY_TRIM_STYLE = { touchAction: "pan-y", userSelect: "none", cursor: "ew-resize" };
-const SLIP_BLOCK_MESSAGES: Record<SlipBlockReason, string> = {
-  locked: "トラックのロックを解除してください",
-  missing: "クリップをタップして選択してください",
-  "no-source": "素材がないため対象外です",
-  reversed: "逆再生のクリップは対象外です",
-  freeze: "静止フレームのクリップは対象外です",
-  "speed-ramp": "速度ランプのクリップは対象外です",
-  invalid: "素材の長さ・範囲が不正なため対象外です",
-  "linked-audio": "映像の音量用です。映像側をスリップしてください",
-};
 const TRACKS_MAX_HEIGHT = 290;
 const MARKER_ROW_HEIGHT = 46;
 const MARKER_LANE_PADDING = 2;

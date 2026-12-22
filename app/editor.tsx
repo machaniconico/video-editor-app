@@ -94,7 +94,16 @@ import { buildApplyUpdates, buildSyncPayload, deriveForKey, isSameValue, legacyF
 import { applySnsTemplate, type ApplySnsTemplateOptions, type SnsStyleTemplate } from "@/lib/sns-templates";
 import { EDITOR_FPS, PREVIEW_RATE_REFUSED, adjacentFrame, createFrameTransport, displayFrame, formatTimecode } from "@/lib/editor-timing";
 import { advanceReverseShuttle, formatShuttleLabel, shouldResetShuttleOnPause, stepShuttleForward, stepShuttleReverse, stopShuttle, type ShuttleRate } from "@/lib/shuttle-playback";
-import { applySlip, planSlipSeek, resolveSelectedClip, type SlipCommand } from "@/lib/timeline-slip";
+import {
+  applySlip,
+  captureSlip,
+  getSlipBlockReason,
+  planSlipSeek,
+  resolveSelectedClip,
+  SLIP_BLOCK_MESSAGES,
+  SLIP_STEP_SECONDS,
+  type SlipCommand,
+} from "@/lib/timeline-slip";
 import { TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
@@ -1043,7 +1052,7 @@ export default function EditorScreen() {
         playerSourceUri: videoUri,
       }),
     };
-    setTracks((prev) => applySlip(prev, command, videoUri));
+    setTracks((prev) => applySlip(prev, command, videoUri), "separate");
   }, [player, project?.videoUri, getWebVideoElement, setTracks, activeVideoClipIdRef, slipSeekRef]);
 
   const commitSlide = useCallback((command: SlideCommand) => {
@@ -1508,6 +1517,25 @@ export default function EditorScreen() {
     [selected, tracks],
   );
   const nudgeFrameStepSec = frameNudgeStep(EDITOR_FPS);
+  const handleSlipClip = (sourceDelta: number) => {
+    if (selection) return showToast("クリップを1つ選択してください");
+    if (!selected) return showToast("クリップを選択してください");
+
+    const { track, clip } = selected;
+    const videoUri = project?.videoUri ?? "";
+    const snapshot = captureSlip(tracks, track.id, clip.id, videoUri);
+    if (!snapshot) {
+      const reason = getSlipBlockReason(tracks, track.id, clip.id, videoUri);
+      return showToast(SLIP_BLOCK_MESSAGES[reason ?? "missing"]);
+    }
+    const command = { snapshot, sourceDelta };
+    const nextTracks = applySlip(tracks, command, videoUri);
+    if (nextTracks === tracks) return showToast("これ以上スリップできません");
+
+    const { trimStart, trimEnd } = resolveSelectedClip(nextTracks, clip.id, track.id)!.clip;
+    commitSlip(command);
+    showToast(`スリップしました（${trimStart.toFixed(2)}s - ${trimEnd.toFixed(2)}s）`, "success");
+  };
   const handleNudgeClip = (deltaSeconds: number) => {
     if (!selected || !selectedClipId) return;
     const apply = (current: TimelineTrack[]) => nudgeClipPosition(current, selectedClipId, deltaSeconds, selectedTrackId);
@@ -2037,6 +2065,10 @@ export default function EditorScreen() {
     swapClipNext: !isFullscreenPreview && selected ? () => handleSwapClip("next") : undefined,
     alignClipStartToPlayhead: selected ? () => handleAlignClipToPlayhead("start") : undefined,
     alignClipEndToPlayhead: selected ? () => handleAlignClipToPlayhead("end") : undefined,
+    slipClipFrameBackward: isFullscreenPreview ? undefined : () => handleSlipClip(-nudgeFrameStepSec),
+    slipClipFrameForward: isFullscreenPreview ? undefined : () => handleSlipClip(nudgeFrameStepSec),
+    slipClipCoarseBackward: isFullscreenPreview ? undefined : () => handleSlipClip(-SLIP_STEP_SECONDS),
+    slipClipCoarseForward: isFullscreenPreview ? undefined : () => handleSlipClip(SLIP_STEP_SECONDS),
     nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
     nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,

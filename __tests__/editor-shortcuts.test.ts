@@ -354,6 +354,10 @@ const shortcuts = [
   ["swapClipNext", { key: ".", altKey: true }],
   ["alignClipStartToPlayhead", { key: "[" }],
   ["alignClipEndToPlayhead", { key: "]" }],
+  ["slipClipFrameBackward", { key: "[", altKey: true }],
+  ["slipClipFrameForward", { key: "]", altKey: true }],
+  ["slipClipCoarseBackward", { key: "[", altKey: true, shiftKey: true }],
+  ["slipClipCoarseForward", { key: "]", altKey: true, shiftKey: true }],
   ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
   ["nudgeClipFrameForward", { key: "ArrowRight", altKey: true }],
   ["nudgeClipCoarseBackward", { key: "ArrowLeft", altKey: true, shiftKey: true }],
@@ -978,6 +982,41 @@ describe("extended editor shortcuts", () => {
       }
       expect(run.mock.calls).toEqual([[jumpId], [jumpId], [alignId]]);
     }
+  });
+
+  it.each([
+    ["[", "{", "“", "”", "slipClipFrameBackward", "slipClipCoarseBackward", "alignClipStartToPlayhead", "jumpSelectedClipStart"],
+    ["]", "}", "‘", "’", "slipClipFrameForward", "slipClipCoarseForward", "alignClipEndToPlayhead", "jumpSelectedClipEnd"],
+  ] as const)("uses Alt with %s for slip and preserves alignment and seeking", (bracket, brace, fineQuote, coarseQuote, fineId, coarseId, alignId, jumpId) => {
+    for (const [platform, fineKey, coarseKey] of [["MacIntel", fineQuote, coarseQuote], ["Win32", bracket, brace], ["Linux", bracket, brace]]) {
+      const { actions, press, release } = setup({ platform });
+      const run = vi.fn();
+      for (const id of [fineId, coarseId, alignId, jumpId]) Object.assign(actions, { [id]: () => run(id) });
+
+      expect(press({ key: bracket }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: brace }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: brace, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: fineKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      const coarseChord = { key: coarseKey, altKey: true, shiftKey: true };
+      expect(press(coarseChord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...coarseChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(coarseKey);
+      expect(press({ ...coarseChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual([[alignId], [jumpId], [jumpId], [fineId], [coarseId]]);
+    }
+  });
+
+  it.each([
+    ["slipClipFrameBackward", "選択クリップを1フレーム前へスリップ", "[", false],
+    ["slipClipFrameForward", "選択クリップを1フレーム後へスリップ", "]", false],
+    ["slipClipCoarseBackward", "選択クリップを0.5秒前へスリップ", "[", true],
+    ["slipClipCoarseForward", "選択クリップを0.5秒後へスリップ", "]", true],
+  ] as const)("lists %s in editing with both platform labels", (id, label, key, shift) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌥${shift ? "⇧" : ""}${key}`], keysOther: [`Alt+${shift ? "Shift+" : ""}${key}`],
+      modifier: false, shift, alt: true,
+    });
   });
 
   it.each([

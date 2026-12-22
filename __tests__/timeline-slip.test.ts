@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
+import { frameNudgeStep } from "../lib/clip-nudge";
 import type { TimelineClip, TimelineTrack, VideoProject } from "../lib/editor-context";
 import { deriveEditorState } from "../lib/editor-sync";
+import { EDITOR_FPS } from "../lib/editor-timing";
 import type { ExportSettings } from "../lib/export-service";
 import { buildRenderPlan } from "../lib/render-plan/build";
 import {
@@ -13,6 +15,7 @@ import {
   shouldSeekPreviewForSlip,
   slipDeltaFromDrag,
   slipRange,
+  SLIP_STEP_SECONDS,
   type SlipCommand,
 } from "../lib/timeline-slip";
 import { ownedTouchStep } from "../lib/timeline-trim-gesture";
@@ -55,6 +58,18 @@ const dragCommand = (tracks: TimelineTrack[], dx: number, trackId = "v1", clipId
 const single = (over: Partial<TimelineClip> = {}) => [makeTrack("v1", [makeClip(over)])];
 
 describe("slip geometry", () => {
+  it.each([-frameNudgeStep(EDITOR_FPS), frameNudgeStep(EDITOR_FPS), -SLIP_STEP_SECONDS, SLIP_STEP_SECONDS])(
+    "moves the source by the keyboard step %f and keeps the timeline range", (sourceDelta) => {
+      const tracks = single();
+      const snapshot = captureSlip(tracks, "v1", "a", VIDEO)!;
+      const [clip] = applySlip(tracks, { snapshot, sourceDelta }, VIDEO)[0].clips;
+      expect(clip.trimStart).toBeCloseTo(snapshot.trimStart + sourceDelta, 12);
+      expect(clip.trimEnd).toBeCloseTo(snapshot.trimEnd + sourceDelta, 12);
+      expect(clip.timelineOffset).toBe(5);
+      expect(clip.timelineOffset + (clip.trimEnd - clip.trimStart) / clip.speed).toBe(7);
+    },
+  );
+
   it.each([
     [30, 3.5, 7.5],
     [-200, 0, 4],
