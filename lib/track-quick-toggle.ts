@@ -3,6 +3,31 @@ import { isTrackLocked } from "./track-lock";
 
 export type TrackToggleFlag = "isMuted" | "isSolo" | "isLocked" | "isHidden";
 
+export function resolveTargetTrackIds(
+  tracks: readonly TimelineTrack[],
+  selection: ReadonlyMap<string, ReadonlySet<string>> | null | undefined,
+  selectedClipTrackId: string | null | undefined,
+  selectedTrackId: string | null | undefined,
+): Set<string> | null {
+  const existingIds = new Set(tracks.map(track => track.id));
+  if (selection?.size) {
+    const selectedIds = new Set([...selection.keys()].filter(id => existingIds.has(id)));
+    if (selectedIds.size) return selectedIds;
+  }
+  if (selectedClipTrackId && existingIds.has(selectedClipTrackId)) return new Set([selectedClipTrackId]);
+  if (selectedTrackId && existingIds.has(selectedTrackId)) return new Set([selectedTrackId]);
+  return null;
+}
+
+export function resolveActiveTrackId(
+  tracks: readonly TimelineTrack[],
+  selectedClipTrackId: string | null | undefined,
+  selectedTrackId: string | null | undefined,
+): string | null {
+  const targetTrackIds = resolveTargetTrackIds(tracks, null, selectedClipTrackId, selectedTrackId);
+  return targetTrackIds?.values().next().value ?? null;
+}
+
 export function toggleTracksFlag(
   tracks: readonly TimelineTrack[],
   trackIds: ReadonlySet<string>,

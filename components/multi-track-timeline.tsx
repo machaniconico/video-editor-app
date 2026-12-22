@@ -144,6 +144,7 @@ interface MultiTrackTimelineProps {
   onTracksChange: (tracks: TimelineTrack[], history?: "separate") => void;
   onClipSelect?: (trackId: string, clipId: string) => void;
   selectedClipId?: string | null;
+  activeTrackId?: string | null;
   isLandscape?: boolean;
   zoomInTrigger?: number;
   zoomOutTrigger?: number;
@@ -502,6 +503,7 @@ export function MultiTrackTimeline({
   onTracksChange,
   onClipSelect,
   selectedClipId,
+  activeTrackId,
   isLandscape = false,
   zoomInTrigger = 0,
   zoomOutTrigger = 0,
@@ -1982,19 +1984,30 @@ export function MultiTrackTimeline({
     }
   };
 
-  const renderTrackLabel = (track: TimelineTrack) => (
-    <View style={st.trackLabelRow}>
-      <Pressable testID={`track-settings-${track.id}`} accessibilityRole="button"
-        accessibilityLabel={`${track.label}の設定を変更`} onPress={() => setEditingId(track.id)}
-        style={({ pressed }) => [st.trackSettings, pressed && { backgroundColor: colors.surface }]}>
-        <IconSymbol name={getTrackIcon(track.type)} size={14} color={track.color} />
-        <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
-          {track.label}
-        </Text>
-      </Pressable>
-      {renderLockButton(track)}
-    </View>
-  );
+  const renderTrackHeader = (track: TimelineTrack, controls: React.ReactNode) => {
+    const isFocusedTrack = activeTrackId != null && track.id === activeTrackId;
+    return (
+      <View style={[
+        st.trackHeader,
+        { backgroundColor: `${track.color}15`, borderRightColor: colors.border },
+        isFocusedTrack && [st.focusedTrackHeader, { borderLeftColor: colors.primary }],
+      ]}>
+        <View style={st.trackLabelRow}>
+          <Pressable testID={`track-settings-${track.id}`} accessibilityRole="button"
+            accessibilityLabel={`${track.label}の設定を変更${isFocusedTrack ? "（フォーカス中）" : ""}`}
+            onPress={() => setEditingId(track.id)}
+            style={({ pressed }) => [st.trackSettings, pressed && { backgroundColor: colors.surface }]}>
+            <IconSymbol name={getTrackIcon(track.type)} size={14} color={track.color} />
+            <Text style={[st.trackLabel, { color: colors.foreground }]} numberOfLines={1}>
+              {track.label}
+            </Text>
+          </Pressable>
+          {renderLockButton(track)}
+        </View>
+        {controls}
+      </View>
+    );
+  };
 
   const renderLockButton = (track: TimelineTrack) => {
     const locked = isTrackLocked(track);
@@ -3044,8 +3057,7 @@ export function MultiTrackTimeline({
             {videoTracks.map((track) => (
               <View key={track.id} style={[st.trackRow, { borderBottomColor: colors.border }]}>
                 {/* Track header */}
-                <View style={[st.trackHeader, { backgroundColor: `${track.color}15`, borderRightColor: colors.border }]}>
-                  {renderTrackLabel(track)}
+                {renderTrackHeader(track, (
                   <View style={st.trackControls}>
                     <Pressable
                       onPress={() => toggleVisibility(track.id)}
@@ -3083,7 +3095,7 @@ export function MultiTrackTimeline({
                       </Pressable>
                     </View>
                   </View>
-                </View>
+                ))}
 
                 {/* Track clips area */}
                 <View style={st.trackClipsArea}>
@@ -3125,8 +3137,7 @@ export function MultiTrackTimeline({
             {audioTracks.map((track) => (
               <View key={track.id} style={[st.trackRow, { borderBottomColor: colors.border }]}>
                 {/* Track header */}
-                <View style={[st.trackHeader, { backgroundColor: `${track.color}15`, borderRightColor: colors.border }]}>
-                  {renderTrackLabel(track)}
+                {renderTrackHeader(track, (
                   <View style={st.trackControls}>
                     <Pressable
                       onPress={() => toggleMute(track.id)}
@@ -3164,7 +3175,7 @@ export function MultiTrackTimeline({
                       </Pressable>
                     </View>
                   </View>
-                </View>
+                ))}
 
                 {/* Track clips area */}
                 <View style={st.trackClipsArea}>
@@ -3753,6 +3764,10 @@ const st = StyleSheet.create({
     paddingVertical: 4,
     borderRightWidth: 0.5,
     justifyContent: "center",
+  },
+  focusedTrackHeader: {
+    borderLeftWidth: 3,
+    paddingLeft: 3,
   },
   trackSettings: {
     flex: 1,

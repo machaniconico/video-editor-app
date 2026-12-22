@@ -1,10 +1,61 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineTrack } from "../lib/editor-context";
-import { getTrackMixQuickState, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
+import { getTrackMixQuickState, resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
 
 function track(id: string, type: TimelineTrack["type"] = "video", flags: Partial<Pick<TimelineTrack, TrackToggleFlag>> = {}): TimelineTrack {
   return { id, type, label: id, clips: [], isMuted: false, isSolo: false, volume: 1, color: "#6366F1", ...flags };
 }
+
+describe("resolveActiveTrackId", () => {
+  const tracks = [track("v1"), track("v2")];
+
+  it("highlights the selected clip's track after undoing a clip move", () => {
+    expect(resolveActiveTrackId(tracks, "v1", "v2")).toBe("v1");
+  });
+
+  it.each([null, "deleted"])("uses track-only focus with clip track %s", selectedClipTrackId => {
+    expect(resolveActiveTrackId(tracks, selectedClipTrackId, "v2")).toBe("v2");
+  });
+
+  it("returns null for stale track-only focus", () => {
+    expect(resolveActiveTrackId(tracks, null, "deleted")).toBeNull();
+  });
+});
+
+describe("resolveTargetTrackIds", () => {
+  const tracks = [track("focused"), track("clip"), track("audio", "audio"), track("bgm", "bgm")];
+
+  it("prefers the existing multi-selection tracks over clip and track focus", () => {
+    const selection = new Map([
+      ["audio", new Set(["audio-clip"])],
+      ["deleted", new Set(["deleted-clip"])],
+      ["bgm", new Set(["bgm-clip"])],
+    ]);
+    expect(resolveTargetTrackIds(tracks, selection, "clip", "focused")).toEqual(new Set(["audio", "bgm"]));
+  });
+
+  it("falls back to the selected clip's track when the multi-selection is stale", () => {
+    const selection = new Map([["deleted", new Set(["deleted-clip"])]]);
+    expect(resolveTargetTrackIds(tracks, selection, "clip", "focused")).toEqual(new Set(["clip"]));
+  });
+
+  it.each([undefined, "deleted"])("uses track-only focus with clip track %s", selectedClipTrackId => {
+    expect(resolveTargetTrackIds(tracks, new Map(), selectedClipTrackId, "focused")).toEqual(new Set(["focused"]));
+  });
+
+  it("returns null for a deleted focused track", () => {
+    expect(resolveTargetTrackIds(tracks, null, null, "deleted")).toBeNull();
+  });
+
+  it.each(["isMuted", "isSolo", "isLocked", "isHidden"] as const)("toggles %s on the focused track without a clip", flag => {
+    const targetIds = resolveTargetTrackIds(tracks, null, null, "focused");
+    expect(targetIds).not.toBeNull();
+    const result = toggleTracksFlag(tracks, targetIds ?? new Set(), flag);
+    expect(result.changedCount).toBe(1);
+    expect(result.tracks[0][flag]).toBe(true);
+    expect(result.tracks.slice(1)).toEqual(tracks.slice(1));
+  });
+});
 
 describe("toggleTracksFlag", () => {
   it.each(["isMuted", "isSolo", "isLocked", "isHidden"] as const)("toggles %s on and off in a mixed selection", flag => {

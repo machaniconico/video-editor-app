@@ -118,7 +118,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
+import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
@@ -2295,8 +2295,8 @@ export default function EditorScreen() {
   }
 
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
-    const targetTrackIds = selection?.size ? new Set(selection.keys()) : selected ? new Set([selected.track.id]) : null;
-    if (!targetTrackIds) return showToast("クリップを選択してください");
+    const targetTrackIds = resolveTargetTrackIds(tracks, selection, selected?.track.id, selectedTrackId);
+    if (!targetTrackIds) return showToast("トラックまたはクリップを選択してください");
 
     const result = toggleTracksFlag(tracks, targetTrackIds, flag);
     const { changedCount, skippedLockedCount, skippedUnsupportedCount, nextValue } = result;
@@ -2367,7 +2367,7 @@ export default function EditorScreen() {
       openPanel(activePanel);
       return;
     }
-    if (selectedClipId !== null) {
+    if (selectedClipId !== null || selectedTrackId !== null) {
       selectClip(null, tracks, null);
     }
   }
@@ -2538,7 +2538,7 @@ export default function EditorScreen() {
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleSnap: isFullscreenPreview ? undefined : () => setToggleSnapTrigger(count => count + 1),
-    dismissOrDeselect: isFullscreenPreview || selection || activePanel !== "none" || selectedClipId !== null
+    dismissOrDeselect: isFullscreenPreview || selection || activePanel !== "none" || selectedClipId !== null || selectedTrackId !== null
       ? handleDismissOrDeselect : undefined,
     toggleShortcutsHelp: () => setShortcutsHelpOpen(open => !open),
   } : null;
@@ -2885,6 +2885,7 @@ export default function EditorScreen() {
       onTracksChange={setTracks}
       onClipSelect={(trackId, clipId) => selectClip(clipId || null, tracks, trackId || null)}
       selectedClipId={selectedClipId}
+      activeTrackId={resolveActiveTrackId(tracks, selected?.track.id, selectedTrackId)}
       isLandscape={isLandscape}
       textOverlays={textOverlays}
       onTextOverlaysChange={setTextOverlays}
