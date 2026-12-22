@@ -370,6 +370,7 @@ const shortcuts = [
   ["toggleMusicPanel", { key: "B", shiftKey: true }],
   ["toggleTrimPanel", { key: "t", altKey: true }],
   ["toggleFramePanel", { key: "f", altKey: true }],
+  ["toggleTemplatePanel", { key: "P", shiftKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
   ["toggleFullscreenPreview", { key: "p" }],
@@ -408,6 +409,7 @@ const shortcuts = [
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
   ...clipFlipShortcuts,
+  ["toggleClipStabilize", { key: "U", shiftKey: true }],
   ["zoomToSelection", { key: "F", shiftKey: true }],
   ["selectClipAtPlayhead", { key: "v" }],
   ["toggleClipReverse", { key: "R", shiftKey: true }],
@@ -2034,6 +2036,34 @@ describe("extended editor shortcuts", () => {
     expect(extractWorkArea).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+  ])("distinguishes Shift+U and Shift+P from plain and browser shortcuts on %s", (platform, modifier) => {
+    const { press, actions } = setup({ platform });
+    const toggleClipStabilize = vi.fn();
+    const toggleTemplatePanel = vi.fn();
+    const toggleAudioToolsPanel = vi.fn();
+    const toggleFullscreenPreview = vi.fn();
+    for (const [id] of shortcuts) Object.assign(actions, { [id]: vi.fn() });
+    Object.assign(actions, { toggleClipStabilize, toggleTemplatePanel, toggleAudioToolsPanel, toggleFullscreenPreview });
+
+    for (const key of ["u", "p"]) {
+      expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: key.toUpperCase(), [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(toggleClipStabilize).not.toHaveBeenCalled();
+    expect(toggleTemplatePanel).not.toHaveBeenCalled();
+
+    expect(press({ key: "U", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "P", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(toggleClipStabilize).toHaveBeenCalledOnce();
+    expect(toggleTemplatePanel).toHaveBeenCalledOnce();
+    expect(toggleAudioToolsPanel).toHaveBeenCalledOnce();
+    expect(toggleFullscreenPreview).toHaveBeenCalledOnce();
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -2086,6 +2116,12 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "toggleClipFlipV")).toMatchObject({
       label: "選択クリップを上下反転", keysApple: ["⇧H"], keysOther: ["Shift+H"],
+    });
+    expect(items.find(item => item.id === "toggleClipStabilize")).toMatchObject({
+      label: "選択クリップの手ブレ補正を切替", keysApple: ["⇧U"], keysOther: ["Shift+U"],
+    });
+    expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
+      label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],
     });
     expect(items.find(item => item.id === "toggleClipReverse")).toMatchObject({
       label: "選択クリップの逆再生を切替", keysApple: ["⇧R"], keysOther: ["Shift+R"],

@@ -47,6 +47,7 @@ export interface EditorShortcutActions {
   toggleFreezeFrame?: () => void;
   toggleClipFlipH?: () => void;
   toggleClipFlipV?: () => void;
+  toggleClipStabilize?: () => void;
   toggleClipReverse?: () => void;
   resetClipSpeed?: () => void;
   decreaseClipSpeed?: () => void;
@@ -141,6 +142,7 @@ export interface EditorShortcutActions {
   toggleMusicPanel?: () => void;
   toggleTrimPanel?: () => void;
   toggleFramePanel?: () => void;
+  toggleTemplatePanel?: () => void;
   cyclePreviewGuide?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
@@ -230,6 +232,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("toggleClipFlipH", "選択クリップを左右反転", ["H"]),
     binding("toggleClipFlipV", "選択クリップを上下反転", ["H"], false, true),
+    binding("toggleClipStabilize", "選択クリップの手ブレ補正を切替", ["U"], false, true),
     binding("toggleClipReverse", "選択クリップの逆再生を切替", ["R"], false, true),
     binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
     binding("decreaseClipSpeed", "選択クリップの速度を0.25x遅くする", ["<"]),
@@ -321,6 +324,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleMusicPanel", "BGM・音楽パネルを開閉", ["B"], false, true),
     binding("toggleTrimPanel", "トリムパネルを開閉", ["T"], false, false, true),
     binding("toggleFramePanel", "フレームパネルを開閉", ["F"], false, false, true),
+    binding("toggleTemplatePanel", "テンプレートパネルを開閉", ["P"], false, true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),

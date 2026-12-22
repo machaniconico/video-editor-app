@@ -218,6 +218,45 @@ export type TrackSelection = ReadonlyMap<string, Selection>;
 
 export type ClipFlipAxis = "horizontal" | "vertical";
 
+function batchToggleTrackSelectionFlag(
+  tracks: Tracks, selection: TrackSelection,
+  field: "isFlippedH" | "isFlippedV" | "isStabilized", category: "transform" | "effects",
+) {
+  let hasEditable = false;
+  let nextValue = false;
+  let skippedLockedCount = 0;
+  let skippedUnsupportedCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    const supported = supportsAttribute(track.type, category);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) {
+        skippedLockedCount++;
+      } else if (!supported || isCompoundClip(clip)) {
+        skippedUnsupportedCount++;
+      } else {
+        hasEditable = true;
+        if (clip[field] !== true) nextValue = true;
+      }
+    }
+  }
+
+  if (!hasEditable) {
+    return { tracks: tracks as TimelineTrack[], updatedCount: 0, nextValue, skippedLockedCount, skippedUnsupportedCount };
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextValue, (clip, track) => {
+      if (!supportsAttribute(track.type, category) || isCompoundClip(clip) || clip[field] === nextValue) return clip;
+      return { ...clip, [field]: nextValue };
+    }));
+  return { tracks: result.tracks, updatedCount: result.count, nextValue, skippedLockedCount, skippedUnsupportedCount };
+}
+
 export function batchToggleTrackSelectionFlip(
   tracks: readonly TimelineTrack[], selection: TrackSelection, axis: ClipFlipAxis,
 ): {
@@ -228,39 +267,21 @@ export function batchToggleTrackSelectionFlip(
   skippedUnsupportedCount: number;
 } {
   const field = axis === "horizontal" ? "isFlippedH" : "isFlippedV";
-  let hasEditable = false;
-  let nextFlipped = false;
-  let skippedLockedCount = 0;
-  let skippedUnsupportedCount = 0;
+  const { nextValue: nextFlipped, ...result } = batchToggleTrackSelectionFlag(tracks, selection, field, "transform");
+  return { ...result, nextFlipped };
+}
 
-  for (const track of tracks) {
-    const ids = selection.get(track.id);
-    if (!ids?.size) continue;
-    const locked = isTrackLocked(track);
-    const supportsTransform = supportsAttribute(track.type, "transform");
-    for (const clip of track.clips) {
-      if (!ids.has(clip.id)) continue;
-      if (locked) {
-        skippedLockedCount++;
-      } else if (!supportsTransform || isCompoundClip(clip)) {
-        skippedUnsupportedCount++;
-      } else {
-        hasEditable = true;
-        if (clip[field] !== true) nextFlipped = true;
-      }
-    }
-  }
-
-  if (!hasEditable) {
-    return { tracks: tracks as TimelineTrack[], updatedCount: 0, nextFlipped, skippedLockedCount, skippedUnsupportedCount };
-  }
-
-  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
-    updateSelected(rows, ids, nextFlipped, (clip, track) => {
-      if (!supportsAttribute(track.type, "transform") || isCompoundClip(clip) || clip[field] === nextFlipped) return clip;
-      return { ...clip, [field]: nextFlipped };
-    }));
-  return { tracks: result.tracks, updatedCount: result.count, nextFlipped, skippedLockedCount, skippedUnsupportedCount };
+export function batchToggleTrackSelectionStabilize(
+  tracks: readonly TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  updatedCount: number;
+  nextStabilized: boolean;
+  skippedLockedCount: number;
+  skippedUnsupportedCount: number;
+} {
+  const { nextValue: nextStabilized, ...result } = batchToggleTrackSelectionFlag(tracks, selection, "isStabilized", "effects");
+  return { ...result, nextStabilized };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

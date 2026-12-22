@@ -6,7 +6,8 @@ import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
-  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionFlip, DEFAULT_BATCH_AUDIO_FADE_SEC,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
+  DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectEditableClipsOnTracks,
   pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
@@ -518,6 +519,64 @@ describe("batch clip flip", () => {
     const result = batchToggleTrackSelectionFlip(tracks, selection, "horizontal");
     expect(result).toMatchObject({ updatedCount: 0, nextFlipped: false, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
     expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch clip stabilization", () => {
+  it("toggles stabilization on and off for a single selected clip", () => {
+    const original = clip("selected");
+    const unselected = clip("unselected");
+    const rows = [row("video", original, unselected)];
+    const selection = new Map([["video", ids("selected")]]);
+
+    const enabled = batchToggleTrackSelectionStabilize(rows, selection);
+    expect(enabled).toMatchObject({ updatedCount: 1, nextStabilized: true });
+    expect(enabled.tracks[0].clips[0]).toEqual({ ...original, isStabilized: true });
+    expect(enabled.tracks[0].clips[1]).toBe(unselected);
+
+    const disabled = batchToggleTrackSelectionStabilize(enabled.tracks, selection);
+    expect(disabled).toMatchObject({ updatedCount: 1, nextStabilized: false });
+    expect(disabled.tracks[0].clips[0]).toEqual({ ...original, isStabilized: false });
+    expect(original.isStabilized).toBeUndefined();
+  });
+
+  it("turns all editable clips on when the selection is mixed across tracks", () => {
+    const stabilized = clip("same", 0, { isStabilized: true });
+    const rows = [
+      row("video", stabilized, clip("off", 0, { isStabilized: false })),
+      { ...row("video", clip("same")), id: "second" },
+      { ...row("video", clip("same")), id: "unselected" },
+    ];
+    const selection = new Map([["video", ids("same", "off")], ["second", ids("same")]]);
+
+    const result = batchToggleTrackSelectionStabilize(rows, selection);
+    expect(result).toMatchObject({ updatedCount: 2, nextStabilized: true, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
+    expect(result.tracks.slice(0, 2).flatMap(track => track.clips.map(item => item.isStabilized))).toEqual([true, true, true]);
+    expect(result.tracks[0].clips[0]).toBe(stabilized);
+    expect(result.tracks[2]).toBe(rows[2]);
+  });
+
+  it("counts and skips locked tracks, audio and BGM tracks, and compound clips", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      row("video", clip("selected", 0, { isStabilized: true }), compound),
+      { ...row("video", clip("locked")), id: "locked-video", isLocked: true },
+      row("audio", clip("unsupported")),
+      row("bgm", clip("unsupported")),
+      { ...row("audio", clip("locked")), id: "locked-audio", isLocked: true },
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids(...track.clips.map(item => item.id))]));
+
+    const result = batchToggleTrackSelectionStabilize(rows, selection);
+    expect(result).toMatchObject({ updatedCount: 1, nextStabilized: false, skippedLockedCount: 2, skippedUnsupportedCount: 3 });
+    expect(result.tracks[0].clips[0].isStabilized).toBe(false);
+    expect(result.tracks[0].clips[1]).toBe(compound);
+    rows.slice(1).forEach((track, index) => expect(result.tracks[index + 1]).toBe(track));
+
+    selection.set("video", ids("group"));
+    const skipped = batchToggleTrackSelectionStabilize(rows, selection);
+    expect(skipped).toMatchObject({ updatedCount: 0, nextStabilized: false, skippedLockedCount: 2, skippedUnsupportedCount: 3 });
+    expect(skipped.tracks).toBe(rows);
   });
 });
 

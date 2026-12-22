@@ -32,7 +32,8 @@ import {
   batchAdjustTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
-  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip, pruneSelection,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
+  batchToggleTrackSelectionStabilize, pruneSelection,
   selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
@@ -2117,6 +2118,25 @@ export default function EditorScreen() {
     showToast(`${prefix}${label}を${nextFlipped ? "オン" : "オフ"}にしました`, "success");
   }
 
+  function handleToggleClipStabilize() {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = batchToggleTrackSelectionStabilize(tracks, targets);
+    const { updatedCount, skippedLockedCount, skippedUnsupportedCount } = result;
+    if (!updatedCount) {
+      if (skippedLockedCount && !skippedUnsupportedCount) {
+        showToast("トラックがロックされています");
+      } else if (skippedUnsupportedCount) {
+        showToast("映像クリップのみ手ブレ補正を設定できます");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : batchToggleTrackSelectionStabilize(prev, targets).tracks, "separate");
+    void Haptics.selectionAsync();
+    const prefix = updatedCount > 1 ? `${updatedCount}件の` : "";
+    showToast(`${prefix}手ブレ補正を${result.nextStabilized ? "オン" : "オフ"}にしました`, "success");
+  }
+
   function handleToggleClipReverse() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2389,6 +2409,7 @@ export default function EditorScreen() {
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipFlipH: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("horizontal") : undefined,
     toggleClipFlipV: !isFullscreenPreview && activeSelection?.size ? () => handleToggleClipFlip("vertical") : undefined,
+    toggleClipStabilize: !isFullscreenPreview && activeSelection?.size ? handleToggleClipStabilize : undefined,
     toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
     resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
     decreaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_STEP) : undefined,
@@ -2529,6 +2550,7 @@ export default function EditorScreen() {
     toggleMusicPanel: isFullscreenPreview ? undefined : () => openPanel("music"),
     toggleTrimPanel: isFullscreenPreview ? undefined : () => openPanel("trim"),
     toggleFramePanel: isFullscreenPreview ? undefined : () => openPanel("frame"),
+    toggleTemplatePanel: isFullscreenPreview ? undefined : () => openPanel("template"),
     cyclePreviewGuide: handleCycleGuideMode,
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
