@@ -107,7 +107,8 @@ import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
 } from "@/lib/work-area";
-import { rulerTimelineDuration } from "@/lib/timeline-ruler";
+import { findClipAtPlayhead } from "@/lib/playhead-select";
+import { computeSelectionTimeRange, rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 /** Stable empty timeline while no project is open. */
 const EMPTY_TRACKS: TimelineTrack[] = [];
@@ -695,6 +696,7 @@ export default function EditorScreen() {
   const [zoomInTrigger, setZoomInTrigger] = useState(0);
   const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
   const [centerPlayheadTrigger, setCenterPlayheadTrigger] = useState(0);
+  const [zoomToSelectionTrigger, setZoomToSelectionTrigger] = useState(0);
   const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
   const [toggleSnapTrigger, setToggleSnapTrigger] = useState(0);
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
@@ -1690,12 +1692,27 @@ export default function EditorScreen() {
     showToast(clearing ? "フリーズフレームを解除しました" : `${relTime.toFixed(1)}s にフリーズフレームを設定しました`, "success");
   };
 
-  const clipSpeedSelection = selection ?? (selected
-    ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
+  const activeSelection = useMemo(() => selection?.size ? selection : selected
+    ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
+  const zoomToSelectionRange = useMemo(() => activeSelection
+    ? computeSelectionTimeRange(tracks, activeSelection) : null, [tracks, activeSelection]);
+
+  function handleZoomToSelection() {
+    if (!zoomToSelectionRange) return showToast("クリップを選択してください");
+    setZoomToSelectionTrigger(value => value + 1);
+  }
+
+  function handleSelectClipAtPlayhead() {
+    const hit = findClipAtPlayhead(tracks, currentPlaybackTime, !selection && selected
+      ? { trackId: selected.track.id, clipId: selected.clip.id } : null);
+    if (!hit) return showToast("再生位置にクリップがありません");
+    if (selection) setSelection(null);
+    selectClip(hit.clipId, tracks, hit.trackId);
+  }
 
   function handleToggleClipReverse() {
-    if (!clipSpeedSelection?.size) return;
-    const targets = clipSpeedSelection;
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
     const result = toggleSelectionReverse(tracks, targets);
     const { updatedCount, skippedLockedCount, skippedCompoundCount, nextReversed } = result;
     if (!updatedCount) {
@@ -1714,8 +1731,8 @@ export default function EditorScreen() {
   }
 
   function handleResetClipSpeed() {
-    if (!clipSpeedSelection?.size) return;
-    const targets = clipSpeedSelection;
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
     const result = resetSelectionSpeed(tracks, targets);
     const { updatedCount, skippedLockedCount } = result;
     if (!updatedCount) {
@@ -1795,12 +1812,13 @@ export default function EditorScreen() {
   shortcutActions.current = project ? {
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
-    toggleClipReverse: !isFullscreenPreview && clipSpeedSelection?.size ? handleToggleClipReverse : undefined,
-    resetClipSpeed: !isFullscreenPreview && clipSpeedSelection?.size ? handleResetClipSpeed : undefined,
+    toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
+    resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
+    selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
@@ -1858,6 +1876,7 @@ export default function EditorScreen() {
     cyclePreviewGuide: handleCycleGuideMode,
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),
+    zoomToSelection: isFullscreenPreview ? undefined : handleZoomToSelection,
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
     toggleSnap: isFullscreenPreview ? undefined : () => setToggleSnapTrigger(count => count + 1),
@@ -2097,6 +2116,8 @@ export default function EditorScreen() {
       zoomInTrigger={zoomInTrigger}
       zoomOutTrigger={zoomOutTrigger}
       centerPlayheadTrigger={centerPlayheadTrigger}
+      zoomToSelectionTrigger={zoomToSelectionTrigger}
+      zoomToSelectionRange={zoomToSelectionRange}
       fitZoomTrigger={fitZoomTrigger}
       toggleSnapTrigger={toggleSnapTrigger}
       onSnapChange={enabled => showToast(enabled ? "スナップをオンにしました" : "スナップをオフにしました")}

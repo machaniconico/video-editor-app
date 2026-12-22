@@ -36,6 +36,7 @@ export interface EditorShortcutActions {
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
   selectForwardFromPlayhead?: () => void;
+  selectClipAtPlayhead?: () => void;
   selectAllClips?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
@@ -58,6 +59,7 @@ export interface EditorShortcutActions {
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
   centerPlayhead?: () => void;
+  zoomToSelection?: () => void;
   fitTimelineZoom?: () => void;
   toggleSnap?: () => void;
   toggleShortcutsHelp?: () => void;
@@ -107,6 +109,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
   { id: "editing", title: "編集・履歴", items: [
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
+    binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
@@ -144,6 +147,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
+    binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleSnap", "スナップを切替", ["N"]),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),

@@ -217,7 +217,7 @@ export function timelineToSourceTime<C extends ClipTiming>(
 }
 
 /** Absorbs float error between a clip's computed end and the next clip's offset. */
-const CUT_EPSILON_SECONDS = 1e-6;
+export const CUT_EPSILON_SECONDS = 1e-6;
 
 /**
  * Clip and forward-preview source second that playback continues from at timeline `time`. On a cut

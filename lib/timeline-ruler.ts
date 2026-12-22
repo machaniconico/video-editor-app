@@ -4,7 +4,8 @@
  *
  * x of a timeline time t inside the scroll content = TIMELINE_LEADING + t * pixelsPerSecond.
  */
-import { computeTimelineDuration, MAX_TIMELINE_SECONDS, sanitizeClipTiming } from "./timeline-seek";
+import type { TimelineTrack } from "./editor-context";
+import { clipEndTime, computeTimelineDuration, MAX_TIMELINE_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 
 /** Track header column in front of time 0, in layout units (dp / CSS px). */
 export const TIMELINE_LEADING = 120;
@@ -60,6 +61,52 @@ export function fitSecondsPerScreen({
     && Number.isFinite(baseWidth) && baseWidth > 0;
   const seconds = valid ? (duration / availableWidth) * baseWidth : TIMELINE_ZOOM_DEFAULT;
   return Math.min(max, Math.max(min, seconds));
+}
+
+export function computeSelectionTimeRange(
+  tracks: readonly TimelineTrack[],
+  selection: ReadonlyMap<string, ReadonlySet<string>>,
+): { startTime: number; endTime: number } | null {
+  let startTime = Infinity;
+  let endTime = -Infinity;
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      const start = sanitizeClipTiming(clip).timelineOffset;
+      const end = clipEndTime(clip);
+      if (end <= start) continue;
+      startTime = Math.min(startTime, start);
+      endTime = Math.max(endTime, end);
+    }
+  }
+  return endTime > startTime ? { startTime, endTime } : null;
+}
+
+export function computeZoomToRange({
+  startTime, endTime, viewportWidth, totalDuration, contentLimit,
+  leading = TIMELINE_LEADING, paddingRatio = 0.2,
+}: {
+  startTime: number;
+  endTime: number;
+  viewportWidth: number;
+  totalDuration: number;
+  contentLimit: number;
+  leading?: number;
+  paddingRatio?: number;
+}) {
+  const secondsPerScreen = fitSecondsPerScreen({
+    duration: (endTime - startTime) * (1 + paddingRatio),
+    viewportWidth,
+    leadingWidth: leading,
+  });
+  const pixelsPerSecond = TIMELINE_ZOOM_BASE_WIDTH / secondsPerScreen;
+  const contentWidth = timelineExtent(totalDuration, pixelsPerSecond, contentLimit).width + leading;
+  const scrollX = computeCenterPlayheadScrollX({
+    currentTime: (startTime + endTime) / 2, pixelsPerSecond, viewportWidth, contentWidth, leading,
+  });
+  return { secondsPerScreen, scrollX };
 }
 
 /**

@@ -269,6 +269,8 @@ const shortcuts = [
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
+  ["zoomToSelection", { key: "F", shiftKey: true }],
+  ["selectClipAtPlayhead", { key: "v" }],
   ["toggleClipReverse", { key: "R", shiftKey: true }],
   ["resetClipSpeed", { key: "r", altKey: true }],
   ["resetClipSpeed", { key: "®", altKey: true }],
@@ -331,6 +333,22 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it("keeps V and Shift+F distinct from Alt+V and F", () => {
+    const { press, actions } = setup();
+    const calls: string[] = [];
+    Object.assign(actions, {
+      selectClipAtPlayhead: () => calls.push("select"),
+      showAllTracks: () => calls.push("show"),
+      zoomToSelection: () => calls.push("zoom"),
+      toggleFreezeFrame: () => calls.push("freeze"),
+    });
+    press({ key: "v" });
+    press({ key: "v", altKey: true });
+    press({ key: "F", shiftKey: true });
+    press({ key: "f" });
+    expect(calls).toEqual(["select", "show", "zoom", "freeze"]);
+  });
+
   it.each([["MacIntel", "®"], ["Win32", "r"]])("dispatches clip speed shortcuts on %s", (platform, altKeyValue) => {
     const { press, actions } = setup({ platform });
     const toggleClipReverse = vi.fn();

@@ -120,6 +120,7 @@ import {
   clampMoveOffset,
   drawableTrimRoom,
   computeCenterPlayheadScrollX,
+  computeZoomToRange,
   fitSecondsPerScreen,
   maxContentWidth,
   rulerMarkTimes,
@@ -145,6 +146,8 @@ interface MultiTrackTimelineProps {
   zoomOutTrigger?: number;
   centerPlayheadTrigger?: number;
   fitZoomTrigger?: number;
+  zoomToSelectionTrigger?: number;
+  zoomToSelectionRange?: { startTime: number; endTime: number } | null;
   toggleSnapTrigger?: number;
   onSnapChange?: (enabled: boolean) => void;
   /** Current playback position in seconds (for playhead display) */
@@ -522,6 +525,8 @@ export function MultiTrackTimeline({
   zoomOutTrigger = 0,
   centerPlayheadTrigger = 0,
   fitZoomTrigger = 0,
+  zoomToSelectionTrigger = 0,
+  zoomToSelectionRange,
   toggleSnapTrigger = 0,
   onSnapChange,
   currentTime = 0,
@@ -574,7 +579,8 @@ export function MultiTrackTimeline({
   // Extend the ruler for a terminal slide while keeping layout within the safe range.
   const safeTotalDuration = Math.max(safeTimelineDuration(totalDuration), slideEnd);
   // Layout stops at a platform-safe width; later times are not drawn (nor dragged to).
-  const extent = timelineExtent(safeTotalDuration, pixelsPerSecond, maxContentWidth(PixelRatio.get()));
+  const contentLimit = maxContentWidth(PixelRatio.get());
+  const extent = timelineExtent(safeTotalDuration, pixelsPerSecond, contentLimit);
   // Latest time with a drawable x, independent of the project length (clips may run past it).
   const maxDrawnTimeRef = useRef(extent.maxWidth / pixelsPerSecond);
   maxDrawnTimeRef.current = extent.maxWidth / pixelsPerSecond;
@@ -815,6 +821,27 @@ export function MultiTrackTimeline({
     haptic();
   };
 
+  const pendingZoom = useRef<ReturnType<typeof computeZoomToRange> | null>(null);
+  useEffect(() => {
+    const target = pendingZoom.current;
+    pendingZoom.current = null;
+    if (target?.secondsPerScreen === secondsPerScreen) {
+      scrollRef.current?.scrollTo({ x: target.scrollX, animated: true });
+    }
+  }, [secondsPerScreen]);
+
+  useTimelineTrigger(zoomToSelectionTrigger, () => {
+    if (!zoomToSelectionRange) return;
+    const target = computeZoomToRange({
+      ...zoomToSelectionRange, viewportWidth, totalDuration: safeTotalDuration, contentLimit,
+    });
+    if (target.secondsPerScreen === secondsPerScreen) {
+      scrollRef.current?.scrollTo({ x: target.scrollX, animated: true });
+    } else {
+      pendingZoom.current = target;
+      setSecondsPerScreen(target.secondsPerScreen);
+    }
+  });
   useTimelineTrigger(fitZoomTrigger, fitTimelineToWindow);
   useTimelineTrigger(zoomInTrigger, zoomIn);
   useTimelineTrigger(zoomOutTrigger, zoomOut);
