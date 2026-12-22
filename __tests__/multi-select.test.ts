@@ -4,6 +4,7 @@ import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attribu
 import {
   applyTrackSelection, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
+  batchToggleTrackSelectionAudioFade, DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, selectAllEditableClips, selectClipsByLabelColor,
   pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
@@ -161,6 +162,102 @@ describe("selectTrackClipsInTimeRange", () => {
       expect(selectTrackClipsInTimeRange(tracks, start, end)).toEqual(new Map());
     },
   );
+});
+
+describe("batch audio fade", () => {
+  it("applies the default to selected clips across tracks, then clears both fades", () => {
+    const untouched = clip("untouched");
+    const rows = [row("video", clip("a"), untouched), row("audio", clip("b"))];
+    const selection = new Map([["video", ids("a")], ["audio", ids("b")]]);
+    const applied = batchToggleTrackSelectionAudioFade(rows, selection);
+    expect(applied).toMatchObject({ count: 2, enabled: true, skippedLockedCount: 0 });
+    expect(DEFAULT_BATCH_AUDIO_FADE_SEC).toBe(0.3);
+    for (const track of applied.tracks) {
+      expect(track.clips[0]).toMatchObject({ audioFadeIn: 0.3, audioFadeOut: 0.3 });
+    }
+    const cleared = batchToggleTrackSelectionAudioFade(applied.tracks, selection);
+    expect(cleared).toMatchObject({ count: 2, enabled: false, skippedLockedCount: 0 });
+    for (const track of cleared.tracks) {
+      expect(track.clips[0]).toMatchObject({ audioFadeIn: 0, audioFadeOut: 0 });
+    }
+    expect(cleared.tracks[0].clips[1]).toBe(untouched);
+  });
+
+  it("applies a uniform default to a mixed selection and retains clips already at that default", () => {
+    const faded = clip("faded", 0, { audioFadeIn: 0.3, audioFadeOut: 0.3 });
+    const custom = clip("custom", 0, { audioFadeIn: 0.1 });
+    const rows = [row("audio", faded, custom, clip("dry"))];
+    const result = batchToggleTrackSelectionAudioFade(rows, new Map([["audio", ids("faded", "custom", "dry")]]));
+    expect(result).toMatchObject({ count: 2, enabled: true });
+    expect(result.tracks[0].clips[0]).toBe(faded);
+    for (const target of result.tracks[0].clips.slice(1)) {
+      expect(target).toMatchObject({ audioFadeIn: 0.3, audioFadeOut: 0.3 });
+    }
+  });
+
+  it("clamps both fades to the clip's playback duration", () => {
+    const short = clip("short", 0, { trimStart: 0, trimEnd: 0.75, speed: 2 });
+    const result = batchToggleTrackSelectionAudioFade([row("audio", short)], new Map([["audio", ids("short")]]));
+    expect(result.tracks[0].clips[0]).toMatchObject({ audioFadeIn: 0.1875, audioFadeOut: 0.1875 });
+  });
+
+  it("counts locked clips and excludes them from the toggle decision", () => {
+    const locked = { ...row("video", clip("same-id")), isLocked: true };
+    const faded = clip("same-id", 0, { audioFadeOut: 0.2 });
+    const rows = [locked, row("audio", faded)];
+    const video = ["video", ids("same-id", "missing")] as const;
+    const result = batchToggleTrackSelectionAudioFade(rows, new Map([video, ["audio", ids("same-id")]]));
+    expect(result).toMatchObject({ count: 1, enabled: false, skippedLockedCount: 1 });
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[1].clips[0]).toMatchObject({ audioFadeIn: 0, audioFadeOut: 0 });
+
+    const allLocked = batchToggleTrackSelectionAudioFade(rows, new Map([video]));
+    expect(allLocked).toMatchObject({ count: 0, enabled: false, skippedLockedCount: 1 });
+    expect(allLocked.tracks).toBe(rows);
+  });
+
+  it("skips a compound-only selection and preserves the original tracks", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [row("video", compound)];
+
+    const result = batchToggleTrackSelectionAudioFade(rows, new Map([["video", ids("group")]]));
+
+    expect(result).toMatchObject({ count: 0, enabled: false, skippedCompoundCount: 1 });
+    expect(result.tracks).toBe(rows);
+  });
+
+  it("excludes a dry compound clip from the toggle decision and clears only the normal clip", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const faded = clip("faded", 4, { audioFadeIn: 0.1, audioFadeOut: 0.2 });
+    const rows = [row("video", compound, faded)];
+
+    const result = batchToggleTrackSelectionAudioFade(rows, new Map([["video", ids("group", "faded")]]));
+
+    expect(result).toMatchObject({ count: 1, enabled: false, skippedCompoundCount: 1 });
+    expect(result.tracks[0].clips[0]).toBe(compound);
+    expect(result.tracks[0].clips[1]).toMatchObject({ audioFadeIn: 0, audioFadeOut: 0 });
+  });
+
+  it("skips zero-length clips when toggling and preserves the original tracks if nothing qualifies", () => {
+    const empty = clip("empty", 0, { trimEnd: 1 });
+    const faded = clip("faded", 0, { audioFadeIn: 0.1 });
+    const rows = [row("audio", empty, faded)];
+    const result = batchToggleTrackSelectionAudioFade(rows, new Map([["audio", ids("empty", "faded")]]));
+    expect(result).toMatchObject({ count: 1, enabled: false, skippedLockedCount: 0 });
+    expect(result.tracks[0].clips[0]).toBe(empty);
+
+    const emptyOnly = batchToggleTrackSelectionAudioFade(rows, new Map([["audio", ids("empty")]]));
+    expect(emptyOnly.count).toBe(0);
+    expect(emptyOnly.tracks).toBe(rows);
+  });
+
+  it.each([0, -1, NaN, Infinity, 0.2])("normalizes the requested fade duration %s", fadeSec => {
+    const result = batchToggleTrackSelectionAudioFade(
+      [row("audio", clip("a"))], new Map([["audio", ids("a")]]), fadeSec,
+    );
+    const expected = fadeSec === 0.2 ? 0.2 : 0.3;
+    expect(result.tracks[0].clips[0]).toMatchObject({ audioFadeIn: expected, audioFadeOut: expected });
+  });
 });
 
 describe("batch edits", () => {

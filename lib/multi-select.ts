@@ -1,10 +1,11 @@
 import { isTrackLocked } from "./track-lock";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
-import { compoundSpeedRange } from "./compound-clips";
+import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
 import { sanitizeClipLabelColor } from "./clip-meta";
+import { normalizeAudioFade } from "./render-plan/audio-fx";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -198,6 +199,52 @@ export { batchSetClipSpeed as batchSetSpeed, batchSetClipVolume as batchSetVolum
 
 // IDs are only unique within a track. Keep the UI selection scoped through dispatch.
 export type TrackSelection = ReadonlyMap<string, Selection>;
+
+export const DEFAULT_BATCH_AUDIO_FADE_SEC = 0.3;
+
+export function batchToggleTrackSelectionAudioFade(
+  tracks: Tracks, selection: TrackSelection, fadeSec = DEFAULT_BATCH_AUDIO_FADE_SEC,
+): { tracks: TimelineTrack[]; count: number; enabled: boolean; skippedLockedCount: number; skippedCompoundCount: number } {
+  const targetFade = Number.isFinite(fadeSec) && fadeSec > 0 ? fadeSec : DEFAULT_BATCH_AUDIO_FADE_SEC;
+  const defaults = new Map<TimelineClip, { inSec: number; outSec: number }>();
+  let enabled = false;
+  let skippedLockedCount = 0;
+  let skippedCompoundCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) {
+        skippedLockedCount++;
+        continue;
+      }
+      if (isCompoundClip(clip)) {
+        skippedCompoundCount++;
+        continue;
+      }
+      const duration = clipTimelineDuration(clip);
+      const fade = normalizeAudioFade(targetFade, targetFade, 0, duration);
+      if (!fade) continue;
+      defaults.set(clip, fade);
+      if (!normalizeAudioFade(clip.audioFadeIn, clip.audioFadeOut, 0, duration)) enabled = true;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, enabled, clip => {
+      const fade = defaults.get(clip);
+      if (!fade) return clip;
+      const audioFadeIn = enabled ? fade.inSec : 0;
+      const audioFadeOut = enabled ? fade.outSec : 0;
+      if (clip.audioFadeIn === audioFadeIn && clip.audioFadeOut === audioFadeOut) return clip;
+      return { ...clip, audioFadeIn, audioFadeOut };
+    }));
+
+  return { ...result, enabled, skippedLockedCount, skippedCompoundCount };
+}
 
 export function batchToggleTrackSelectionDisabled(tracks: Tracks, selection: TrackSelection) {
   // Decide once across editable tracks before dispatching the per-track edits.

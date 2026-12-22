@@ -55,6 +55,7 @@ export interface EditorShortcutActions {
   nudgeClipCoarseForward?: () => void;
   toggleClipMute?: () => void;
   toggleClipDisabled?: () => void;
+  toggleClipAudioFade?: () => void;
   duplicateSelected?: () => void;
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
@@ -144,6 +145,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeClipCoarseForward", "選択クリップを0.5秒右へ移動", ["ArrowRight"], false, true, true),
     binding("toggleClipMute", "選択クリップの音声をミュート切替", ["M"], false, true, false),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
+    binding("toggleClipAudioFade", "選択クリップの音声フェードを切替", ["D"], false, true),
     binding("duplicateSelected", "選択クリップを複製", ["D"], true),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),

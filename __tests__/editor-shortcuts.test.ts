@@ -298,6 +298,7 @@ const shortcuts = [
   ["rippleTrimEnd", { key: "W" }],
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
+  ["toggleClipAudioFade", { key: "D", shiftKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["addMarker", { key: "M" }],
@@ -449,24 +450,29 @@ describe("extended editor shortcuts", () => {
     });
 
   it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
-    "keeps clip duplication independent from plain D and browser shortcuts on %s",
+    "keeps clip duplication, plain D, and Shift+D distinct on %s",
     (platform, modifier, otherModifier) => {
       const { actions, press } = setup({ platform });
       const duplicateSelected = vi.fn();
       const toggleClipDisabled = vi.fn();
-      Object.assign(actions, { duplicateSelected, toggleClipDisabled });
+      const toggleClipAudioFade = vi.fn();
+      Object.assign(actions, { duplicateSelected, toggleClipDisabled, toggleClipAudioFade });
 
       expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
       expect(duplicateSelected).toHaveBeenCalledOnce();
       expect(toggleClipDisabled).not.toHaveBeenCalled();
       expect(press({ key: "d" }).preventDefault).toHaveBeenCalledOnce();
       expect(toggleClipDisabled).toHaveBeenCalledOnce();
+      expect(toggleClipAudioFade).not.toHaveBeenCalled();
+      expect(press({ key: "D", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(toggleClipAudioFade).toHaveBeenCalledOnce();
 
       expect(press({ key: "D", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", altKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
       expect(duplicateSelected).toHaveBeenCalledOnce();
       expect(toggleClipDisabled).toHaveBeenCalledOnce();
+      expect(toggleClipAudioFade).toHaveBeenCalledOnce();
     },
   );
 
@@ -843,6 +849,9 @@ describe("extended editor shortcuts", () => {
       label: "選択クリップの速度を1.0xにリセット", keysApple: ["⌥R"], keysOther: ["Alt+R"],
     });
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
+    expect(items.find(item => item.id === "toggleClipAudioFade")).toMatchObject({
+      label: "選択クリップの音声フェードを切替", keysApple: ["⇧D"], keysOther: ["Shift+D"],
+    });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({
       label: "全トラックのロックを解除", keysApple: ["⌥L"], keysOther: ["Alt+L"],

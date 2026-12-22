@@ -28,7 +28,8 @@ import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
-  batchToggleTrackSelectionDisabled, pruneSelection, selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, pruneSelection,
+  selectClipsFromPlayhead, toggleClipSelection, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
@@ -1732,6 +1733,28 @@ export default function EditorScreen() {
     selectClip(hit.clipId, tracks, hit.trackId);
   }
 
+  function handleToggleAudioFade(targetMap?: TrackSelection) {
+    const targets = targetMap ?? activeSelection;
+    if (!targets) return showToast("変更できるクリップがありません");
+    const result = batchToggleTrackSelectionAudioFade(tracks, targets);
+    if (!result.count) {
+      const { skippedLockedCount, skippedCompoundCount } = result;
+      if (skippedLockedCount && skippedCompoundCount) {
+        showToast("ロック中のトラックと複合クリップには音声フェードを適用できません");
+      } else if (skippedLockedCount) {
+        showToast("トラックがロックされています");
+      } else if (skippedCompoundCount) {
+        showToast("複合クリップには音声フェードを適用できません");
+      } else {
+        showToast("変更できるクリップがありません");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : batchToggleTrackSelectionAudioFade(prev, targets).tracks, "separate");
+    showToast(result.enabled ? `${result.count}件に音声フェードを適用しました`
+      : `${result.count}件の音声フェードを解除しました`, "success");
+  }
+
   function handleToggleClipReverse() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -1874,6 +1897,7 @@ export default function EditorScreen() {
     nudgeClipCoarseForward: selected ? () => handleNudgeClip(NUDGE_COARSE_SEC) : undefined,
     toggleClipMute: handleToggleClipMute,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
+    toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
     duplicateSelected: !isFullscreenPreview && (selection?.size || selected) ? () => {
       if (selection?.size) {
         commitBatch(batchDuplicateClips, "複製");
@@ -2200,6 +2224,7 @@ export default function EditorScreen() {
         onRippleDelete: () => handleRippleDelete(selection),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
+        onToggleAudioFade: () => handleToggleAudioFade(),
         onResetAttributes: handleOpenResetAttributes,
         onPaste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
       } : undefined}

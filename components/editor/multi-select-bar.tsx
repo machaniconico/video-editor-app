@@ -12,6 +12,7 @@ export interface MultiSelectBarProps {
   onRippleDelete?: () => void;
   onShift: (seconds: number) => void;
   onMute: () => void;
+  onToggleAudioFade?: () => void;
   onPaste?: () => void;
   onResetAttributes?: () => void;
   onSelectForward?: () => void;
@@ -21,7 +22,7 @@ export interface MultiSelectBarProps {
 }
 
 export function MultiSelectBar({
-  count, onClear, onDone, onDelete, onRippleDelete, onShift, onMute, onPaste, onResetAttributes,
+  count, onClear, onDone, onDelete, onRippleDelete, onShift, onMute, onToggleAudioFade, onPaste, onResetAttributes,
   onSelectForward, onDuplicate, onToggleDisabled, onSetLabelColor,
 }: MultiSelectBarProps) {
   const colors = useColors();
@@ -66,6 +67,8 @@ export function MultiSelectBar({
         {button("-0.5s", count ? () => onShift(-0.5) : undefined, colors.foreground, "0.5秒左へ移動", undefined, true)}
         {button("+0.5s", count ? () => onShift(0.5) : undefined, colors.foreground, "0.5秒右へ移動", undefined, true)}
         {button("ミュート", count ? onMute : undefined, colors.foreground, "ミュート", undefined, true)}
+        {onToggleAudioFade && button("音声フェード", count ? onToggleAudioFade : undefined, colors.foreground,
+          "選択クリップの音声フェードを一括切替", "multi-select-audio-fade", true)}
         {onToggleDisabled && button("有効/無効", count ? onToggleDisabled : undefined, colors.foreground,
           "選択クリップの有効・無効を一括切替", "multi-select-toggle-disabled", true)}
         {onDuplicate && button("複製", count ? onDuplicate : undefined, colors.foreground,
