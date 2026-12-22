@@ -33,6 +33,8 @@ export interface EditorShortcutActions {
   jumpNextEditPoint?: () => void;
   jumpPrevMarker?: () => void;
   jumpNextMarker?: () => void;
+  jumpPrevKeyframe?: () => void;
+  jumpNextKeyframe?: () => void;
   goToTimecode?: () => void;
   jumpTimelineStart?: () => void;
   jumpTimelineEnd?: () => void;
@@ -165,6 +167,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("jumpNextEditPoint", "次の編集点へ移動", ["ArrowDown"]),
     binding("jumpPrevMarker", "前のマーカーへ移動", ["ArrowUp"], false, true),
     binding("jumpNextMarker", "次のマーカーへ移動", ["ArrowDown"], false, true),
+    binding("jumpPrevKeyframe", "前のキーフレームへ移動", ["ArrowUp"], false, true, true),
+    binding("jumpNextKeyframe", "次のキーフレームへ移動", ["ArrowDown"], false, true, true),
     binding("goToTimecode", "タイムコードへ移動", ["G"], true),
     binding("jumpTimelineStart", "先頭へ移動", ["Home"]),
     binding("jumpTimelineEnd", "末尾へ移動", ["End"]),

@@ -4,6 +4,8 @@ import { usePlotGesture as createPlotGesture, type PlotGestureHandlers } from ".
 import { MAX_VOLUME_KEYFRAMES, type VolumeKeyframe } from "../lib/audio-volume-keyframes";
 import {
   clipTimelineDuration,
+  collectClipKeyframeTimelineTimes,
+  findAdjacentKeyframeTime,
   findCollidingClipKeyframe,
   findNearestHandle,
   isClipKeyframeDragCurrent,
@@ -17,6 +19,7 @@ import {
   upsertVisibleVolumeKeyframe,
   type PlotBounds,
 } from "../lib/direct-keyframe-edit";
+import type { ClipMask, TimelineClip, TimelineTrack } from "../lib/editor-context";
 import { interpolateKeyframes, type Keyframe } from "../lib/keyframes";
 import { computeSpeedRampDuration } from "../lib/speed-ramp";
 
@@ -49,6 +52,125 @@ const vol = (time: number, volume: number, easing: VolumeKeyframe["easing"] = "l
 
 const kf = (id: string, time: number, value: number, over: Partial<Keyframe> = {}): Keyframe =>
   ({ id, time, value, property: "opacity", easing: "linear", ...over });
+
+function keyframedClip(id: string, times: number[], overrides: Partial<TimelineClip> = {}): TimelineClip {
+  return {
+    id, name: id, sourceUri: "clip.mp4", duration: 4, trimStart: 0, trimEnd: 4,
+    timelineOffset: 0, speed: 1, volume: 1,
+    keyframes: times.map((time, index) => kf(`${id}-${index}`, time, 100)),
+    ...overrides,
+  };
+}
+
+function keyframeTrack(id: string, clips: TimelineClip[], isHidden = false): TimelineTrack {
+  return { id, clips, isHidden, type: "video", label: id, isMuted: false, isSolo: false, volume: 1, color: "#fff" };
+}
+
+describe("collectClipKeyframeTimelineTimes", () => {
+  it("combines transform, volume and multiple masks in ascending timeline order without duplicates", () => {
+    const bounds = { x: 0, y: 0, width: 50, height: 50 };
+    const mask = (id: string, time: number): ClipMask => ({
+      id, shape: "rectangle", inverted: false, feather: 0, ...bounds,
+      keyframes: [{ id: `${id}-key`, time, ...bounds, rotation: 0, easing: "linear" }],
+    });
+    const clip = keyframedClip("clip", [2, 0], {
+      timelineOffset: 10,
+      volumeKeyframes: [vol(1.5, 1), vol(2, 0.5)],
+      masks: [mask("first", 1), mask("second", 3), mask("duplicate", 1.5)],
+    });
+    expect(collectClipKeyframeTimelineTimes(clip)).toEqual([10, 11, 11.5, 12, 13]);
+  });
+
+  it("keeps clip endpoints and excludes times beyond the speed-adjusted trim", () => {
+    const clip = keyframedClip("clip", [-0.01, 0, 1.5, 1.51, NaN, Infinity], {
+      trimStart: 1, speed: 2, timelineOffset: 10,
+    });
+    expect(collectClipKeyframeTimelineTimes(clip)).toEqual([10, 11.5]);
+    expect(collectClipKeyframeTimelineTimes({ ...clip, trimEnd: clip.trimStart })).toEqual([]);
+    expect(collectClipKeyframeTimelineTimes({ ...clip, trimEnd: NaN })).toEqual([]);
+  });
+
+  it("ignores malformed persisted keyframe and mask lists", () => {
+    const clip = {
+      ...keyframedClip("clip", []),
+      keyframes: { time: 1 },
+      volumeKeyframes: "invalid",
+      masks: { keyframes: [{ time: 2 }] },
+    } as unknown as TimelineClip;
+    expect(collectClipKeyframeTimelineTimes(clip)).toEqual([]);
+  });
+
+  it("keeps valid times alongside malformed persisted entries", () => {
+    const clip = {
+      ...keyframedClip("clip", []),
+      keyframes: [null, 0, { time: "0.5" }, { time: 1 }],
+      volumeKeyframes: [undefined, {}, vol(2, 1)],
+      masks: [null, { keyframes: { time: 0 } }, { keyframes: [null, { time: 3 }] }],
+    } as unknown as TimelineClip;
+    expect(collectClipKeyframeTimelineTimes(clip)).toEqual([1, 2, 3]);
+  });
+
+  it.each([-1, NaN, Infinity])("rejects the invalid timeline offset %s", (timelineOffset) => {
+    expect(collectClipKeyframeTimelineTimes(keyframedClip("clip", [0], { timelineOffset }))).toEqual([]);
+  });
+});
+
+describe("findAdjacentKeyframeTime", () => {
+  const tracks = [
+    keyframeTrack("visible", [keyframedClip("clip", [0.5, 3]), keyframedClip("disabled", [0.25], { isDisabled: true })]),
+    keyframeTrack("hidden", [keyframedClip("clip", [0.125], { isDisabled: true })], true),
+    keyframeTrack("second", [keyframedClip("other", [0, 2], { timelineOffset: 1 })]),
+  ];
+
+  it("scopes navigation to the selected clip even when hidden and disabled", () => {
+    const selectedClip = { trackId: "hidden", clipId: "clip" };
+    expect(findAdjacentKeyframeTime(tracks, 0, "next", { selectedClip })).toBe(0.125);
+    expect(findAdjacentKeyframeTime(tracks, 0.125, "next", { selectedClip })).toBeNull();
+    expect(findAdjacentKeyframeTime(tracks, 1, "prev", { selectedClip })).toBe(0.125);
+  });
+
+  it("returns null for a missing track or clip in the selection", () => {
+    for (const selectedClip of [{ trackId: "missing", clipId: "clip" }, { trackId: "visible", clipId: "missing" }]) {
+      expect(findAdjacentKeyframeTime(tracks, 0, "next", { selectedClip })).toBeNull();
+    }
+  });
+
+  it("searches all visible tracks and enabled clips when no clip is selected", () => {
+    expect(findAdjacentKeyframeTime(tracks, 0, "next", { selectedClip: null })).toBe(0.5);
+    expect(findAdjacentKeyframeTime(tracks, 0.5, "next")).toBe(1);
+    expect(findAdjacentKeyframeTime(tracks, 1, "next")).toBe(3);
+    expect(findAdjacentKeyframeTime(tracks, 3, "next")).toBeNull();
+    expect(findAdjacentKeyframeTime(tracks, 3, "prev")).toBe(1);
+    expect(findAdjacentKeyframeTime(tracks, 0.5, "prev")).toBeNull();
+  });
+
+  it.each([[30, 1.033], [60, 1.017]])("reaches adjacent frames at %i fps in both directions", (_fps, secondTime) => {
+    const adjacentTracks = [keyframeTrack("visible", [keyframedClip("clip", [1, secondTime])])];
+    expect(findAdjacentKeyframeTime(adjacentTracks, 1, "next")).toBe(secondTime);
+    expect(findAdjacentKeyframeTime(adjacentTracks, secondTime, "prev")).toBe(1);
+  });
+
+  it("skips the current keyframe when the playhead jitters within 5 ms", () => {
+    const jitterTracks = [keyframeTrack("visible", [keyframedClip("clip", [0.983, 1, 1.017])])];
+    expect(findAdjacentKeyframeTime(jitterTracks, 0.997, "next")).toBe(1.017);
+    expect(findAdjacentKeyframeTime(jitterTracks, 1.003, "prev")).toBe(0.983);
+  });
+
+  const boundaryTracks = [keyframeTrack("boundaries", [keyframedClip("clip", [0.004, 0.005, 0.01, 0.02, 0.025, 0.026])])];
+
+  it("uses strict boundaries at the default margin and accepts a custom margin", () => {
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0, "next")).toBe(0.01);
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0.025, "prev")).toBe(0.01);
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0.025, "next", { epsilon: 0.0005 })).toBe(0.026);
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0.025, "prev", { epsilon: -1 })).toBe(0.02);
+  });
+
+  it.each([NaN, Infinity, -Infinity])("normalizes non-finite current time and margin (%s)", (invalid) => {
+    expect(findAdjacentKeyframeTime(boundaryTracks, invalid, "next")).toBe(0.01);
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0, "next", { epsilon: invalid })).toBe(0.01);
+    expect(findAdjacentKeyframeTime(boundaryTracks, 0.025, "prev", { epsilon: invalid })).toBe(0.01);
+  });
+});
 
 describe("timeValueToPixel / pixelToTimeValue", () => {
   it("maps the corners of the plot with value growing upwards", () => {

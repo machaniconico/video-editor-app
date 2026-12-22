@@ -443,6 +443,8 @@ const shortcuts = [
   ["jumpNextEditPoint", { key: "ArrowDown" }],
   ["jumpPrevMarker", { key: "ArrowUp", shiftKey: true }],
   ["jumpNextMarker", { key: "ArrowDown", shiftKey: true }],
+  ["jumpPrevKeyframe", { key: "ArrowUp", shiftKey: true, altKey: true }],
+  ["jumpNextKeyframe", { key: "ArrowDown", shiftKey: true, altKey: true }],
   ["jumpTimelineStart", { key: "Home" }],
   ["jumpTimelineEnd", { key: "End" }],
   ["openTimelineIndex", { key: "k", metaKey: true }],
@@ -1180,6 +1182,39 @@ describe("extended editor shortcuts", () => {
     expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(jumpMarker).toHaveBeenCalledOnce();
     expect(jumpEditPoint).toHaveBeenCalledOnce();
+  });
+
+  describe.each(["MacIntel", "Win32"])("keyframe shortcuts on %s", (platform) => {
+    it.each([
+      ["ArrowUp", "jumpPrevKeyframe", "jumpPrevEditPoint", "jumpPrevMarker", "moveClipTrackUp", "前", "↑"],
+      ["ArrowDown", "jumpNextKeyframe", "jumpNextEditPoint", "jumpNextMarker", "moveClipTrackDown", "次", "↓"],
+    ] as const)("uses Alt+Shift+%s once per press and preserves the other arrow shortcuts", (key, id, editId, markerId, moveId, label, arrow) => {
+      const { press, release, actions } = setup({ platform });
+      const jumpKeyframe = vi.fn();
+      const jumpEditPoint = vi.fn();
+      const jumpMarker = vi.fn();
+      const moveClip = vi.fn();
+      Object.assign(actions, { [id]: jumpKeyframe, [editId]: jumpEditPoint, [markerId]: jumpMarker, [moveId]: moveClip });
+
+      const chord = { key, shiftKey: true, altKey: true };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+
+      for (const [modifiers, handler] of [
+        [{}, jumpEditPoint], [{ shiftKey: true }, jumpMarker], [{ altKey: true }, moveClip],
+      ] as const) {
+        expect(handler).not.toHaveBeenCalled();
+        expect(press({ key, ...modifiers }).preventDefault).toHaveBeenCalledOnce();
+        expect(handler).toHaveBeenCalledOnce();
+      }
+      expect(jumpKeyframe).toHaveBeenCalledOnce();
+      const playback = EDITOR_SHORTCUT_GROUPS.find((group) => group.id === "playback");
+      expect(playback?.items.find((item) => item.id === id)).toMatchObject({
+        label: `${label}のキーフレームへ移動`, keysApple: [`⌥⇧${arrow}`], keysOther: [`Alt+Shift+${arrow}`],
+      });
+    });
   });
 
   it.each([

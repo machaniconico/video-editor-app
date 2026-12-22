@@ -14,7 +14,7 @@ import {
 import {
   interpolateKeyframes, KEYFRAME_PROPERTY_LABELS, type Keyframe, type KeyframeProperty,
 } from "./keyframes";
-import type { TimelineClip } from "./editor-context";
+import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { computeSpeedRampDuration } from "./speed-ramp";
 import { MAX_TIMELINE_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 
@@ -43,6 +43,64 @@ export function isWithinClipDuration(time: number, duration: number, scale = 1):
   if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0) return false;
   const roundoff = Math.min(1e-9, 1e-11 * Math.max(1, Math.abs(duration), finiteOr(Math.abs(scale), 1)));
   return time >= -roundoff && time <= duration + roundoff;
+}
+
+export function collectClipKeyframeTimelineTimes(clip: TimelineClip): number[] {
+  if (!Number.isFinite(clip.timelineOffset) || clip.timelineOffset < 0) return [];
+  const duration = clipTimelineDuration(clip);
+  if (!Number.isFinite(duration) || duration <= 0) return [];
+
+  const times = new Set<number>();
+  const keyframeLists: unknown[] = [clip.keyframes, clip.volumeKeyframes];
+  if (Array.isArray(clip.masks)) {
+    for (const mask of clip.masks) {
+      if (mask != null) keyframeLists.push(mask.keyframes);
+    }
+  }
+  for (const keyframes of keyframeLists) {
+    if (!Array.isArray(keyframes)) continue;
+    for (const kf of keyframes as unknown[]) {
+      if (kf == null || typeof kf !== "object" || !("time" in kf) || typeof kf.time !== "number") continue;
+      if (isWithinClipDuration(kf.time, duration)) times.add(clip.timelineOffset + kf.time);
+    }
+  }
+  return [...times].sort((a, b) => a - b);
+}
+
+const DEFAULT_KEYFRAME_NAVIGATION_EPSILON = 0.005;
+
+export function findAdjacentKeyframeTime(
+  tracks: readonly TimelineTrack[],
+  currentTime: number,
+  direction: "prev" | "next",
+  options?: { selectedClip?: { trackId: string; clipId: string } | null; epsilon?: number },
+): number | null {
+  const time = Number.isFinite(currentTime) ? currentTime : 0;
+  const { selectedClip, epsilon = DEFAULT_KEYFRAME_NAVIGATION_EPSILON } = options ?? {};
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : DEFAULT_KEYFRAME_NAVIGATION_EPSILON;
+  let times: number[];
+  if (selectedClip) {
+    const clip = tracks.find((track) => track.id === selectedClip.trackId)
+      ?.clips.find((clip) => clip.id === selectedClip.clipId);
+    if (!clip) return null;
+    times = collectClipKeyframeTimelineTimes(clip);
+  } else {
+    const visibleTimes = new Set<number>();
+    for (const track of tracks) {
+      if (track.isHidden) continue;
+      for (const clip of track.clips) {
+        if (clip.isDisabled) continue;
+        for (const keyframeTime of collectClipKeyframeTimelineTimes(clip)) visibleTimes.add(keyframeTime);
+      }
+    }
+    times = [...visibleTimes].sort((a, b) => a - b);
+  }
+
+  if (direction === "next") return times.find((keyframeTime) => keyframeTime > time + margin) ?? null;
+  for (let i = times.length - 1; i >= 0; i--) {
+    if (times[i] < time - margin) return times[i];
+  }
+  return null;
 }
 
 function finiteOr(value: number, fallback: number): number {

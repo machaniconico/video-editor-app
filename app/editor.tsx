@@ -14,6 +14,7 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
+import { findAdjacentKeyframeTime } from "@/lib/direct-keyframe-edit";
 import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
@@ -1591,6 +1592,17 @@ export default function EditorScreen() {
     void Haptics.selectionAsync();
     showToast(`マーカー: ${target.label}`);
   };
+  const handleJumpKeyframe = (direction: "prev" | "next") => {
+    const selectedRef = selected ? { trackId: selected.track.id, clipId: selected.clip.id } : null;
+    const target = findAdjacentKeyframeTime(tracks, currentPlaybackTime, direction, { selectedClip: selectedRef });
+    if (target === null) {
+      showToast(direction === "prev" ? "前のキーフレームがありません" : "次のキーフレームがありません");
+      return;
+    }
+    seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, target)));
+    void Haptics.selectionAsync();
+    showToast(`キーフレーム: ${target.toFixed(2)}s`);
+  };
   const handleJumpTimelineStart = () => seekToTimelineTime(0);
   const handleJumpTimelineEnd = () => seekToTimelineTime(timelineTotalDuration);
   const selected = useMemo(() => selection || isFullscreenPreview ? null
@@ -2242,6 +2254,8 @@ export default function EditorScreen() {
     jumpNextEditPoint: handleJumpNextEditPoint,
     jumpPrevMarker: () => handleJumpMarker("prev"),
     jumpNextMarker: () => handleJumpMarker("next"),
+    jumpPrevKeyframe: () => handleJumpKeyframe("prev"),
+    jumpNextKeyframe: () => handleJumpKeyframe("next"),
     goToTimecode: () => setShowGoToTimecodeModal(true),
     jumpTimelineStart: handleJumpTimelineStart,
     jumpTimelineEnd: handleJumpTimelineEnd,
