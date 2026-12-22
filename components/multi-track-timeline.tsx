@@ -104,6 +104,7 @@ import {
 } from "@/lib/timeline-slide";
 import { TrackSettingsModal } from "@/components/editor/track-settings-modal";
 import { clearAllTrackSolo, getTrackAudioResetStatus, unmuteAllTracks } from "@/lib/track-audio-reset";
+import { getTrackVisibilityStatus, showAllTracks } from "@/lib/track-visibility";
 import { countRemovableEmptyTracks, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { defaultTrackLabel, getTrackReorderInfo, moveTrack, trackSection, updateTrackMeta } from "@/lib/track-meta";
 import { isClipDisabled } from "@/lib/clip-disable";
@@ -548,6 +549,7 @@ export function MultiTrackTimeline({
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingTrack = tracks.find(track => track.id === editingId);
   const audioResetStatus = useMemo(() => getTrackAudioResetStatus(tracks), [tracks]);
+  const visibilityStatus = useMemo(() => getTrackVisibilityStatus(tracks), [tracks]);
   const lockedTrackCount = useMemo(() => countLockedTracks(tracks), [tracks]);
   const removableEmptyCount = useMemo(() => countRemovableEmptyTracks(tracks), [tracks]);
   const [nestDraft, setNestDraft] = useState<{ trackId: string; anchorId: string; ids: string[] } | null>(null);
@@ -3389,7 +3391,8 @@ export function MultiTrackTimeline({
           <Text style={{ color: colors.success, fontSize: 11, fontWeight: "600" }}>BGM追加</Text>
         </Pressable>
       </View>
-      {(lockedTrackCount > 0 || removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 || audioResetStatus.unlockableMutedCount > 0) && (
+      {(lockedTrackCount > 0 || removableEmptyCount > 0 || audioResetStatus.unlockableSoloCount > 0 ||
+        audioResetStatus.unlockableMutedCount > 0 || visibilityStatus.unlockableHiddenCount > 0) && (
         <View style={st.trackActions}>
           {audioResetStatus.unlockableSoloCount > 0 &&
             trackAction("timeline-clear-all-solo", "全ソロ解除", audioResetStatus.unlockableSoloCount, clearAllTrackSolo, colors.warning)}
@@ -3397,6 +3400,8 @@ export function MultiTrackTimeline({
             trackAction("timeline-unmute-all", "全ミュート解除", audioResetStatus.unlockableMutedCount, unmuteAllTracks, colors.error)}
           {lockedTrackCount > 0 &&
             trackAction("timeline-unlock-all-tracks", "全ロック解除", lockedTrackCount, unlockAllTracks, colors.warning)}
+          {visibilityStatus.unlockableHiddenCount > 0 &&
+            trackAction("timeline-show-all-tracks", "全表示に戻す", visibilityStatus.unlockableHiddenCount, showAllTracks, colors.primary)}
           {removableEmptyCount > 0 &&
             trackAction("timeline-remove-empty-tracks", "空トラック整理", removableEmptyCount, removeEmptyTracks, colors.primary)}
         </View>
@@ -4069,6 +4074,7 @@ const st = StyleSheet.create({
   },
   trackActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     paddingHorizontal: 8,
     paddingBottom: 8,
@@ -4077,6 +4083,7 @@ const st = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    minWidth: 72,
     minHeight: 44,
     paddingHorizontal: 8,
     paddingVertical: 4,

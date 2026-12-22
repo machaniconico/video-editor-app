@@ -5,6 +5,8 @@ export interface EditorShortcutActions {
   shuttleForward?: () => void;
   markIn?: () => void;
   markOut?: () => void;
+  jumpWorkAreaIn?: () => void;
+  jumpWorkAreaOut?: () => void;
   clearWorkArea?: () => void;
   toggleWorkAreaLoop?: () => void;
   undo: () => void;
@@ -26,6 +28,7 @@ export interface EditorShortcutActions {
   unmuteAllTracks?: () => void;
   clearAllTrackSolo?: () => void;
   unlockAllTracks?: () => void;
+  showAllTracks?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -93,6 +96,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("jumpTimelineEnd", "末尾へ移動", ["End"]),
     binding("markIn", "イン点を設定", ["I"]),
     binding("markOut", "アウト点を設定", ["O"]),
+    binding("jumpWorkAreaIn", "イン点へ移動", ["I"], false, true),
+    binding("jumpWorkAreaOut", "アウト点へ移動", ["O"], false, true),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
@@ -104,6 +109,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("unmuteAllTracks", "全トラックのミュートを解除", ["M"], false, false, true),
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
+    binding("showAllTracks", "非表示トラックを全表示に戻す", ["V"], false, false, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
@@ -158,8 +164,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
-  // Option can produce µ, ß or ¬ instead of the letter on macOS.
-  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l" };
+  // Option can produce µ, ß, ¬ or √ instead of the letter on macOS.
+  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v" };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     return event.key.toLowerCase();

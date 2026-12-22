@@ -257,6 +257,8 @@ const shortcuts = [
   ["cyclePreviewGuide", { key: "G" }],
   ["markIn", { key: "i" }],
   ["markOut", { key: "O" }],
+  ["jumpWorkAreaIn", { key: "I", shiftKey: true }],
+  ["jumpWorkAreaOut", { key: "O", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["shuttleReverse", { key: "j" }],
   ["shuttleStop", { key: "K" }],
@@ -267,6 +269,7 @@ const shortcuts = [
   ["unmuteAllTracks", { key: "m", altKey: true }],
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
+  ["showAllTracks", { key: "v", altKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -322,6 +325,35 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["I", "markIn", "jumpWorkAreaIn"],
+    ["O", "markOut", "jumpWorkAreaOut"],
+  ] as const)("keeps marking and jumping distinct for %s", (key, markAction, jumpAction) => {
+    const { actions, press } = setup();
+    const mark = vi.fn();
+    const jump = vi.fn();
+    Object.assign(actions, { [markAction]: mark, [jumpAction]: jump });
+
+    expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+    expect(mark).toHaveBeenCalledOnce();
+    expect(jump).not.toHaveBeenCalled();
+
+    expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(mark).toHaveBeenCalledOnce();
+    expect(jump).toHaveBeenCalledOnce();
+  });
+
+  it("shows all tracks on Windows Alt+V and leaves Option's √ unhandled", () => {
+    const { actions, press } = setup({ platform: "Win32" });
+    const showAllTracks = vi.fn();
+    Object.assign(actions, { showAllTracks });
+
+    expect(press({ key: "√", code: "KeyV", altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(showAllTracks).not.toHaveBeenCalled();
+    expect(press({ key: "v", altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(showAllTracks).toHaveBeenCalledOnce();
+  });
+
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
     "keeps select all independent from plain A on %s", (platform, modifier) => {
       const { actions, press, release } = setup({ platform });
@@ -456,6 +488,9 @@ describe("extended editor shortcuts", () => {
 
   it.each([
     ["¬", "KeyL", ["unlockAllTracks"]],
+    ["√", "KeyV", ["showAllTracks"]],
+    ["√", "KeyB", ["showAllTracks"]],
+    ["ø", "KeyV", []],
     ["ø", "KeyL", []],
     ["o", "KeyS", []],
     ["ø", "KeyS", []],
@@ -468,6 +503,7 @@ describe("extended editor shortcuts", () => {
     const calls: string[] = [];
     Object.assign(actions, {
       unlockAllTracks: () => calls.push("unlockAllTracks"),
+      showAllTracks: () => calls.push("showAllTracks"),
       clearAllTrackSolo: () => calls.push("clearAllTrackSolo"),
       unmuteAllTracks: () => calls.push("unmuteAllTracks"),
     });
@@ -699,6 +735,9 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({
       label: "全トラックのロックを解除", keysApple: ["⌥L"], keysOther: ["Alt+L"],
     });
+    expect(items.find(item => item.id === "showAllTracks")).toMatchObject({ keysApple: ["⌥V"], keysOther: ["Alt+V"] });
+    expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
+    expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });
     expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });

@@ -95,6 +95,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
+import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
 import {
@@ -1568,6 +1569,14 @@ export default function EditorScreen() {
     const next = setWorkAreaOut(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration);
     if (next) updateProject(next);
   };
+  const handleJumpWorkAreaIn = () => {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    seekToTimelineTime(normalizedWorkArea.inPoint);
+  };
+  const handleJumpWorkAreaOut = () => {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    seekToTimelineTime(normalizedWorkArea.outPoint);
+  };
   const handleClearWorkArea = () => updateProject(undefined);
   const editWorkArea = (edit: typeof liftWorkAreaRange) => {
     if (!normalizedWorkArea) return;
@@ -1691,6 +1700,17 @@ export default function EditorScreen() {
     showToast(`${result.unlockedCount}件のロックを解除しました`, "success");
   }
 
+  function handleShowAllTracks() {
+    const result = showAllTracks(tracks);
+    const { changedCount, skippedLockedCount } = result;
+    if (!changedCount) {
+      return showToast(skippedLockedCount ? "ロック中のトラックは表示を戻せません" : "非表示のトラックはありません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : showAllTracks(prev).tracks, "separate");
+    const note = skippedLockedCount ? `（ロック中の${skippedLockedCount}件を除外）` : "";
+    showToast(`${changedCount}件のトラックを表示に戻しました${note}`, "success");
+  }
+
   function handleRippleDelete(targetMap?: TrackSelection) {
     const targets = targetMap ?? selection ?? (selected
       ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
@@ -1713,11 +1733,13 @@ export default function EditorScreen() {
     unmuteAllTracks: handleUnmuteAllTracks,
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,
+    showAllTracks: handleShowAllTracks,
     selectAllClips: handleSelectAllClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
+    jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,
