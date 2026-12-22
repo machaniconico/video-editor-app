@@ -59,6 +59,8 @@ export interface EditorShortcutActions {
   clearAllTrackSolo?: () => void;
   unlockAllTracks?: () => void;
   showAllTracks?: () => void;
+  addVideoTrack?: () => void;
+  addAudioTrack?: () => void;
   toggleSelectedTrackMute?: () => void;
   toggleSelectedTrackSolo?: () => void;
   toggleSelectedTrackLock?: () => void;
@@ -219,6 +221,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
     binding("showAllTracks", "非表示トラックを全表示に戻す", ["V"], false, false, true),
+    binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
+    binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
@@ -321,7 +325,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g",
-    "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r", "˚": "k",
+    "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "≠": "=", "–": "-", "±": "=", "—": "-",

@@ -1,6 +1,46 @@
-import type { TimelineClip, TimelineTrack } from "./editor-context";
+import { getNextTrackColor, type TimelineClip, type TimelineTrack } from "./editor-context";
 import { isTrackLocked } from "./track-lock";
 import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH, sanitizeTrackLabel, trackSection } from "./track-meta";
+
+export type CreateTrackResult = { tracks: TimelineTrack[]; newTrack: TimelineTrack };
+
+function uniqueId(base: string, usedIds: ReadonlySet<string>): string {
+  let id = base;
+  for (let suffix = 1; usedIds.has(id); suffix++) id = `${base}_${suffix}`;
+  return id;
+}
+
+export function createTrack(
+  tracks: readonly TimelineTrack[], type: "video" | "audio", makeId?: () => string,
+): CreateTrackResult {
+  const sameTypeCount = tracks.filter(track => track.type === type).length;
+  const usedIds = new Set(tracks.map(track => track.id));
+  const usedLabels = new Set(tracks.map(track => track.label));
+  let labelIndex = sameTypeCount;
+  while (usedLabels.has(defaultTrackLabel(type, labelIndex))) labelIndex++;
+
+  const newTrack: TimelineTrack = {
+    id: uniqueId(makeId?.() || `track_${type}_${sameTypeCount + 1}`, usedIds),
+    type,
+    label: defaultTrackLabel(type, labelIndex),
+    color: getNextTrackColor(type, sameTypeCount),
+    clips: [],
+    isMuted: false,
+    isLocked: false,
+    isSolo: false,
+    isHidden: false,
+    volume: 1,
+  };
+  const nextTracks = [...tracks];
+  if (type === "video") {
+    let index = tracks.length;
+    while (index > 0 && trackSection(tracks[index - 1].type) !== "video") index--;
+    nextTracks.splice(index, 0, newTrack);
+  } else {
+    nextTracks.push(newTrack);
+  }
+  return { tracks: nextTracks, newTrack };
+}
 
 export type DuplicateTrackResult = {
   tracks: TimelineTrack[];
@@ -35,8 +75,7 @@ export function duplicateTrack(
   const stamp = makeId ? "" : `_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   function nextId(prefix: string, position: number) {
     const base = makeId?.(prefix, position) || `${prefix}${stamp}_${position}`;
-    let id = base;
-    for (let suffix = 1; usedIds.has(id); suffix++) id = `${base}_${suffix}`;
+    const id = uniqueId(base, usedIds);
     usedIds.add(id);
     return id;
   }

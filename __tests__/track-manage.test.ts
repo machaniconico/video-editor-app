@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { countRemovableEmptyTracks, duplicateTrack, removeEmptyTracks } from "../lib/track-manage";
-import { MAX_TRACK_LABEL_LENGTH } from "../lib/track-meta";
+import { getNextTrackColor, type TimelineClip, type TimelineTrack } from "../lib/editor-context";
+import { countRemovableEmptyTracks, createTrack, duplicateTrack, removeEmptyTracks } from "../lib/track-manage";
+import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH } from "../lib/track-meta";
 
 function clip(id: string): TimelineClip {
   return { id, name: id, sourceUri: "source.mp4", duration: 2, trimStart: 0, trimEnd: 2, timelineOffset: 0, speed: 1, volume: 1 };
@@ -10,6 +10,68 @@ function clip(id: string): TimelineClip {
 function track(id: string, type: TimelineTrack["type"], patch?: Partial<TimelineTrack>): TimelineTrack {
   return { id, type, label: id, clips: [], isMuted: false, isSolo: false, volume: 1, color: "#6366F1", ...patch };
 }
+
+describe("createTrack", () => {
+  it("inserts an empty video track after the last video and preserves the input", () => {
+    const first = Object.freeze(track("v1", "video", { clips: [clip("c1")], isLocked: true, isHidden: true }));
+    const second = track("v2", "video");
+    const audio = track("a1", "audio");
+    const bgm = track("bgm1", "bgm");
+    const tracks = Object.freeze([first, second, audio, bgm]);
+
+    const result = createTrack(tracks, "video", () => "new-video");
+    expect(result.newTrack).toEqual({
+      id: "new-video", type: "video", label: defaultTrackLabel("video", 2), color: getNextTrackColor("video", 2),
+      clips: [], isMuted: false, isLocked: false, isSolo: false, isHidden: false, volume: 1,
+    });
+    expect(result.tracks).toEqual([first, second, result.newTrack, audio, bgm]);
+    expect(result.tracks[0]).toBe(first);
+    expect(result.tracks[2]).toBe(result.newTrack);
+    expect(tracks).toEqual([first, second, audio, bgm]);
+  });
+
+  it("appends audio after BGM and numbers it by audio tracks alone", () => {
+    const tracks = [track("v1", "video"), track("a1", "audio"), track("bgm1", "bgm")];
+    const result = createTrack(tracks, "audio");
+
+    expect(result.tracks).toEqual([...tracks, result.newTrack]);
+    expect(result.newTrack).toMatchObject({
+      type: "audio", label: defaultTrackLabel("audio", 1), color: getNextTrackColor("audio", 1), clips: [],
+    });
+  });
+
+  it("inserts the first video track at the start of an audio-only timeline", () => {
+    const tracks = [track("a1", "audio"), track("bgm1", "bgm")];
+    const result = createTrack(tracks, "video");
+    expect(result.tracks).toEqual([result.newTrack, ...tracks]);
+    expect(result.newTrack.label).toBe(defaultTrackLabel("video", 0));
+  });
+
+  it.each(["video", "audio"] as const)("creates the first %s track on an empty timeline", type => {
+    const result = createTrack([], type);
+    expect(result.tracks).toEqual([result.newTrack]);
+    expect(result.newTrack).toMatchObject({ type, label: defaultTrackLabel(type, 0), color: getNextTrackColor(type, 0) });
+    expect(result.newTrack.id).toBeTruthy();
+  });
+
+  it.each([
+    { type: "video", id: "v2", label: "ビデオ 2", nextLabel: "ビデオ 3", color: "#8B5CF6" },
+    { type: "audio", id: "a2", label: "音声 2", nextLabel: "音声 3", color: "#FBBF24" },
+  ] as const)("advances the $type label past a collision while cycling color by track count", ({
+    type, id, label, nextLabel, color,
+  }) => {
+    const { newTrack } = createTrack([track(id, type, { label })], type);
+    expect(newTrack.label).toBe(nextLabel);
+    expect(newTrack.color).toBe(color);
+  });
+
+  it("resolves ID collisions across track types even when the ID factory always returns the same ID", () => {
+    const tracks = [track("taken", "bgm"), track("taken_1", "audio")];
+    const result = createTrack(tracks, "video", () => "taken");
+    expect(result.newTrack.id).toBe("taken_2");
+    expect(createTrack(result.tracks, "video", () => "taken").newTrack.id).toBe("taken_3");
+  });
+});
 
 describe("duplicateTrack", () => {
   it("inserts after the source, preserving its settings while resetting lock and solo", () => {

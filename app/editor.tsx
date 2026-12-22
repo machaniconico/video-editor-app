@@ -116,6 +116,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
+import { createTrack } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
@@ -279,6 +280,7 @@ export default function EditorScreen() {
   }, [message]);
   const selectedClipIdRef = useRef(selectedClipId);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const addTrackSequence = useRef(0);
   const [selectedTransition, setSelectedTransition] = useState<TransitionType>("none");
   const [transitionDuration, setTransitionDuration] = useState(DEFAULT_BATCH_TRANSITION_DURATION);
   const batchType = selectedTransition !== "none" ? selectedTransition : DEFAULT_BATCH_TRANSITION_TYPE;
@@ -2170,6 +2172,16 @@ export default function EditorScreen() {
     showToast(`${changedCount}件のトラックを表示に戻しました${note}`, "success");
   }
 
+  function handleAddTrack(type: "video" | "audio") {
+    const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
+    const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
+    setTracks(prev => prev === tracks ? nextTracks : createTrack(prev, type, () => newTrack.id).tracks, "separate");
+    setSelection(null);
+    selectClip(null, nextTracks, newTrack.id);
+    void Haptics.selectionAsync();
+    showToast(`${newTrack.label} を追加しました`, "success");
+  }
+
   function handleTrackMix(action: "solo" | "muteOthers", explicitId?: string) {
     if (!explicitId && selection && selection.size > 1) return showToast("単一のトラックを選択してください");
     const trackId = explicitId ?? (selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId);
@@ -2292,6 +2304,8 @@ export default function EditorScreen() {
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
+    addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
+    addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),

@@ -362,6 +362,12 @@ const shortcuts = [
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
   ["showAllTracks", { key: "v", altKey: true }],
+  ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
+  ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
+  ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
+  ["addAudioTrack", { key: "a", metaKey: true, altKey: true }],
+  ["addAudioTrack", { key: "å", metaKey: true, altKey: true }],
+  ["addAudioTrack", { key: "a", ctrlKey: true, altKey: true }],
   ["toggleSelectedTrackMute", { key: "M", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
@@ -782,7 +788,7 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
-    "distinguishes all four A shortcuts on %s", (platform, modifier) => {
+    "distinguishes all five A shortcuts on %s", (platform, modifier) => {
       const { actions, press } = setup({ platform });
       const run = vi.fn();
       Object.assign(actions, {
@@ -790,13 +796,49 @@ describe("extended editor shortcuts", () => {
         selectForwardFromPlayhead: () => run("forward"),
         selectClipsInWorkArea: () => run("work area"),
         selectActiveTrackClips: () => run("active tracks"),
+        addAudioTrack: () => run("add audio"),
       });
       expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "a" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
-      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"]]);
+      const altKey = platform === "MacIntel" ? "å" : "a";
+      expect(press({ key: altKey, ...modifier, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"], ["add audio"]]);
     });
+
+  it.each([
+    ["MacIntel", { metaKey: true }, "√", "◊"],
+    ["Win32", { ctrlKey: true }, "v", "V"],
+  ] as const)("keeps adding a video track distinct from existing V shortcuts on %s", (platform, modifier, alt, altShift) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      selectClipAtPlayhead: () => run("select"),
+      showAllTracks: () => run("show"),
+      toggleSelectedTrackVisibility: () => run("toggle"),
+      pasteClipAttributes: () => run("paste"),
+      addVideoTrack: () => run("add video"),
+    });
+    for (const chord of [
+      { key: "v" },
+      { key: alt, altKey: true },
+      { key: altShift, altKey: true, shiftKey: true },
+      { key: "V", ...modifier, shiftKey: true },
+      { key: alt, ...modifier, altKey: true },
+    ]) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([["select"], ["show"], ["toggle"], ["paste"], ["add video"]]);
+  });
+
+  it.each([
+    ["addVideoTrack", "ビデオトラックを追加", "V"],
+    ["addAudioTrack", "オーディオトラックを追加", "A"],
+  ])("lists %s in editing with both platform labels", (id, label, key) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌘⌥${key}`], keysOther: [`Ctrl+Alt+${key}`], modifier: true, shift: false, alt: true,
+    });
+  });
 
   it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
     "distinguishes marking, jumping and inverting selection on %s", (platform, modifier) => {
