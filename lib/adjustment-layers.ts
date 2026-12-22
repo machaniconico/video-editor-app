@@ -226,3 +226,17 @@ export function defaultAdjustmentRange(currentTime: number, totalDuration: numbe
   const startTime = clamp(currentTime, 0, totalDuration - MIN_ADJUSTMENT_DURATION);
   return { startTime, endTime: Math.min(totalDuration, startTime + DEFAULT_ADJUSTMENT_DURATION) };
 }
+
+export function resolveAdjustmentLayerRange(
+  workArea: { inPoint: number; outPoint: number } | null | undefined,
+  currentTime: number,
+  totalDuration: number,
+): { startTime: number; endTime: number } | null {
+  if (!Number.isFinite(totalDuration) || totalDuration <= 0) return null;
+  if (workArea && Number.isFinite(workArea.inPoint) && Number.isFinite(workArea.outPoint)) {
+    const startTime = clamp(workArea.inPoint, 0, totalDuration);
+    const endTime = clamp(workArea.outPoint, 0, totalDuration);
+    if (endTime > startTime) return { startTime, endTime };
+  }
+  return defaultAdjustmentRange(currentTime, totalDuration);
+}

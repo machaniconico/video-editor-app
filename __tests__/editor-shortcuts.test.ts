@@ -395,6 +395,8 @@ const shortcuts = [
   ["addMarker", { key: "M" }],
   ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
+  ["addAdjustmentLayer", { key: "y" }],
+  ["addAdjustmentLayer", { key: "Y" }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["nudgeClipVolumeUp", { key: "≠", altKey: true }],
   ["nudgeClipVolumeDown", { key: "–", altKey: true }],
@@ -933,6 +935,40 @@ describe("extended editor shortcuts", () => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
     expect(navigation?.items.find(item => item.id === "toggleFullscreenPreview")).toMatchObject({
       label: "プレビュー全画面を切替", keysApple: ["P"], keysOther: ["P"],
+    });
+  });
+
+  it.each(["MacIntel", "Win32"])("adds an adjustment layer once per unmodified Y press on %s", platform => {
+    const { press, release, actions } = setup({ platform });
+    const addAdjustmentLayer = vi.fn();
+    Object.assign(actions, { addAdjustmentLayer });
+
+    for (const key of ["y", "Y"]) {
+      expect(press({ key, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+    }
+    expect(addAdjustmentLayer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["MacIntel", "Win32"])("leaves modified Y presses to the browser on %s", platform => {
+    const { press, actions } = setup({ platform });
+    const addAdjustmentLayer = vi.fn();
+    Object.assign(actions, { addAdjustmentLayer });
+
+    for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"]) {
+      const chord = { key: modifier === "shiftKey" ? "Y" : "y", [modifier]: true };
+      expect(press(chord).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(addAdjustmentLayer).not.toHaveBeenCalled();
+  });
+
+  it("displays Y for adding adjustment layers on Apple and other platforms", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "addAdjustmentLayer")).toMatchObject({
+      label: "調整レイヤーを追加", keysApple: ["Y"], keysOther: ["Y"],
     });
   });
 

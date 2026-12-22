@@ -66,7 +66,7 @@ import {
 } from "@/lib/color-compare";
 import {
   computeAdjustmentBoundaries, createAdjustmentLayer, EMPTY_ADJUSTMENT_LAYERS,
-  removeAdjustmentLayer, resolveAdjustmentAtTime, toggleAdjustmentLayerVisibility,
+  removeAdjustmentLayer, resolveAdjustmentAtTime, resolveAdjustmentLayerRange, toggleAdjustmentLayerVisibility,
   updateAdjustmentLayer, type AdjustmentLayer, type AdjustmentLayerPatch,
 } from "@/lib/adjustment-layers";
 import { flattenCompoundClips, isCompoundClip, nestClips, nestRejectionMessage, sanitizeCompoundClips, unnestClip } from "@/lib/compound-clips";
@@ -895,18 +895,37 @@ export default function EditorScreen() {
 
   const commitAdjustment = useCallback((change: (layers: readonly AdjustmentLayer[]) => AdjustmentLayer[]) => {
     const current = latestLocal.current;
-    if (!current) return;
+    if (!current) return false;
     const layers = current.adjustmentLayers ?? EMPTY_ADJUSTMENT_LAYERS;
     const next = change(layers);
-    if (next !== layers) commitLiveEdit(current, { adjustmentLayers: next });
+    if (next === layers) return false;
+    commitLiveEdit(current, { adjustmentLayers: next });
+    return latestLocal.current?.adjustmentLayers === next;
   }, [commitLiveEdit]);
 
   const addAdjustment = (range: { startTime: number; endTime: number }) => {
-    commitAdjustment((layers) => createAdjustmentLayer(layers, {
+    return commitAdjustment((layers) => createAdjustmentLayer(layers, {
       ...range,
       id: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label: `調整 ${layers.length + 1}`,
     }));
+  };
+
+  const handleAddAdjustmentLayer = () => {
+    const workArea = project?.workArea;
+    // The timeline normalizer can expand empty ranges to one frame. Keep only the saved span.
+    const adjustmentWorkArea = normalizedWorkArea && workArea ? {
+      inPoint: Math.max(normalizedWorkArea.inPoint, workArea.inPoint),
+      outPoint: Math.min(normalizedWorkArea.outPoint, workArea.outPoint),
+    } : undefined;
+    const range = resolveAdjustmentLayerRange(adjustmentWorkArea, currentPlaybackTime, timelineTotalDuration);
+    if (!range || !addAdjustment(range)) {
+      showToast("調整レイヤーを追加できません");
+      return;
+    }
+
+    void Haptics.selectionAsync();
+    showToast(`調整レイヤーを追加しました（${range.startTime.toFixed(1)}s - ${range.endTime.toFixed(1)}s）`, "success");
   };
 
   const editAdjustment = (id: string, patch: AdjustmentLayerPatch) => {
@@ -2276,6 +2295,7 @@ export default function EditorScreen() {
     } : undefined,
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
+    addAdjustmentLayer: isFullscreenPreview ? undefined : handleAddAdjustmentLayer,
     deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);
