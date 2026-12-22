@@ -343,6 +343,8 @@ const shortcuts = [
   ["zoomTimelineOut", { key: "-" }],
   ["centerPlayhead", { key: "c" }],
   ["centerPlayhead", { key: "C" }],
+  ["selectPrevClip", { key: "," }],
+  ["selectNextClip", { key: "." }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["toggleSnap", { key: "n" }],
   ["toggleShortcutsHelp", { key: "?" }],
@@ -800,6 +802,8 @@ describe("extended editor shortcuts", () => {
     ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],
     ["zoomTimelineOut", "タイムラインを縮小", ["-"]],
     ["centerPlayhead", "再生位置を中央に表示", ["C"]],
+    ["selectPrevClip", "前のクリップを選択", [","]],
+    ["selectNextClip", "次のクリップを選択", ["."]],
     ["toggleSnap", "スナップを切替", ["N"]],
   ] as const)("lists %s in navigation on both platforms", (id, label, keys) => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");

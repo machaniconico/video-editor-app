@@ -110,7 +110,7 @@ import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
 } from "@/lib/work-area";
-import { findClipAtPlayhead } from "@/lib/playhead-select";
+import { findAdjacentClip, findClipAtPlayhead } from "@/lib/playhead-select";
 import { computeSelectionTimeRange, rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 /** Stable empty timeline while no project is open. */
@@ -1748,6 +1748,17 @@ export default function EditorScreen() {
     selectClip(hit.clipId, tracks, hit.trackId);
   }
 
+  function handleSelectAdjacentClip(direction: "prev" | "next") {
+    const hit = findAdjacentClip(tracks, !selection && selected
+      ? { trackId: selected.track.id, clipId: selected.clip.id } : null, direction, currentPlaybackTime);
+    if (!hit) {
+      showToast(direction === "prev" ? "前のクリップはありません" : "次のクリップはありません");
+      return;
+    }
+    if (selection) setSelection(null);
+    selectClip(hit.clipId, tracks, hit.trackId);
+  }
+
   function handleToggleAudioFade(targetMap?: TrackSelection) {
     const targets = targetMap ?? activeSelection;
     if (!targets) return showToast("変更できるクリップがありません");
@@ -1881,6 +1892,8 @@ export default function EditorScreen() {
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
+    selectPrevClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("prev"),
+    selectNextClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("next"),
     selectAllClips: handleSelectAllClips,
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,

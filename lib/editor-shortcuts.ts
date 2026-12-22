@@ -69,6 +69,8 @@ export interface EditorShortcutActions {
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
   centerPlayhead?: () => void;
+  selectPrevClip?: () => void;
+  selectNextClip?: () => void;
   zoomToSelection?: () => void;
   fitTimelineZoom?: () => void;
   toggleSnap?: () => void;
@@ -167,6 +169,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
+    binding("selectPrevClip", "前のクリップを選択", [","]),
+    binding("selectNextClip", "次のクリップを選択", ["."]),
     binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("toggleSnap", "スナップを切替", ["N"]),
