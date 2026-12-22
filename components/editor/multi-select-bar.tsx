@@ -9,6 +9,7 @@ export interface MultiSelectBarProps {
   onClear: () => void;
   onDone: () => void;
   onDelete: (ripple: boolean) => void;
+  onRippleDelete?: () => void;
   onShift: (seconds: number) => void;
   onMute: () => void;
   onPaste?: () => void;
@@ -19,7 +20,7 @@ export interface MultiSelectBarProps {
 }
 
 export function MultiSelectBar({
-  count, onClear, onDone, onDelete, onShift, onMute, onPaste, onSelectForward, onDuplicate, onToggleDisabled, onSetLabelColor,
+  count, onClear, onDone, onDelete, onRippleDelete, onShift, onMute, onPaste, onSelectForward, onDuplicate, onToggleDisabled, onSetLabelColor,
 }: MultiSelectBarProps) {
   const colors = useColors();
   const accent = readableAccentOn(colors.surface, colors.primary);
@@ -71,7 +72,8 @@ export function MultiSelectBar({
           accent, "選択クリップの色ラベルを一括変更", "multi-select-color-label", true, colorPickerOpen)}
         {button("属性ペースト", count ? onPaste : undefined, colors.foreground, "属性ペースト", undefined, true)}
         {button("削除", count ? () => onDelete(false) : undefined, danger, "削除", undefined, true)}
-        {button("リップル削除", count ? () => onDelete(true) : undefined, danger, "リップル削除、後続クリップを左に詰める", undefined, true)}
+        {button("詰めて削除", count ? onRippleDelete ?? (() => onDelete(true)) : undefined, danger,
+          "詰めて削除、後続クリップを左に詰める", "multi-select-ripple-delete", true)}
       </View>
       {colorPickerOpen && count > 0 && onSetLabelColor && (
         <View style={{ backgroundColor: colors.surface, paddingHorizontal: 8, paddingBottom: 6 }}>

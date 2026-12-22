@@ -284,6 +284,8 @@ const shortcuts = [
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["deleteSelected", { key: "Backspace" }],
   ["deleteSelected", { key: "Delete" }],
+  ["rippleDeleteSelected", { key: "Backspace", shiftKey: true }],
+  ["rippleDeleteSelected", { key: "Delete", shiftKey: true }],
   ["stepBackward", { key: "ArrowLeft" }],
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
@@ -337,6 +339,20 @@ describe("extended editor shortcuts", () => {
     expect(applyDefaultTransitionAll).not.toHaveBeenCalled();
     press({ key: "T", shiftKey: true });
     expect(applyDefaultTransitionAll).toHaveBeenCalledOnce();
+  });
+
+  it.each(["Backspace", "Delete"])("uses Shift to distinguish ripple from plain %s", key => {
+    const { actions, press, release } = setup();
+    const deleteSelected = vi.fn();
+    const rippleDeleteSelected = vi.fn();
+    Object.assign(actions, { deleteSelected, rippleDeleteSelected });
+    press({ key, shiftKey: true });
+    expect(rippleDeleteSelected).toHaveBeenCalledOnce();
+    expect(deleteSelected).not.toHaveBeenCalled();
+    release(key);
+    press({ key, shiftKey: false });
+    expect(deleteSelected).toHaveBeenCalledOnce();
+    expect(rippleDeleteSelected).toHaveBeenCalledOnce();
   });
 
   it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {
@@ -575,8 +591,10 @@ describe("extended editor shortcuts", () => {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
-    // Without their handlers Shift+S and Shift+M still belong to the browser.
-    Object.assign(actions, { captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined });
+    // Unavailable actions still belong to the browser.
+    Object.assign(actions, {
+      captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined, rippleDeleteSelected: undefined,
+    });
     for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }
@@ -606,6 +624,9 @@ describe("extended editor shortcuts", () => {
       expect(keysOther).toHaveLength(keysApple.length);
       for (const key of [...keysApple, ...keysOther]) expect(key.trim()).toBeTruthy();
     }
+    expect(items.find(item => item.id === "rippleDeleteSelected")).toMatchObject({
+      keysApple: ["⇧Backspace", "⇧Delete"], keysOther: ["Shift+Backspace", "Shift+Delete"],
+    });
     expect(items.find(item => item.id === "toggleFreezeFrame")).toMatchObject({ keysApple: ["F"], keysOther: ["F"] });
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });

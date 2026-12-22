@@ -19,6 +19,7 @@ import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { copyClipAttributes, pasteAttributesToTracks, type CopiedClipAttributes } from "@/lib/clip-attributes";
 import { ScreenContainer } from "@/components/screen-container";
+import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   selectAllEditableClips, selectClipsByLabelColor,
@@ -1663,6 +1664,23 @@ export default function EditorScreen() {
   const handleUnmuteAllTracks = () => applyAudioReset(unmuteAllTracks(tracks), "ミュート");
   const handleClearAllTrackSolo = () => applyAudioReset(clearAllTrackSolo(tracks), "ソロ");
 
+  function handleRippleDelete(targetMap?: TrackSelection) {
+    const targets = targetMap ?? selection ?? (selected
+      ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
+    if (!targets?.size) return;
+    const result = rippleDeleteClips(tracks, targets);
+    if (!result.deletedCount) {
+      if (result.skippedLockedCount) showToast("トラックがロックされています");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : rippleDeleteClips(prev, targets).tracks, "separate");
+    // The tracks effect prunes deleted IDs from multi-selection, retaining locked clips.
+    if (selected && targets.get(selected.track.id)?.has(selected.clip.id) && !isTrackLocked(selected.track)) {
+      selectClip(null, result.tracks, null);
+    }
+    showToast(`${result.deletedCount}件をリップル削除しました`, "success");
+  }
+
   shortcutActions.current = project ? {
     toggleFreezeFrame: handleToggleFreezeFrame,
     unmuteAllTracks: handleUnmuteAllTracks,
@@ -1708,6 +1726,7 @@ export default function EditorScreen() {
       commitBatch(batchDeleteClips, "削除", target);
       selectClip(null, tracks, null);
     } : undefined,
+    rippleDeleteSelected: !isFullscreenPreview && (selection?.size || selected) ? () => handleRippleDelete() : undefined,
     openTimelineIndex: () => setIndexOpen(true),
     cyclePreviewGuide: handleCycleGuideMode,
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
@@ -1983,7 +2002,8 @@ export default function EditorScreen() {
           const result = batchToggleTrackSelectionDisabled(rows, selection);
           return { ...result, action: result.disabled ? "無効化" : "有効化" };
         }),
-        onDelete: ripple => commitBatch((rows, ids) => batchDeleteClips(rows, ids, { ripple }), ripple ? "リップル削除" : "削除"),
+        onDelete: ripple => ripple ? handleRippleDelete(selection) : commitBatch(batchDeleteClips, "削除"),
+        onRippleDelete: () => handleRippleDelete(selection),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
         onPaste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,

@@ -42,6 +42,7 @@ export interface EditorShortcutActions {
   toggleClipMute?: () => void;
   toggleClipDisabled?: () => void;
   deleteSelected?: () => void;
+  rippleDeleteSelected?: () => void;
   openTimelineIndex?: () => void;
   cyclePreviewGuide?: () => void;
   zoomTimelineIn?: () => void;
@@ -112,6 +113,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleClipMute", "選択クリップの音声をミュート切替", ["M"], false, true, false),
     binding("toggleClipDisabled", "選択クリップを有効／無効切替", ["D"]),
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
+    binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("undo", "元に戻す", ["Z"], true),
     binding("redo", "やり直す", ["Z"], true, true),
   ] },
