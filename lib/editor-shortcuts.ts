@@ -70,6 +70,8 @@ export interface EditorShortcutActions {
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
   closeAllGaps?: () => void;
+  liftWorkArea?: () => void;
+  extractWorkArea?: () => void;
   openTimelineIndex?: () => void;
   cyclePreviewGuide?: () => void;
   zoomTimelineIn?: () => void;
@@ -172,6 +174,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
+    binding("liftWorkArea", "イン／アウト範囲をリフト（空白を残して削除）", [";"]),
+    binding("extractWorkArea", "イン／アウト範囲を抽出（詰めて削除）", ["'"]),
     binding("undo", "元に戻す", ["Z"], true),
     binding("redo", "やり直す", ["Z"], true, true),
   ] },
@@ -191,6 +195,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
 ];
 
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
+// Keyboard layouts differ in whether typing these characters requires Shift.
+const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", ";", "'"]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -231,9 +237,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
     if (isApple ? event.ctrlKey : event.metaKey) return;
     const modifier = isApple ? event.metaKey : event.ctrlKey;
-    // Layouts differ in whether typing "?", "+", "{" or "}" requires Shift.
     const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier && b.alt === event.altKey &&
-      (key === "?" || key === "+" || key === "{" || key === "}" || b.shift === event.shiftKey));
+      (shiftTolerantPunctuation.has(key) || b.shift === event.shiftKey));
     if (!item) return;
 
     // A focused element owns its keys (inputs, editable content, pressables with or without

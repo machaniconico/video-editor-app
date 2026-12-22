@@ -321,6 +321,10 @@ const shortcuts = [
   ["rippleDeleteSelected", { key: "Delete", shiftKey: true }],
   ["closeAllGaps", { key: "Backspace", altKey: true }],
   ["closeAllGaps", { key: "Delete", altKey: true }],
+  ["liftWorkArea", { key: ";" }],
+  ["liftWorkArea", { key: ";", shiftKey: true }],
+  ["extractWorkArea", { key: "'" }],
+  ["extractWorkArea", { key: "'", shiftKey: true }],
   ["stepBackward", { key: "ArrowLeft" }],
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
@@ -923,6 +927,21 @@ describe("extended editor shortcuts", () => {
     }
   });
 
+  it.each(["MacIntel", "Win32"])("leaves modified work-area edit chords unhandled on %s", (platform) => {
+    const { actions, press } = setup({ platform });
+    const liftWorkArea = vi.fn();
+    const extractWorkArea = vi.fn();
+    Object.assign(actions, { liftWorkArea, extractWorkArea });
+    for (const key of [";", "'"]) {
+      for (const modifier of ["altKey", "metaKey", "ctrlKey"]) {
+        expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key, [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      }
+    }
+    expect(liftWorkArea).not.toHaveBeenCalled();
+    expect(extractWorkArea).not.toHaveBeenCalled();
+  });
+
   it("leaves unrelated modifier combinations to the browser", () => {
     const { press, actions } = setup();
     const run = vi.fn();
@@ -953,7 +972,7 @@ describe("extended editor shortcuts", () => {
       return group.items;
     });
     const chords = items.flatMap(item => item.keys.flatMap(key => {
-      const shifts = ["?", "+", "{", "}"].includes(key) ? [false, true] : [item.shift];
+      const shifts = ["?", "+", "{", "}", ";", "'"].includes(key) ? [false, true] : [item.shift];
       return shifts.map(shift => JSON.stringify([key, item.modifier, shift, item.alt]));
     }));
     expect(new Set(chords).size).toBe(chords.length);

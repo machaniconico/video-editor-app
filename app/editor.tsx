@@ -1613,7 +1613,7 @@ export default function EditorScreen() {
   };
   const handleClearWorkArea = () => updateProject(undefined);
   const editWorkArea = (edit: typeof liftWorkAreaRange) => {
-    if (!normalizedWorkArea) return;
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     const result = edit(tracks, normalizedWorkArea);
     if (result.tracks === tracks) {
       showToast(result.skippedLockedTracks
@@ -2009,6 +2009,8 @@ export default function EditorScreen() {
     } : undefined,
     rippleDeleteSelected: !isFullscreenPreview && (selection?.size || selected) ? () => handleRippleDelete() : undefined,
     closeAllGaps: isFullscreenPreview ? undefined : handleCloseGaps,
+    liftWorkArea: isFullscreenPreview ? undefined : handleLiftWorkArea,
+    extractWorkArea: isFullscreenPreview ? undefined : handleExtractWorkArea,
     openTimelineIndex: () => setIndexOpen(true),
     cyclePreviewGuide: handleCycleGuideMode,
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
