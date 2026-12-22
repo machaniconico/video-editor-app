@@ -35,6 +35,8 @@ export interface EditorShortcutActions {
   addMarker?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
+  alignClipStartToPlayhead?: () => void;
+  alignClipEndToPlayhead?: () => void;
   nudgeClipFrameBackward?: () => void;
   nudgeClipFrameForward?: () => void;
   nudgeClipCoarseBackward?: () => void;
@@ -106,6 +108,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
+    binding("alignClipStartToPlayhead", "選択クリップの先頭を再生位置へ", ["["]),
+    binding("alignClipEndToPlayhead", "選択クリップの末尾を再生位置へ", ["]"]),
     binding("nudgeClipFrameBackward", "選択クリップを1フレーム左へ移動", ["ArrowLeft"], false, false, true),
     binding("nudgeClipFrameForward", "選択クリップを1フレーム右へ移動", ["ArrowRight"], false, false, true),
     binding("nudgeClipCoarseBackward", "選択クリップを0.5秒左へ移動", ["ArrowLeft"], false, true, true),

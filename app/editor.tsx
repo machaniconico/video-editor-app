@@ -91,6 +91,7 @@ import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
+import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
@@ -1497,6 +1498,24 @@ export default function EditorScreen() {
     setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
     showToast(`${result.nextOffset.toFixed(2)}s へ移動しました${result.clamped ? "（移動限界）" : ""}`, "success");
   };
+  const handleAlignClipToPlayhead = (edge: ClipAlignEdge) => {
+    if (!selected || !selectedClipId) return;
+    const apply = (current: TimelineTrack[]) =>
+      alignClipToPlayhead(current, selectedClipId, currentPlaybackTime, edge, selectedTrackId);
+    const result = apply(tracks);
+    if (!result.aligned || result.nextOffset === undefined) {
+      switch (result.reason) {
+        case "locked": return showToast("トラックがロックされています");
+        case "before-start": return showToast("再生位置が短すぎて先頭より前には配置できません");
+        case "already-aligned": return showToast("すでに再生位置に揃っています");
+        case "overlap": return showToast("移動先に別クリップがあるため揃えられません");
+        case "invalid-time": return showToast("再生位置が無効です");
+        default: return showToast("クリップが見つかりません");
+      }
+    }
+    setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
+    showToast(edge === "start" ? `クリップ先頭を ${result.nextOffset.toFixed(2)}s へ揃えました` : "クリップ末尾を再生位置へ揃えました", "success");
+  };
   const handleMoveClipTrack = (direction: TrackMoveDirection) => {
     if (!selected || !selectedClipId) return;
     const result = moveClipBetweenTracks(tracks, selectedClipId, direction, selected.track.id);
@@ -1705,6 +1724,8 @@ export default function EditorScreen() {
     jumpTimelineEnd: handleJumpTimelineEnd,
     moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
     moveClipTrackDown: selected ? () => handleMoveClipTrack("down") : undefined,
+    alignClipStartToPlayhead: selected ? () => handleAlignClipToPlayhead("start") : undefined,
+    alignClipEndToPlayhead: selected ? () => handleAlignClipToPlayhead("end") : undefined,
     nudgeClipFrameBackward: selected ? () => handleNudgeClip(-nudgeFrameStepSec) : undefined,
     nudgeClipFrameForward: selected ? () => handleNudgeClip(nudgeFrameStepSec) : undefined,
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,
@@ -2058,6 +2079,7 @@ export default function EditorScreen() {
     onUpdateClipMeta: handleUpdateClipMeta,
     onSelectSameLabelColor: handleSelectSameLabelColor,
     trackMove, currentTrackLabel: selected?.track.label, onMoveClipTrack: selected ? handleMoveClipTrack : undefined,
+    onAlignClipToPlayhead: selected ? handleAlignClipToPlayhead : undefined,
     nudgeFrameStepSec, onNudgeClip: selected ? handleNudgeClip : undefined,
     onToggleClipMute: selected ? handleToggleClipMute : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,

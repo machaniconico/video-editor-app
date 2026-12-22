@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { ChromaKeyControls } from "@/components/editor/mask-fx-panels";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
+import type { ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { frameNudgeStep, NUDGE_COARSE_SEC } from "@/lib/clip-nudge";
 import { sanitizeClipTiming } from "@/lib/timeline-seek";
 import { isCompoundClip } from "@/lib/compound-clips";
@@ -43,6 +44,7 @@ type ClipToolsPanelProps = {
   onSelectSameLabelColor?: (color: string) => void;
   trackMove?: ClipTrackMoveAvailability | null;
   currentTrackLabel?: string;
+  onAlignClipToPlayhead?: (edge: ClipAlignEdge) => void;
   onNudgeClip?: (deltaSeconds: number) => void;
   nudgeFrameStepSec?: number;
   onMoveClipTrack?: (direction: TrackMoveDirection) => void;
@@ -147,7 +149,7 @@ export function ClipToolsPanel({
   onApply,
   attributes,
   isLocked,
-  trackMove, currentTrackLabel, onMoveClipTrack, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
+  trackMove, currentTrackLabel, onMoveClipTrack, onAlignClipToPlayhead, onNudgeClip, nudgeFrameStepSec = frameNudgeStep(),
   onToggleClipDisabled,
   clipAudioMuted, clipMuteLocked, onToggleClipMute,
   onUpdateClipMeta,
@@ -259,6 +261,20 @@ export function ClipToolsPanel({
       </View>
     </View>
   );
+  const alignRow = onAlignClipToPlayhead && (
+    <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+      {([["start", "先頭を再生位置へ"], ["end", "末尾を再生位置へ"]] as const).map(([edge, label]) => (
+        <Pressable key={edge} testID={`clip-align-${edge}-playhead`} accessibilityRole="button"
+          accessibilityLabel={label} accessibilityState={{ disabled: !!isLocked }}
+          disabled={isLocked} onPress={() => onAlignClipToPlayhead(edge)}
+          style={({ pressed }) => controlStyle(!!isLocked, pressed)}>
+          <Text style={{ color: isLocked ? colors.muted : activeInk, fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "center" }}>
+            {label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
   const meta = (
     <ClipMetaControls key={clip.note} clip={clip} colors={colors} isLocked={isLocked}
       onUpdateClipMeta={onUpdateClipMeta} onSelectSameLabelColor={onSelectSameLabelColor} />
@@ -269,6 +285,7 @@ export function ClipToolsPanel({
         {toggleButton}
         {moveRow}
         {nudgeRow}
+        {alignRow}
         {meta}
         <Text style={{ color: colors.foreground }}>その他の設定を変更するには、複合クリップを展開してください。</Text>
       </ScrollView>
@@ -310,6 +327,7 @@ export function ClipToolsPanel({
         </Pressable>
         {moveRow}
         {nudgeRow}
+        {alignRow}
         {meta}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>

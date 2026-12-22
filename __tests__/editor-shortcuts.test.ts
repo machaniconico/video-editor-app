@@ -292,6 +292,8 @@ const shortcuts = [
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
+  ["alignClipStartToPlayhead", { key: "[" }],
+  ["alignClipEndToPlayhead", { key: "]" }],
   ["nudgeClipFrameBackward", { key: "ArrowLeft", altKey: true }],
   ["nudgeClipFrameForward", { key: "ArrowRight", altKey: true }],
   ["nudgeClipCoarseBackward", { key: "ArrowLeft", altKey: true, shiftKey: true }],
@@ -580,6 +582,27 @@ describe("extended editor shortcuts", () => {
     expect(navigation?.items.find(item => item.id === id)).toMatchObject({
       label, keysApple: keys, keysOther: keys, modifier: false, shift: false, alt: false,
     });
+  });
+
+  it.each([
+    ["alignClipStartToPlayhead", "[", "選択クリップの先頭を再生位置へ"],
+    ["alignClipEndToPlayhead", "]", "選択クリップの末尾を再生位置へ"],
+  ] as const)("lists and dispatches only plain %s on both platforms", (id, key, label) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [key], keysOther: [key], modifier: false, shift: false, alt: false,
+    });
+    for (const platform of ["MacIntel", "Win32"]) {
+      const { actions, press } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, { [id]: run });
+      for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
+        expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+      }
+      expect(run).not.toHaveBeenCalled();
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+      expect(run).toHaveBeenCalledOnce();
+    }
   });
 
   it("leaves unrelated modifier combinations to the browser", () => {
