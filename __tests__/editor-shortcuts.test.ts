@@ -319,6 +319,8 @@ describe.each(["MacIntel", "Win32"])("Clip flip shortcuts on %s", platform => {
 const shortcuts = [
   ...clipLabelShortcuts.map(([id, key]) => [id, { key, altKey: true }] as const),
   ["goToTimecode", { key: "g", metaKey: true }],
+  ["toggleTextPanel", { key: "t" }],
+  ["toggleTextPanel", { key: "T" }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
   ["toggleFullscreenPreview", { key: "p" }],
@@ -888,14 +890,35 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it("applies transitions only with Shift+T and leaves plain T unbound", () => {
-    const { press, actions } = setup();
+  it.each(["MacIntel", "Win32"])("toggles the text panel with unmodified T on %s", platform => {
+    const { press, release, actions } = setup({ platform });
+    const toggleTextPanel = vi.fn();
     const applyDefaultTransitionAll = vi.fn();
-    Object.assign(actions, { applyDefaultTransitionAll });
-    expect(press({ key: "t" }).preventDefault).not.toHaveBeenCalled();
+    Object.assign(actions, { toggleTextPanel, applyDefaultTransitionAll });
+
+    expect(press({ key: "t" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "t", repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(toggleTextPanel).toHaveBeenCalledOnce();
+    release("t");
+    expect(press({ key: "T" }).preventDefault).toHaveBeenCalledOnce();
     expect(applyDefaultTransitionAll).not.toHaveBeenCalled();
-    press({ key: "T", shiftKey: true });
+    release("T");
+
+    expect(press({ key: "T", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(applyDefaultTransitionAll).toHaveBeenCalledOnce();
+    release("T");
+    for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
+      expect(press({ key: "t", [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(toggleTextPanel).toHaveBeenCalledTimes(2);
+    expect(applyDefaultTransitionAll).toHaveBeenCalledOnce();
+  });
+
+  it("lists the text panel shortcut as T on all platforms", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "toggleTextPanel")).toMatchObject({
+      label: "テキストパネルを開閉", keysApple: ["T"], keysOther: ["T"],
+    });
   });
 
   it.each(["Backspace", "Delete"])("uses Shift for ripple delete and Alt to close gaps with %s", key => {
