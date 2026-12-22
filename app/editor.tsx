@@ -103,6 +103,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import type { TrackMoveDirection } from "@/lib/track-meta";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
+import { toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applySlide, type SlideCommand } from "@/lib/timeline-slide";
@@ -1848,6 +1849,34 @@ export default function EditorScreen() {
     showToast(`${changedCount}件のトラックを表示に戻しました${note}`, "success");
   }
 
+  function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
+    const targetTrackIds = selection?.size ? new Set(selection.keys()) : selected ? new Set([selected.track.id]) : null;
+    if (!targetTrackIds) return showToast("クリップを選択してください");
+
+    const result = toggleTracksFlag(tracks, targetTrackIds, flag);
+    const { changedCount, skippedLockedCount, skippedUnsupportedCount, nextValue } = result;
+    if (!changedCount) {
+      if (skippedLockedCount && skippedUnsupportedCount) {
+        showToast("ロック中のトラックと音声トラックは切り替えできません");
+      } else if (skippedLockedCount) {
+        showToast("ロック中のトラックは切り替えできません");
+      } else if (skippedUnsupportedCount) {
+        showToast("表示切替は動画トラックのみ対応しています");
+      }
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : toggleTracksFlag(prev, targetTrackIds, flag).tracks, "separate");
+    const prefix = changedCount > 1 ? `${changedCount}件の` : "";
+    const messages = {
+      isMuted: nextValue ? "トラックのミュートをオンにしました" : "トラックのミュートを解除しました",
+      isSolo: nextValue ? "トラックのソロをオンにしました" : "トラックのソロを解除しました",
+      isLocked: nextValue ? "トラックをロックしました" : "トラックのロックを解除しました",
+      isHidden: nextValue ? "トラックを非表示にしました" : "トラックを表示しました",
+    };
+    showToast(`${prefix}${messages[flag]}`, "success");
+  }
+
   function handleRippleDelete(targetMap?: TrackSelection) {
     const targets = targetMap ?? selection ?? (selected
       ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null);
@@ -1891,6 +1920,10 @@ export default function EditorScreen() {
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
+    toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
+    toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
+    toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),
+    toggleSelectedTrackVisibility: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isHidden"),
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectPrevClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("prev"),
     selectNextClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("next"),

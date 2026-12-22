@@ -37,6 +37,10 @@ export interface EditorShortcutActions {
   clearAllTrackSolo?: () => void;
   unlockAllTracks?: () => void;
   showAllTracks?: () => void;
+  toggleSelectedTrackMute?: () => void;
+  toggleSelectedTrackSolo?: () => void;
+  toggleSelectedTrackLock?: () => void;
+  toggleSelectedTrackVisibility?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -139,6 +143,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("clearAllTrackSolo", "全トラックのソロを解除", ["S"], false, false, true),
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
     binding("showAllTracks", "非表示トラックを全表示に戻す", ["V"], false, false, true),
+    binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
+    binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
+    binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
+    binding("toggleSelectedTrackVisibility", "選択トラックの表示／非表示切替", ["V"], false, true, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
@@ -198,8 +206,11 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Keys whose current press ran a shortcut. Only their repeats are consumed.
   const ownedKeys = new Set<string>();
 
-  // Option can produce µ, ß, ¬, √ or ≈ instead of the letter on macOS.
-  const appleAltKeyMap: Record<string, string> = { "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r" };
+  // Option and Option+Shift can produce alternate characters on macOS.
+  const appleAltKeyMap: Record<string, string> = {
+    "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r",
+    "Â": "m", "Í": "s", "Ò": "l", "◊": "v",
+  };
   const shortcutKey = (event: KeyboardEvent) => {
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     return event.key.toLowerCase();

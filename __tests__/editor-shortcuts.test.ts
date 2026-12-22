@@ -287,6 +287,10 @@ const shortcuts = [
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
   ["showAllTracks", { key: "v", altKey: true }],
+  ["toggleSelectedTrackMute", { key: "M", altKey: true, shiftKey: true }],
+  ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
+  ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
+  ["toggleSelectedTrackVisibility", { key: "V", altKey: true, shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -631,6 +635,41 @@ describe("extended editor shortcuts", () => {
     press({ key: "S", shiftKey: true });
     press({ key: "f" });
     expect(calls).toEqual(ids);
+  });
+
+  it.each([
+    ["M", "Â", "µ", "toggleSelectedTrackMute", "unmuteAllTracks"],
+    ["S", "Í", "ß", "toggleSelectedTrackSolo", "clearAllTrackSolo"],
+    ["L", "Ò", "¬", "toggleSelectedTrackLock", "unlockAllTracks"],
+    ["V", "◊", "√", "toggleSelectedTrackVisibility", "showAllTracks"],
+  ] as const)("routes Alt+Shift+%s separately from Alt alone on each platform", (letter, shifted, option, toggleId, resetId) => {
+    for (const platform of ["MacIntel", "Win32"]) {
+      const { actions, press, release } = setup({ platform });
+      const toggle = vi.fn();
+      const reset = vi.fn();
+      Object.assign(actions, { [toggleId]: toggle, [resetId]: reset });
+      const apple = platform === "MacIntel";
+      const chord = { key: apple ? shifted : letter, altKey: true, shiftKey: true };
+      expect(press({ key: shifted, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...chord, key: apple ? "ø" : shifted, code: `Key${letter}` }).preventDefault).not.toHaveBeenCalled();
+      expect(toggle).not.toHaveBeenCalled();
+      expect(reset).not.toHaveBeenCalled();
+
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(toggle).toHaveBeenCalledOnce();
+      expect(reset).not.toHaveBeenCalled();
+
+      expect(press({ key: apple ? option : letter, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(reset).toHaveBeenCalledOnce();
+      expect(toggle).toHaveBeenCalledOnce();
+    }
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === toggleId)).toMatchObject({
+      keysApple: [`⌥⇧${letter}`], keysOther: [`Alt+Shift+${letter}`],
+    });
   });
 
   it.each([
