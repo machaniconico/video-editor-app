@@ -1,16 +1,19 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { Share, StyleSheet, Text, View, Pressable, ScrollView, TextInput, type TextStyle, type ViewStyle } from "react-native";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  Share, StyleSheet, Text, View, Pressable, ScrollView, TextInput,
+  type PressableStateCallbackType, type TextStyle, type ViewStyle,
+} from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import type { ThemeColorPalette } from "@/constants/theme";
-import type { TimelineMarker } from "@/lib/editor-context";
+import type { TimelineMarker, TimelineWorkArea } from "@/lib/editor-context";
 import { MARKER_COLORS } from "@/lib/editor-context";
 import {
-  filterMarkersByColor, findAdjacentMarker, formatYouTubeChapters,
-  projectMarkers, removeMarker, updateMarker, type MarkerView,
+  filterMarkersByColor, filterMarkersInRange, findAdjacentMarker, formatYouTubeChapters,
+  projectMarkers, removeMarker, removeMarkersByTargets, sameMarkerTargets, updateMarker, type MarkerView,
 } from "@/lib/timeline-markers";
-import { readableTextOn } from "@/lib/editor-layout";
+import { readableAccentOn, readableTextOn } from "@/lib/editor-layout";
 
 /** Subset of the editor screen's stylesheet used by the markers panel. */
 type MarkersPanelStyles = {
@@ -39,6 +42,13 @@ type MarkersPanelProps = {
   setMarkerLabel: Dispatch<SetStateAction<string>>;
   currentPlaybackTime: number;
   onSeek?: (time: number) => void;
+  workArea?: TimelineWorkArea;
+};
+
+type ClearConfirmation = {
+  scope: "visible" | "workArea";
+  color: string | null;
+  targets: TimelineMarker[];
 };
 
 export function MarkersPanel({
@@ -54,16 +64,41 @@ export function MarkersPanel({
   setMarkerLabel,
   currentPlaybackTime,
   onSeek,
+  workArea,
 }: MarkersPanelProps) {
   const [filter, setFilter] = useState<string | null>(null);
   const [draft, setDraft] = useState<MarkerView | null>(null);
+  const [confirmation, setConfirmation] = useState<ClearConfirmation | null>(null);
   const [shareError, setShareError] = useState(false);
   const rows = useMemo(() => projectMarkers(markers), [markers]);
   const usedColors = useMemo(() => [...new Set(rows.map((row) => row.color))], [rows]);
   const activeColor = filter && usedColors.includes(filter) ? filter : null;
   const visible = useMemo(() => filterMarkersByColor(rows, activeColor), [rows, activeColor]);
+  const inWorkArea = useMemo(
+    () => workArea ? filterMarkersInRange(visible, workArea.inPoint, workArea.outPoint) : [],
+    [visible, workArea],
+  );
+  const pendingTargets = confirmation?.scope === "workArea" ? inWorkArea : visible;
   const targets = useMemo(() => visible.map((row) => row.source), [visible]);
   const chapters = useMemo(() => formatYouTubeChapters(markers, { includeStartChapter: true }), [markers]);
+
+  const showConfirmation = confirmation !== null && confirmation.color === activeColor &&
+    pendingTargets.length > 0 && sameMarkerTargets(confirmation.targets, pendingTargets.map((view) => view.source));
+  useEffect(() => {
+    if (confirmation && !showConfirmation) setConfirmation(null);
+  }, [confirmation, showConfirmation]);
+
+  function confirmClear() {
+    if (!showConfirmation || !confirmation) return;
+    const sources = confirmation.targets;
+    setMarkers((prev) => removeMarkersByTargets(prev, sources).markers);
+    setDraft((current) => {
+      if (!current || sources.includes(current.source)) return null;
+      const removedBefore = pendingTargets.filter((view) => view.index < current.index).length;
+      return removedBefore ? { ...current, index: current.index - removedBefore } : current;
+    });
+    setConfirmation(null);
+  }
 
   function seek(time: number) {
     if (!onSeek) return;
@@ -136,6 +171,7 @@ export function MarkersPanel({
     color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, minHeight: 44, marginBottom: 8,
   }];
   const heading = [local.heading, { color: colors.foreground }];
+  const clearText = [local.buttonText, { color: readableAccentOn(colors.surface, colors.error) }];
 
   return (
     <ScrollView style={{ flex: 1 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
@@ -170,13 +206,37 @@ export function MarkersPanel({
 
         <View style={local.header}>
           <Text accessibilityRole="header" style={heading}>マーカー一覧 ({visible.length}/{rows.length})</Text>
-          {rows.length > 0 && !activeColor && (
-            <Pressable accessibilityRole="button" accessibilityLabel="マーカーをすべて削除"
-              style={local.touch} onPress={() => { setMarkers([]); setDraft(null); }}>
-              <Text style={{ color: colors.error }}>全削除</Text>
-            </Pressable>
+          {!showConfirmation && visible.length > 0 && (
+            <View style={local.clearActions}>
+              <Pressable accessibilityRole="button" testID="markers-clear-visible" style={clearButtonStyle}
+                onPress={() => setConfirmation({ scope: "visible", color: activeColor, targets })}>
+                <Text style={clearText}>{activeColor ? "この色を削除" : "全削除"}</Text>
+              </Pressable>
+              {workArea && inWorkArea.length > 0 && (
+                <Pressable accessibilityRole="button" testID="markers-clear-work-area" style={clearButtonStyle}
+                  onPress={() => setConfirmation({
+                    scope: "workArea", color: activeColor, targets: inWorkArea.map((view) => view.source),
+                  })}>
+                  <Text style={clearText}>範囲内を削除 ({inWorkArea.length})</Text>
+                </Pressable>
+              )}
+            </View>
           )}
         </View>
+        {showConfirmation && (
+          <View style={[local.confirmation, { backgroundColor: colors.background, borderColor: colors.border }]}>
+            <Text accessibilityRole="alert" style={heading}>{pendingTargets.length}件のマーカーを削除しますか？</Text>
+            <View style={local.clearActions}>
+              <Pressable accessibilityRole="button" style={clearButtonStyle} onPress={() => setConfirmation(null)}>
+                <Text style={[local.buttonText, { color: colors.foreground }]}>キャンセル</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" testID="markers-confirm-clear" onPress={confirmClear}
+                style={(state) => [...clearButtonStyle(state), { backgroundColor: colors.error }]}>
+                <Text style={[local.buttonText, { color: readableTextOn(colors.error) }]}>削除する ({pendingTargets.length})</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
         {!rows.length ? <Text style={{ color: colors.muted }}>マーカーはまだありません。</Text> :
           palette([null, ...usedColors], activeColor, setFilter, "一覧と移動先を絞り込み")}
         {visible.map((mk) => {
@@ -245,6 +305,10 @@ function colorName(color: string) {
   return ["赤", "オレンジ", "黄", "緑", "青", "紫", "ピンク", "白"][MARKER_COLORS.indexOf(color)] ?? color;
 }
 
+function clearButtonStyle({ pressed }: PressableStateCallbackType) {
+  return [local.clearButton, pressed && { opacity: 0.7 }];
+}
+
 const local = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   center: { justifyContent: "center", alignItems: "center" },
@@ -253,6 +317,9 @@ const local = StyleSheet.create({
   buttonText: { fontSize: 14, textAlign: "center" },
   row: { flexDirection: "row", gap: 8 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48, flexWrap: "wrap" },
+  clearActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  clearButton: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", borderRadius: 10, paddingHorizontal: 8 },
+  confirmation: { borderWidth: 1, borderRadius: 10, padding: 8, gap: 8, marginBottom: 8 },
   heading: { fontSize: 14, fontWeight: "600" },
   palette: { gap: 6, paddingBottom: 6, marginBottom: 0 },
   chip: { borderWidth: 2, borderRadius: 10, paddingHorizontal: 6 },

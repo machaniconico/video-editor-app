@@ -2289,7 +2289,10 @@ export default function EditorScreen() {
       onExtractAudio: extractProjectAudio, beatSource, silenceSource, onCutSilence: cutSilence,
       onAddDetectedBeats: addDetectedBeats, onSplitSelectedClipAtBeats: splitSelectedClipAtBeats,
     },
-    markers: { markers, setMarkers, onAddMarker: () => addMarker(false), markerColor, setMarkerColor, markerLabel, setMarkerLabel },
+    markers: {
+      markers, setMarkers, onAddMarker: () => addMarker(false), markerColor, setMarkerColor, markerLabel, setMarkerLabel,
+      workArea: normalizedWorkArea,
+    },
     loudness: { loudnessTarget, setLoudnessTarget },
     template: { onApplyTemplate: applyTemplate, revision: `${state.openRevision}:${state.historyRevision}` },
   });

@@ -5,6 +5,7 @@ import {
   appendMarker,
   describeFlag,
   filterMarkersByColor,
+  filterMarkersInRange,
   findAdjacentMarker,
   formatYouTubeChapters,
   markerSnapTimes,
@@ -12,6 +13,8 @@ import {
   layoutRulerMarkers,
   projectMarkers,
   removeMarker,
+  removeMarkersByTargets,
+  sameMarkerTargets,
   summaryTicks,
   MARKER_FLAG_WIDTH,
   MARKER_MAX_ROWS,
@@ -193,6 +196,52 @@ describe("removeMarker", () => {
   });
 });
 
+describe("sameMarkerTargets", () => {
+  it("compares the length and ordered marker references", () => {
+    const first = mk("a", 1);
+    const second = mk("b", 12);
+
+    expect(sameMarkerTargets([first, second], [first, second])).toBe(true);
+    expect(sameMarkerTargets([first], [second])).toBe(false);
+    expect(sameMarkerTargets([first], [{ ...first }])).toBe(false);
+    expect(sameMarkerTargets([first, second], [second, first])).toBe(false);
+    expect(sameMarkerTargets([first], [first, second])).toBe(false);
+  });
+});
+
+describe("removeMarkersByTargets", () => {
+  it("removes every occurrence of each targeted reference and preserves the other entries in order", () => {
+    const first = mk("duplicate", 1);
+    const equal = { ...first };
+    const second = mk("second", 2);
+    const malformed = [null, undefined, { time: NaN }, "legacy"] as unknown as TimelineMarker[];
+    const stored = frozen([first, ...malformed, equal, second, first]);
+
+    const result = removeMarkersByTargets(stored, [second, first, first]);
+
+    expect(result.removedCount).toBe(3);
+    expect(result.markers).toEqual([...malformed, equal]);
+    [...malformed, equal].forEach((entry, index) => expect(result.markers[index]).toBe(entry));
+    expect(stored).toHaveLength(8);
+  });
+
+  it("preserves the original array for empty or stale targets", () => {
+    const stored = frozen([mk("a", 1)]);
+    for (const targets of [[], [{ ...stored[0] }]]) {
+      const result = removeMarkersByTargets(stored, targets);
+      expect(result.markers).toBe(stored);
+      expect(result.removedCount).toBe(0);
+    }
+  });
+
+  it("preserves malformed non-array storage", () => {
+    const stored = { length: 1 } as unknown as TimelineMarker[];
+    const result = removeMarkersByTargets(stored, [mk("a", 1)]);
+    expect(result.markers).toBe(stored);
+    expect(result.removedCount).toBe(0);
+  });
+});
+
 describe("findAdjacentMarker", () => {
   const stored = frozen([mk("next", 1.06), mk("left", 0.95), mk("here", 1), mk("right", 1.05), mk("prev", 0.94)]);
 
@@ -242,6 +291,33 @@ describe("filterMarkersByColor", () => {
     expect(blue[0]).toBe(views[1]);
     expect(filterMarkersByColor(views, "green")).toEqual([]);
   });
+});
+
+describe("filterMarkersInRange", () => {
+  const views = projectMarkers([
+    mk("too early", 1 - 2e-6),
+    mk("start margin", 1 - 1e-6),
+    mk("start", 1),
+    mk("middle", 1.5),
+    mk("end", 2),
+    mk("end margin", 2 + 1e-6),
+    mk("too late", 2 + 2e-6),
+  ]);
+
+  it("includes both boundaries and the epsilon margin, preserving view order and references", () => {
+    const result = filterMarkersInRange(views, 1, 2);
+    expect(result.map((view) => view.label)).toEqual(["start margin", "start", "middle", "end", "end margin"]);
+    result.forEach((view, index) => expect(view).toBe(views[index + 1]));
+  });
+
+  it("allows equal bounds", () => {
+    expect(filterMarkersInRange(views, 1.5, 1.5)).toEqual([views[3]]);
+  });
+
+  it.each([[NaN, 2], [1, NaN], [-Infinity, 2], [1, Infinity], [2, 1], [1 + 5e-7, 1]])(
+    "returns no views for invalid bounds %s to %s",
+    (start, end) => expect(filterMarkersInRange(views, start, end)).toEqual([]),
+  );
 });
 
 describe("markerSnapTimes", () => {

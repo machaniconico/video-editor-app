@@ -29,6 +29,10 @@ export type MarkerView = {
   label: string;
 };
 
+export function sameMarkerTargets(a: readonly TimelineMarker[], b: readonly TimelineMarker[]): boolean {
+  return a.length === b.length && a.every((source, index) => source === b[index]);
+}
+
 export type PlacedMarker = MarkerView & { x: number };
 
 export type RulerFlag = {
@@ -128,6 +132,21 @@ export function removeMarker(current: TimelineMarker[], source: TimelineMarker, 
   return [...current.slice(0, at), ...current.slice(at + 1)];
 }
 
+export function removeMarkersByTargets(
+  current: TimelineMarker[],
+  targets: readonly TimelineMarker[],
+): { markers: TimelineMarker[]; removedCount: number } {
+  if (!Array.isArray(current) || targets.length === 0) return { markers: current, removedCount: 0 };
+  const targetSet = new Set(targets);
+  let removedCount = 0;
+  const markers = current.filter((marker) => {
+    if (!targetSet.has(marker)) return true;
+    removedCount++;
+    return false;
+  });
+  return { markers: removedCount === 0 ? current : markers, removedCount };
+}
+
 export function findAdjacentMarker(
   markers: unknown,
   currentTime: number,
@@ -163,6 +182,12 @@ export function updateMarker(
 
 export function filterMarkersByColor(views: MarkerView[], color: string | null): MarkerView[] {
   return color === null ? views : views.filter((view) => view.color === color);
+}
+
+export function filterMarkersInRange(views: readonly MarkerView[], startTime: number, endTime: number): MarkerView[] {
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime) return [];
+  const epsilon = 1e-6;
+  return views.filter(({ time }) => time >= startTime - epsilon && time <= endTime + epsilon);
 }
 
 export function markerSnapTimes(markers: unknown, maxTime = Infinity): number[] {
