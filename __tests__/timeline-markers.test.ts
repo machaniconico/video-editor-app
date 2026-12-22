@@ -7,6 +7,7 @@ import {
   filterMarkersByColor,
   filterMarkersInRange,
   findAdjacentMarker,
+  findMarkerAtPlayhead,
   formatYouTubeChapters,
   markerSnapTimes,
   updateMarker,
@@ -239,6 +240,59 @@ describe("removeMarkersByTargets", () => {
     const result = removeMarkersByTargets(stored, [mk("a", 1)]);
     expect(result.markers).toBe(stored);
     expect(result.removedCount).toBe(0);
+  });
+});
+
+describe("findMarkerAtPlayhead", () => {
+  it("returns the exact match with its original reference and index", () => {
+    const stored = frozen([mk("later", 1.02), mk("exact", 1), mk("earlier", 0.98)]);
+    const target = findMarkerAtPlayhead(stored, 1);
+    expect(target?.source).toBe(stored[1]);
+    expect(target?.index).toBe(1);
+  });
+
+  it("picks the nearest match and includes the epsilon boundary", () => {
+    expect(findMarkerAtPlayhead([mk("near", 1.01), mk("far", 0.97)], 1)?.label).toBe("near");
+    expect(findMarkerAtPlayhead([mk("boundary", 1.125)], 1, 0.125)?.label).toBe("boundary");
+  });
+
+  it("prefers the higher stored index when different times are equally close", () => {
+    const stored = frozen([mk("right", 1.125), mk("left", 0.875)]);
+    expect(findMarkerAtPlayhead(stored, 1, 0.125)?.index).toBe(1);
+  });
+
+  it("returns null when no marker is close enough", () => {
+    expect(findMarkerAtPlayhead([mk("outside", 1.06)], 1)).toBeNull();
+  });
+
+  it.each([NaN, Infinity, -Infinity, -0.01])("rejects invalid playhead %s even with a zero-second marker", time => {
+    expect(findMarkerAtPlayhead([mk("zero", 0)], time)).toBeNull();
+  });
+
+  it("treats a negative epsilon as zero", () => {
+    expect(findMarkerAtPlayhead([mk("near", 1.01)], 1, -1)).toBeNull();
+    expect(findMarkerAtPlayhead([mk("exact", 1)], 1, -1)?.label).toBe("exact");
+  });
+
+  it.each([NaN, Infinity, -Infinity])("uses the default margin for epsilon %s", epsilon => {
+    expect(findMarkerAtPlayhead([mk("near", 1.04)], 1, epsilon)?.label).toBe("near");
+    expect(findMarkerAtPlayhead([mk("outside", 1.06)], 1, epsilon)).toBeNull();
+  });
+
+  it("ignores malformed marker data", () => {
+    const malformed = [null, { time: "0" }, { time: NaN }, { time: -1 }];
+    const valid = mk("valid", 0);
+    expect(findMarkerAtPlayhead({ time: 0 }, 0)).toBeNull();
+    expect(findMarkerAtPlayhead(malformed, 0)).toBeNull();
+    expect(findMarkerAtPlayhead([...malformed, valid], 0)?.source).toBe(valid);
+  });
+
+  it("removes only the newest marker among duplicate ids and timestamps", () => {
+    const stored = frozen([mk("dup", 1, "first"), mk("elsewhere", 2), mk("dup", 1, "last")]);
+    const target = findMarkerAtPlayhead(stored, 1);
+    if (!target) throw new Error("Expected a marker at the playhead");
+    expect(target.source).toBe(stored[2]);
+    expect(removeMarker(stored, target.source, target.index)).toEqual([stored[0], stored[1]]);
   });
 });
 

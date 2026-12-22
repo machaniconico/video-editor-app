@@ -361,6 +361,8 @@ const shortcuts = [
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["addMarker", { key: "M" }],
+  ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
+  ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["nudgeClipVolumeUp", { key: "≠", altKey: true }],
   ["nudgeClipVolumeDown", { key: "–", altKey: true }],
@@ -856,6 +858,41 @@ describe("extended editor shortcuts", () => {
     press({ key: "f" });
     expect(calls).toEqual(ids);
   });
+
+  it("lists marker deletion in the editing shortcuts on both platforms", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "deleteMarkerAtPlayhead")).toMatchObject({
+      label: "再生位置のマーカーを削除", keysApple: ["⌘⇧M"], keysOther: ["Ctrl+Shift+M"],
+    });
+  });
+
+  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
+    "keeps marker deletion distinct from other M shortcuts on %s",
+    (platform, modifier) => {
+      const { actions, press, release } = setup({ platform });
+      const calls: string[] = [];
+      const ids = [
+        "addMarker", "toggleClipMute", "unmuteAllTracks", "toggleSelectedTrackMute",
+        "toggleMuteOtherTracks", "deleteMarkerAtPlayhead",
+      ];
+      for (const id of ids) Object.assign(actions, { [id]: () => calls.push(id) });
+      const optionKey = platform === "MacIntel" ? "µ" : "m";
+      const shiftedOptionKey = platform === "MacIntel" ? "Â" : "M";
+      const chords = [
+        { key: "m" },
+        { key: "M", shiftKey: true },
+        { key: optionKey, altKey: true },
+        { key: shiftedOptionKey, altKey: true, shiftKey: true },
+        { key: optionKey, altKey: true, ...modifier },
+        { key: "M", shiftKey: true, ...modifier },
+      ];
+      for (const chord of chords) {
+        expect(press({ ...chord, code: "KeyM" }).preventDefault).toHaveBeenCalledOnce();
+        release(chord.key, "KeyM");
+      }
+      expect(calls).toEqual(ids);
+    },
+  );
 
   it.each([
     ["M", "Â", "µ", "toggleSelectedTrackMute", "unmuteAllTracks"],

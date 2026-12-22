@@ -147,6 +147,22 @@ export function removeMarkersByTargets(
   return { markers: removedCount === 0 ? current : markers, removedCount };
 }
 
+export function findMarkerAtPlayhead(markers: unknown, currentTime: number, epsilon = 0.05): MarkerView | null {
+  if (!Number.isFinite(currentTime) || currentTime < 0) return null;
+
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : 0.05;
+  let closest: MarkerView | null = null;
+  let closestDistance = margin;
+  for (const view of projectMarkers(markers)) {
+    const distance = Math.abs(view.time - currentTime);
+    if (distance > closestDistance) continue;
+    if (distance === closestDistance && closest && view.index <= closest.index) continue;
+    closest = view;
+    closestDistance = distance;
+  }
+  return closest;
+}
+
 export function findAdjacentMarker(
   markers: unknown,
   currentTime: number,

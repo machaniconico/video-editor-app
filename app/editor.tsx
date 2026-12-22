@@ -14,7 +14,7 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
-import { appendMarker, findAdjacentMarker, projectMarkers } from "@/lib/timeline-markers";
+import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -1486,6 +1486,18 @@ export default function EditorScreen() {
     setMarkerLabel("");
   };
 
+  const handleDeleteMarkerAtPlayhead = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const target = findMarkerAtPlayhead(current.markers, currentPlaybackTime);
+    if (!target) return showToast("再生位置にマーカーがありません");
+    const nextMarkers = removeMarker(current.markers, target.source, target.index);
+    if (nextMarkers === current.markers) return showToast("再生位置にマーカーがありません");
+    commitLiveEdit(current, { markers: nextMarkers });
+    void Haptics.selectionAsync();
+    showToast(`マーカー「${target.label}」を削除しました`, "success");
+  };
+
   const seekBy = (seconds: number) => {
     const start = Number.isFinite(currentPlaybackTime) ? currentPlaybackTime : 0;
     seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
@@ -2186,6 +2198,7 @@ export default function EditorScreen() {
       selectClip(null, next, null);
     } : undefined,
     addMarker: () => addMarker(true),
+    deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);
