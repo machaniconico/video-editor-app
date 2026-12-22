@@ -265,6 +265,30 @@ const clipLabelShortcuts = [
   ["setClipLabelColor8", "8", "•"],
 ] as const;
 
+const pageSeekShortcuts = [
+  ["stepCoarseBackward", { key: "PageUp" }, "5秒戻る", "PgUp", "PgUp"],
+  ["stepCoarseForward", { key: "PageDown" }, "5秒進む", "PgDn", "PgDn"],
+  ["stepFiveFramesBackward", { key: "PageUp", shiftKey: true }, "5フレーム戻る", "⇧PgUp", "Shift+PgUp"],
+  ["stepFiveFramesForward", { key: "PageDown", shiftKey: true }, "5フレーム進む", "⇧PgDn", "Shift+PgDn"],
+] as const;
+
+describe.each(["MacIntel", "Win32"])("Page seek shortcuts on %s", platform => {
+  it.each(pageSeekShortcuts)("runs %s once per press and leaves modified presses alone", (id, chord) => {
+    const { press, release, actions } = setup({ platform });
+    const seek = vi.fn();
+    Object.assign(actions, { [id]: seek });
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release(chord.key);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
+      expect(press({ ...chord, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(seek).toHaveBeenCalledOnce();
+  });
+});
+
 const shortcuts = [
   ...clipLabelShortcuts.map(([id, key]) => [id, { key, altKey: true }] as const),
   ["goToTimecode", { key: "g", metaKey: true }],
@@ -356,6 +380,7 @@ const shortcuts = [
   ["stepForward", { key: "ArrowRight" }],
   ["stepFrameBackward", { key: "ArrowLeft", shiftKey: true }],
   ["stepFrameForward", { key: "ArrowRight", shiftKey: true }],
+  ...pageSeekShortcuts.map(([id, chord]) => [id, chord] as const),
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
   ["swapClipPrev", { key: ",", altKey: true }],
@@ -1293,6 +1318,13 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "clearAllTrackSolo")).toMatchObject({ keysApple: ["⌥S"], keysOther: ["Alt+S"] });
     expect(items.find(item => item.id === "openTimelineIndex")).toMatchObject({ keysApple: ["⌘K"], keysOther: ["Ctrl+K"] });
     expect(items.find(item => item.id === "toggleWorkAreaLoop")).toMatchObject({ keysApple: ["⇧L"], keysOther: ["Shift+L"] });
+  });
+
+  it.each(pageSeekShortcuts)("lists %s with its playback label and platform keys", (id, _chord, label, apple, other) => {
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
+    expect(playback?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [apple], keysOther: [other],
+    });
   });
 
   it.each([

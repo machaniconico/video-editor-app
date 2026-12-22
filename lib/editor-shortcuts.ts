@@ -25,6 +25,10 @@ export interface EditorShortcutActions {
   stepForward?: () => void;
   stepFrameBackward?: () => void;
   stepFrameForward?: () => void;
+  stepCoarseBackward?: () => void;
+  stepCoarseForward?: () => void;
+  stepFiveFramesBackward?: () => void;
+  stepFiveFramesForward?: () => void;
   jumpPrevEditPoint?: () => void;
   jumpNextEditPoint?: () => void;
   jumpPrevMarker?: () => void;
@@ -124,6 +128,7 @@ export function isApplePlatform(platform: string) {
 type ActionId = Exclude<keyof EditorShortcutActions, "canUndo" | "canRedo">;
 const keyNames: Record<string, string> = {
   " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Home: "Home", End: "End",
+  PageUp: "PgUp", PageDown: "PgDn",
 };
 
 function binding(id: ActionId, label: string, keys: string[], modifier = false, shift = false, alt = false) {
@@ -145,6 +150,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("stepForward", "1秒進む", ["ArrowRight"]),
     binding("stepFrameBackward", "1フレーム戻る", ["ArrowLeft"], false, true),
     binding("stepFrameForward", "1フレーム進む", ["ArrowRight"], false, true),
+    binding("stepCoarseBackward", "5秒戻る", ["PageUp"]),
+    binding("stepCoarseForward", "5秒進む", ["PageDown"]),
+    binding("stepFiveFramesBackward", "5フレーム戻る", ["PageUp"], false, true),
+    binding("stepFiveFramesForward", "5フレーム進む", ["PageDown"], false, true),
     binding("jumpPrevEditPoint", "前の編集点へ移動", ["ArrowUp"]),
     binding("jumpNextEditPoint", "次の編集点へ移動", ["ArrowDown"]),
     binding("jumpPrevMarker", "前のマーカーへ移動", ["ArrowUp"], false, true),
