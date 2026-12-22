@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getNextTrackColor, type TimelineClip, type TimelineTrack } from "../lib/editor-context";
-import { countRemovableEmptyTracks, createTrack, duplicateTrack, removeEmptyTracks } from "../lib/track-manage";
+import { countRemovableEmptyTracks, createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks } from "../lib/track-manage";
 import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH } from "../lib/track-meta";
 
 function clip(id: string): TimelineClip {
@@ -10,6 +10,50 @@ function clip(id: string): TimelineClip {
 function track(id: string, type: TimelineTrack["type"], patch?: Partial<TimelineTrack>): TimelineTrack {
   return { id, type, label: id, clips: [], isMuted: false, isSolo: false, volume: 1, color: "#6366F1", ...patch };
 }
+
+describe("findAdjacentTrack", () => {
+  const tracks = [track("v1", "video"), track("v2", "video"), track("a1", "audio")] as const;
+
+  it("steps through adjacent tracks in both directions, including across track types", () => {
+    expect(findAdjacentTrack(tracks, "v1", "next")).toBe(tracks[1]);
+    expect(findAdjacentTrack(tracks, "v2", "next")).toBe(tracks[2]);
+    expect(findAdjacentTrack(tracks, "a1", "prev")).toBe(tracks[1]);
+    expect(findAdjacentTrack(tracks, "v2", "prev")).toBe(tracks[0]);
+  });
+
+  it("returns null at either boundary", () => {
+    expect(findAdjacentTrack(tracks, "v1", "prev")).toBeNull();
+    expect(findAdjacentTrack(tracks, "a1", "next")).toBeNull();
+  });
+
+  it("follows visual section order when video and audio tracks are interleaved", () => {
+    const interleaved = [tracks[0], tracks[2], tracks[1]];
+
+    expect(findAdjacentTrack(interleaved, "v1", "next")?.id).toBe("v2");
+    expect(findAdjacentTrack(interleaved, "v2", "next")?.id).toBe("a1");
+    expect(findAdjacentTrack(interleaved, "a1", "prev")?.id).toBe("v2");
+    expect(findAdjacentTrack(interleaved, null, "prev")?.id).toBe("a1");
+  });
+
+  it("preserves the relative order of BGM and audio within their shared section", () => {
+    const interleaved = [tracks[0], track("b1", "bgm"), tracks[2], tracks[1]];
+
+    expect(findAdjacentTrack(interleaved, "v2", "next")?.id).toBe("b1");
+    expect(findAdjacentTrack(interleaved, "b1", "next")?.id).toBe("a1");
+    expect(findAdjacentTrack(interleaved, "a1", "prev")?.id).toBe("b1");
+    expect(findAdjacentTrack(interleaved, null, "prev")?.id).toBe("a1");
+  });
+
+  it.each([null, undefined, "unknown"])("starts at the appropriate end for %s", currentTrackId => {
+    expect(findAdjacentTrack(tracks, currentTrackId, "next")).toBe(tracks[0]);
+    expect(findAdjacentTrack(tracks, currentTrackId, "prev")).toBe(tracks[2]);
+  });
+
+  it("returns null in either direction on an empty timeline", () => {
+    expect(findAdjacentTrack([], null, "next")).toBeNull();
+    expect(findAdjacentTrack([], null, "prev")).toBeNull();
+  });
+});
 
 describe("createTrack", () => {
   it("inserts an empty video track after the last video and preserves the input", () => {

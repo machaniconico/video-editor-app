@@ -289,6 +289,47 @@ describe.each(["MacIntel", "Win32"])("Page seek shortcuts on %s", platform => {
   });
 });
 
+const trackSelectionShortcuts = [
+  ["selectPrevTrack", "PageUp", "上のトラックを選択", "⌥PgUp", "Alt+PgUp", "stepCoarseBackward", "stepFiveFramesBackward"],
+  ["selectNextTrack", "PageDown", "下のトラックを選択", "⌥PgDn", "Alt+PgDn", "stepCoarseForward", "stepFiveFramesForward"],
+] as const;
+
+describe("Track selection shortcuts", () => {
+  it.each(trackSelectionShortcuts)("lists %s in navigation on both platforms", (id, _key, label, apple, other) => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [apple], keysOther: [other], modifier: false, shift: false, alt: true,
+    });
+  });
+
+  describe.each(["MacIntel", "Win32"])("on %s", platform => {
+    it.each(trackSelectionShortcuts)("runs %s once per press alongside Page seek shortcuts", (
+      id, key, _label, _apple, _other, coarseSeekId, frameSeekId,
+    ) => {
+      const { press, release, actions } = setup({ platform });
+      const selectTrack = vi.fn();
+      const coarseSeek = vi.fn();
+      const frameSeek = vi.fn();
+      Object.assign(actions, { [id]: selectTrack, [coarseSeekId]: coarseSeek, [frameSeekId]: frameSeek });
+      const chord = { key, altKey: true };
+
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      expect(selectTrack).toHaveBeenCalledOnce();
+      expect(coarseSeek).not.toHaveBeenCalled();
+      expect(frameSeek).not.toHaveBeenCalled();
+
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(selectTrack).toHaveBeenCalledOnce();
+      expect(coarseSeek).toHaveBeenCalledOnce();
+      expect(frameSeek).toHaveBeenCalledOnce();
+    });
+  });
+});
+
 const clipFlipShortcuts = [
   ["toggleClipFlipH", { key: "h" }],
   ["toggleClipFlipV", { key: "H", shiftKey: true }],
@@ -500,6 +541,8 @@ const shortcuts = [
   ["centerPlayhead", { key: "C" }],
   ["selectPrevClip", { key: "," }],
   ["selectNextClip", { key: "." }],
+  ["selectPrevTrack", { key: "PageUp", altKey: true }],
+  ["selectNextTrack", { key: "PageDown", altKey: true }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["toggleSnap", { key: "n" }],
   ["dismissOrDeselect", { key: "Escape" }],

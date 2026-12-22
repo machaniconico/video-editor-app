@@ -116,7 +116,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
-import { createTrack, duplicateTrack, removeEmptyTracks } from "@/lib/track-manage";
+import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
@@ -1926,7 +1926,8 @@ export default function EditorScreen() {
   }
 
   function handleSelectActiveTrackClips() {
-    const targetTrackIds = selection?.size ? new Set(selection.keys()) : new Set(selected ? [selected.track.id] : []);
+    const trackId = selected?.track.id ?? selectedTrackId;
+    const targetTrackIds = selection?.size ? new Set(selection.keys()) : new Set(trackId ? [trackId] : []);
     if (!targetTrackIds.size) return showToast("クリップを選択してください");
     const targetTracks = tracks.filter(track => targetTrackIds.has(track.id));
     if (targetTracks.length && targetTracks.every(isTrackLocked)) return showToast("トラックがロックされています");
@@ -2060,6 +2061,19 @@ export default function EditorScreen() {
     }
     if (selection) setSelection(null);
     selectClip(hit.clipId, tracks, hit.trackId);
+  }
+
+  function handleSelectAdjacentTrack(direction: "prev" | "next") {
+    const currentTrackId = selection?.size === 1 ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
+    const target = findAdjacentTrack(tracks, currentTrackId, direction);
+    if (!target) {
+      showToast(direction === "prev" ? "これ以上上のトラックはありません" : "これ以上下のトラックはありません");
+      return;
+    }
+    setSelection(null);
+    selectClip(null, tracks, target.id);
+    void Haptics.selectionAsync();
+    showToast(`トラック選択: ${target.label}`);
   }
 
   function handleToggleAudioFade(targetMap?: TrackSelection) {
@@ -2407,6 +2421,8 @@ export default function EditorScreen() {
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectPrevClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("prev"),
     selectNextClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("next"),
+    selectPrevTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("prev"),
+    selectNextTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("next"),
     selectAllClips: handleSelectAllClips,
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
