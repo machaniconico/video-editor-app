@@ -3,6 +3,7 @@
  * testing and the list edits a drag commits. No React, so both keyframe graphs share it.
  */
 import {
+  evaluateVolumeAt,
   findVolumeKeyframeNear,
   MAX_VOLUME_KEYFRAMES,
   sanitizeVolumeKeyframes,
@@ -105,7 +106,7 @@ export function findAdjacentKeyframeTime(
   return null;
 }
 
-export type ToggleKeyframeBlockReason = "missing" | "locked" | "unsupported" | "out-of-range";
+export type ToggleKeyframeBlockReason = "missing" | "locked" | "unsupported" | "out-of-range" | "keyframe-limit";
 
 const TRANSFORM_KEYFRAME_PROPERTIES = ["x", "y", "scale", "rotation", "opacity"] as const;
 
@@ -116,7 +117,7 @@ export function toggleClipTransformKeyframeAtPlayhead(
   currentTime: number,
   options?: { epsilon?: number; idPrefix?: string },
 ): { ok: true; tracks: TimelineTrack[]; action: "added" | "removed"; localTime: number; affectedCount: number }
-  | { ok: false; reason: ToggleKeyframeBlockReason } {
+  | { ok: false; reason: Exclude<ToggleKeyframeBlockReason, "keyframe-limit"> } {
   const track = tracks.find((track) => track.id === trackId);
   const clip = track?.clips.find((clip) => clip.id === clipId);
   if (!track || !clip) return { ok: false, reason: "missing" };
@@ -179,6 +180,53 @@ export function toggleClipTransformKeyframeAtPlayhead(
     ? { ...track, clips: track.clips.map((item) => item === clip ? { ...clip, keyframes } : item) }
     : item);
   return { ok: true, tracks: updatedTracks, action, localTime: time, affectedCount };
+}
+
+export function toggleClipVolumeKeyframeAtPlayhead(
+  tracks: readonly TimelineTrack[],
+  trackId: string,
+  clipId: string,
+  currentTime: number,
+  options?: { epsilon?: number },
+): { ok: true; tracks: TimelineTrack[]; action: "added" | "removed"; localTime: number; volume?: number }
+  | { ok: false; reason: ToggleKeyframeBlockReason } {
+  const track = tracks.find((track) => track.id === trackId);
+  const clip = track?.clips.find((clip) => clip.id === clipId);
+  if (!track || !clip) return { ok: false, reason: "missing" };
+  if (isTrackLocked(track)) return { ok: false, reason: "locked" };
+  if ((track.type !== "video" && track.type !== "audio") || isCompoundClip(clip)) {
+    return { ok: false, reason: "unsupported" };
+  }
+
+  const duration = clipTimelineDuration(clip);
+  const localTime = currentTime - clip.timelineOffset;
+  const timelineScale = Math.max(Math.abs(currentTime), Math.abs(clip.timelineOffset));
+  if (!Number.isFinite(currentTime) || !Number.isFinite(clip.timelineOffset)
+    || !isWithinClipDuration(localTime, duration, timelineScale)) {
+    return { ok: false, reason: "out-of-range" };
+  }
+
+  const time = clamp(localTime, 0, duration);
+  const { epsilon = DEFAULT_KEYFRAME_JUMP_EPSILON } = options ?? {};
+  const margin = Number.isFinite(epsilon) ? Math.max(0, epsilon) : DEFAULT_KEYFRAME_JUMP_EPSILON;
+  const sanitized = sanitizeVolumeKeyframes(clip.volumeKeyframes) ?? [];
+  const isVisible = (keyframe: VolumeKeyframe) => isWithinClipDuration(keyframe.time, duration);
+  const visible = sanitized.filter(isVisible);
+  const hidden = sanitized.filter((keyframe) => !isVisible(keyframe));
+  const remaining = visible.filter((keyframe) => !isSameClipKeyframeTime(keyframe.time, time, margin, timelineScale));
+  const removed = remaining.length < visible.length;
+  if (!removed && sanitized.length >= MAX_VOLUME_KEYFRAMES) return { ok: false, reason: "keyframe-limit" };
+
+  const volume = removed ? undefined : evaluateVolumeAt(sanitized, time);
+  const volumeKeyframes = sanitizeVolumeKeyframes(volume === undefined
+    ? [...remaining, ...hidden]
+    : [...visible, { time, volume, easing: "linear" }, ...hidden]);
+  const updatedTracks = tracks.map((item) => item === track
+    ? { ...track, clips: track.clips.map((item) => item === clip ? { ...clip, volumeKeyframes } : item) }
+    : item);
+  return volume === undefined
+    ? { ok: true, tracks: updatedTracks, action: "removed", localTime: time }
+    : { ok: true, tracks: updatedTracks, action: "added", localTime: time, volume };
 }
 
 function finiteOr(value: number, fallback: number): number {

@@ -14,7 +14,7 @@ import { FeedbackToast, useToast } from "@/components/feedback-toast";
 import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
-import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
+import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
 import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
@@ -1635,6 +1635,34 @@ export default function EditorScreen() {
       ? `キーフレームを追加しました（${seconds}s）`
       : `キーフレームを削除しました（${seconds}s）`, "success");
   };
+  const handleToggleVolumeKeyframeAtPlayhead = () => {
+    if (selection) return showToast("クリップを1つ選択してください");
+    if (!selected) return showToast("クリップを選択してください");
+
+    const { track, clip } = selected;
+    const result = toggleClipVolumeKeyframeAtPlayhead(tracks, track.id, clip.id, currentPlaybackTime);
+    if (!result.ok) {
+      const messages = {
+        locked: "トラックがロックされています",
+        unsupported: "映像・音声クリップのみ音量キーフレームを編集できます",
+        "out-of-range": "再生位置が選択クリップの範囲外です",
+        missing: "クリップが見つかりません",
+        "keyframe-limit": "音量キーフレームが上限に達しています",
+      };
+      return showToast(messages[result.reason]);
+    }
+
+    setTracks(prev => {
+      if (prev === tracks) return result.tracks;
+      const next = toggleClipVolumeKeyframeAtPlayhead(prev, track.id, clip.id, currentPlaybackTime);
+      return next.ok ? next.tracks : prev;
+    }, "separate");
+    void Haptics.selectionAsync();
+    const seconds = result.localTime.toFixed(2);
+    showToast(result.action === "added"
+      ? `音量キーフレームを追加しました（${seconds}s）`
+      : `音量キーフレームを削除しました（${seconds}s）`, "success");
+  };
   const trackMove = useMemo(() => activePanel === "clip-tools" && selectedClipId
     ? getClipTrackMoveAvailability(tracks, selectedClipId, selectedTrackId) : null,
   [activePanel, selectedClipId, selectedTrackId, tracks]);
@@ -2356,6 +2384,7 @@ export default function EditorScreen() {
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     addAdjustmentLayer: isFullscreenPreview ? undefined : handleAddAdjustmentLayer,
     toggleTransformKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleKeyframeAtPlayhead,
+    toggleVolumeKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleVolumeKeyframeAtPlayhead,
     deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);

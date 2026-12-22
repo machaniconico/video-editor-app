@@ -399,6 +399,8 @@ const shortcuts = [
   ["addAdjustmentLayer", { key: "Y" }],
   ["toggleTransformKeyframeAtPlayhead", { key: "k", altKey: true }],
   ["toggleTransformKeyframeAtPlayhead", { key: "˚", altKey: true }],
+  ["toggleVolumeKeyframeAtPlayhead", { key: "K", altKey: true, shiftKey: true }],
+  ["toggleVolumeKeyframeAtPlayhead", { key: "\uF8FF", altKey: true, shiftKey: true }],
   ["toggleClipMute", { key: "M", shiftKey: true }],
   ["nudgeClipVolumeUp", { key: "≠", altKey: true }],
   ["nudgeClipVolumeDown", { key: "–", altKey: true }],
@@ -1075,6 +1077,41 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === "toggleTransformKeyframeAtPlayhead")).toMatchObject({
       label: "再生位置のキーフレームを追加／削除", keysApple: ["⌥K"], keysOther: ["Alt+K"],
       modifier: false, shift: false, alt: true,
+    });
+  });
+
+  it.each([
+    ["MacIntel", "\uF8FF", "˚", "metaKey"], ["Win32", "K", "k", "ctrlKey"], ["Linux", "K", "k", "ctrlKey"],
+  ])("toggles volume once per press and keeps the other K shortcuts distinct on %s", (platform, key, optionKey, modifier) => {
+    const { press, release, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      toggleVolumeKeyframeAtPlayhead: () => run("volume"),
+      toggleTransformKeyframeAtPlayhead: () => run("transform"),
+      shuttleStop: () => run("stop"),
+      openTimelineIndex: () => run("index"),
+    });
+    const chord = { key, altKey: true, shiftKey: true };
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(key).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+    if (platform !== "MacIntel") expect(press({ ...chord, key: "\uF8FF" }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, key: "K" }).preventDefault).toHaveBeenCalledOnce();
+    release("K");
+    expect(press({ key: "k" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "k", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: optionKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([["volume"], ["volume"], ["stop"], ["index"], ["transform"]]);
+  });
+
+  it("displays the volume keyframe shortcut in editing for both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "toggleVolumeKeyframeAtPlayhead")).toMatchObject({
+      label: "再生位置の音量キーフレームを追加／削除", keysApple: ["⌥⇧K"], keysOther: ["Alt+Shift+K"],
+      modifier: false, shift: true, alt: true,
     });
   });
 

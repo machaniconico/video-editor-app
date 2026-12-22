@@ -80,6 +80,7 @@ export interface EditorShortcutActions {
   deleteMarkerAtPlayhead?: () => void;
   addAdjustmentLayer?: () => void;
   toggleTransformKeyframeAtPlayhead?: () => void;
+  toggleVolumeKeyframeAtPlayhead?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
   swapClipPrev?: () => void;
@@ -231,6 +232,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),
     binding("toggleTransformKeyframeAtPlayhead", "再生位置のキーフレームを追加／削除", ["K"], false, false, true),
+    binding("toggleVolumeKeyframeAtPlayhead", "再生位置の音量キーフレームを追加／削除", ["K"], false, true, true),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
     binding("swapClipPrev", "選択クリップを前のクリップと入替", [","], false, false, true),
@@ -316,7 +318,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "≈": "x", "®": "r", "˚": "k",
-    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
+    "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",

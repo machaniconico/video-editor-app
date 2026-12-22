@@ -17,6 +17,7 @@ import {
   sampleKeyframeCurve,
   timeValueToPixel,
   toggleClipTransformKeyframeAtPlayhead,
+  toggleClipVolumeKeyframeAtPlayhead,
   upsertVisibleVolumeKeyframe,
   type PlotBounds,
 } from "../lib/direct-keyframe-edit";
@@ -188,6 +189,83 @@ describe("toggleClipTransformKeyframeAtPlayhead", () => {
     if (!result.ok) throw new Error(result.reason);
     expect(result.tracks[0].clips[0].keyframes?.map((keyframe) => keyframe.property))
       .toEqual(["unknown", "x", "y", "scale", "rotation", "opacity"]);
+  });
+});
+
+describe("toggleClipVolumeKeyframeAtPlayhead", () => {
+  it("adds the interpolated volume on a video clip and updates only that clip", () => {
+    const volumeKeyframes = [vol(0, 0.5), vol(2, 1.5, "ease-in")];
+    const clip = keyframedClip("clip", [1], { timelineOffset: 10, volumeKeyframes });
+    const sibling = keyframedClip("sibling", []);
+    const other = keyframeTrack("other", [keyframedClip("clip", [])]);
+    const tracks = [other, keyframeTrack("track", [clip, sibling])];
+    const result = toggleClipVolumeKeyframeAtPlayhead(tracks, "track", "clip", 11);
+
+    expect(result).toMatchObject({ ok: true, action: "added", localTime: 1, volume: 0.75 });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.tracks[0]).toBe(other);
+    expect(result.tracks[1].clips[1]).toBe(sibling);
+    expect(result.tracks[1].clips[0]).toEqual({ ...clip, volumeKeyframes: [volumeKeyframes[0], vol(1, 0.75), volumeKeyframes[1]] });
+    expect(clip.volumeKeyframes).toEqual([vol(0, 0.5), vol(2, 1.5, "ease-in")]);
+  });
+
+  it.each([11, 11.005])("adds unity gain on audio and removes it at timeline time %s", (removeAt) => {
+    const clip = keyframedClip("clip", [], { timelineOffset: 10, volume: 0.35 });
+    const tracks: TimelineTrack[] = [{ ...keyframeTrack("track", [clip]), type: "audio" }];
+    const added = toggleClipVolumeKeyframeAtPlayhead(tracks, "track", "clip", 11);
+
+    expect(added).toMatchObject({ ok: true, action: "added", localTime: 1, volume: 1 });
+    if (!added.ok) throw new Error(added.reason);
+    expect(added.tracks[0].clips[0]).toMatchObject({ volume: 0.35, volumeKeyframes: [vol(1, 1)] });
+
+    const removed = toggleClipVolumeKeyframeAtPlayhead(added.tracks, "track", "clip", removeAt);
+    expect(removed).toMatchObject({ ok: true, action: "removed", localTime: removeAt - 10 });
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.tracks[0].clips[0].volumeKeyframes).toBeUndefined();
+  });
+
+  it("preserves a nearby hidden volume keyframe when adding and removing at the trim end", () => {
+    const hidden = vol(1.003, 0.5, "ease-out");
+    const clip = keyframedClip("clip", [], { timelineOffset: 10, trimEnd: 1, volumeKeyframes: [hidden] });
+    const tracks = [keyframeTrack("track", [clip])];
+    const added = toggleClipVolumeKeyframeAtPlayhead(tracks, "track", "clip", 11 + 1e-12);
+
+    expect(added).toMatchObject({ ok: true, action: "added", localTime: 1, volume: 0.5 });
+    if (!added.ok) throw new Error(added.reason);
+    expect(added.tracks[0].clips[0].volumeKeyframes).toEqual([vol(1, 0.5), hidden]);
+
+    const removed = toggleClipVolumeKeyframeAtPlayhead(added.tracks, "track", "clip", 11);
+    expect(removed).toMatchObject({ ok: true, action: "removed", localTime: 1 });
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.tracks[0].clips[0].volumeKeyframes).toEqual([hidden]);
+  });
+
+  it("preserves keyframes at capacity and still allows a visible keyframe to be removed", () => {
+    const hidden = Array.from({ length: MAX_VOLUME_KEYFRAMES - 1 }, (_, index) => vol(index + 5, 0.5));
+    const clip = keyframedClip("clip", [], { volumeKeyframes: [vol(0, 1), ...hidden] });
+    const tracks = [keyframeTrack("track", [clip])];
+    expect(toggleClipVolumeKeyframeAtPlayhead(tracks, "track", "clip", 1)).toEqual({ ok: false, reason: "keyframe-limit" });
+
+    const removed = toggleClipVolumeKeyframeAtPlayhead(tracks, "track", "clip", 0);
+    expect(removed).toMatchObject({ ok: true, action: "removed" });
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.tracks[0].clips[0].volumeKeyframes).toEqual(hidden);
+  });
+
+  it.each([
+    [{}, {}, "wrong-track", "clip", 1, "missing"],
+    [{}, {}, "track", "wrong-clip", 1, "missing"],
+    [{ isLocked: true }, {}, "track", "clip", 1, "locked"],
+    [{ type: "bgm" }, {}, "track", "clip", 1, "unsupported"],
+    [{}, { compound: { label: "Compound", clips: [] } }, "track", "clip", 1, "unsupported"],
+    [{}, { timelineOffset: 2 }, "track", "clip", 1, "out-of-range"],
+    [{}, { speed: 2 }, "track", "clip", 2.001, "out-of-range"],
+    [{}, { trimEnd: 0 }, "track", "clip", 0, "out-of-range"],
+    [{}, { timelineOffset: Infinity }, "track", "clip", 1, "out-of-range"],
+    [{}, {}, "track", "clip", NaN, "out-of-range"],
+  ] satisfies [Partial<TimelineTrack>, Partial<TimelineClip>, string, string, number, string][])("rejects track %j and clip %j at %s/%s time %s with %s", (trackPatch, clipPatch, trackId, clipId, time, reason) => {
+    const tracks = [{ ...keyframeTrack("track", [keyframedClip("clip", [], clipPatch)]), ...trackPatch }];
+    expect(toggleClipVolumeKeyframeAtPlayhead(tracks, trackId, clipId, time)).toEqual({ ok: false, reason });
   });
 });
 
