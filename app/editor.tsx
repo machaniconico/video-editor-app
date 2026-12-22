@@ -19,7 +19,8 @@ import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
 import {
-  availableResetCategories, copyClipAttributes, pasteAttributesToTracks, resetAttributesOnTracks,
+  availableAttributeCategories, availableResetCategories, copyClipAttributes, pasteAttributesToTracks,
+  resetAttributesOnTracks, supportsAttribute,
   type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
 import { resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
@@ -1869,6 +1870,8 @@ export default function EditorScreen() {
   }
 
   shortcutActions.current = project ? {
+    copyClipAttributes: isFullscreenPreview ? undefined : handleCopyAttributes,
+    pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     toggleFreezeFrame: handleToggleFreezeFrame,
     toggleClipReverse: !isFullscreenPreview && activeSelection?.size ? handleToggleClipReverse : undefined,
@@ -1990,6 +1993,33 @@ export default function EditorScreen() {
   const pasteTrack = selection
     ? editableSelectedTracks.find(track => track.type === "video") ?? editableSelectedTracks[0]
     : isTrackLocked(clipTrack) ? undefined : clipTrack;
+
+  function handleCopyAttributes() {
+    let sourceClip = selected?.clip;
+    if (selection?.size) {
+      if (count > 1) return showToast("属性コピーは1件のクリップを選択してください");
+      const track = selectedTracks[0];
+      const ids = track && selection.get(track.id);
+      sourceClip = track?.clips.find(clip => ids?.has(clip.id));
+    }
+    if (!sourceClip) return showToast("クリップを選択してください");
+
+    const copied = copyClipAttributes(sourceClip);
+    if (!availableAttributeCategories(copied).length) return showToast("コピーできる属性がありません");
+    setCopiedAttributes(copied);
+    showToast("クリップの属性をコピーしました");
+  }
+
+  function handleOpenPasteAttributes() {
+    if (!copiedAttributes) return showToast("先に属性をコピーしてください");
+    if (!selection?.size && !selected) return showToast("クリップを選択してください");
+    if (!pasteTrack) return showToast("トラックがロックされています");
+    if (!availableAttributeCategories(copiedAttributes).some(category => supportsAttribute(pasteTrack.type, category))) {
+      return showToast("このトラックにペーストできる属性がありません");
+    }
+    setPasteOpen(true);
+  }
+
   function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
     if (!selectionOverride) return;
     commitSelection(rows => ({ ...applyTrackSelection(rows, selectionOverride, edit), action }));
@@ -2243,7 +2273,7 @@ export default function EditorScreen() {
         onMute: () => commitBatch((rows, ids) => batchSetClipVolume(rows, ids, 0), "ミュート"),
         onToggleAudioFade: () => handleToggleAudioFade(),
         onResetAttributes: handleOpenResetAttributes,
-        onPaste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
+        onPaste: copiedAttributes && pasteTrack ? handleOpenPasteAttributes : undefined,
       } : undefined}
       onNestCommit={commitNest}
       onUnnestCommit={commitUnnest}
@@ -2300,13 +2330,9 @@ export default function EditorScreen() {
     onToggleClipMute: selected ? handleToggleClipMute : undefined,
     onToggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     attributes: {
-      copy: () => {
-        if (!maskClip) return;
-        setCopiedAttributes(copyClipAttributes(maskClip));
-        showToast("クリップの属性をコピーしました");
-      },
+      copy: handleCopyAttributes,
       reset: handleOpenResetAttributes,
-      paste: copiedAttributes && pasteTrack ? () => setPasteOpen(true) : undefined,
+      paste: copiedAttributes && pasteTrack ? handleOpenPasteAttributes : undefined,
     },
     filter: {
       selectedFilter, setSelectedFilter, filterIntensity, setFilterIntensity,

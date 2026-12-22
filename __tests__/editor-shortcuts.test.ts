@@ -265,6 +265,10 @@ const shortcuts = [
   ["jumpSelectedClipEnd", { key: "}", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["markSelection", { key: "X", shiftKey: true }],
+  ["copyClipAttributes", { key: "C", metaKey: true, shiftKey: true }],
+  ["copyClipAttributes", { key: "C", ctrlKey: true, shiftKey: true }],
+  ["pasteClipAttributes", { key: "V", metaKey: true, shiftKey: true }],
+  ["pasteClipAttributes", { key: "V", ctrlKey: true, shiftKey: true }],
   ["resetClipAttributes", { key: "x", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "≈", metaKey: true, altKey: true }],
   ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
@@ -346,6 +350,34 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["MacIntel", "metaKey", "ctrlKey", "√"],
+    ["Win32", "ctrlKey", "metaKey", "v"],
+  ] as const)("keeps attribute copy and paste distinct from C, V and Alt+V on %s",
+    (platform, modifier, otherModifier, altV) => {
+      const { press, actions } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, {
+        copyClipAttributes: () => run("copy"),
+        pasteClipAttributes: () => run("paste"),
+        centerPlayhead: () => run("center"),
+        selectClipAtPlayhead: () => run("select"),
+        showAllTracks: () => run("show"),
+      });
+
+      for (const key of ["C", "V"]) {
+        expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key, [otherModifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key, [modifier]: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      }
+      expect(press({ key: "c" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "v" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: altV, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["copy"], ["paste"], ["center"], ["select"], ["show"]]);
+    },
+  );
+
   it("keeps V and Shift+F distinct from Alt+V and F", () => {
     const { press, actions } = setup();
     const calls: string[] = [];
@@ -878,6 +910,12 @@ describe("extended editor shortcuts", () => {
       label: "全トラックのロックを解除", keysApple: ["⌥L"], keysOther: ["Alt+L"],
     });
     expect(items.find(item => item.id === "showAllTracks")).toMatchObject({ keysApple: ["⌥V"], keysOther: ["Alt+V"] });
+    expect(items.find(item => item.id === "copyClipAttributes")).toMatchObject({
+      label: "選択クリップの属性をコピー", keysApple: ["⌘⇧C"], keysOther: ["Ctrl+Shift+C"],
+    });
+    expect(items.find(item => item.id === "pasteClipAttributes")).toMatchObject({
+      label: "コピーした属性をペースト", keysApple: ["⌘⇧V"], keysOther: ["Ctrl+Shift+V"],
+    });
     expect(items.find(item => item.id === "jumpWorkAreaIn")).toMatchObject({ keysApple: ["⇧I"], keysOther: ["Shift+I"] });
     expect(items.find(item => item.id === "jumpWorkAreaOut")).toMatchObject({ keysApple: ["⇧O"], keysOther: ["Shift+O"] });
     expect(items.find(item => item.id === "selectClipsInWorkArea")).toMatchObject({ keysApple: ["⇧A"], keysOther: ["Shift+A"] });

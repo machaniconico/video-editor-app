@@ -9,6 +9,8 @@ export interface EditorShortcutActions {
   jumpWorkAreaOut?: () => void;
   jumpSelectedClipStart?: () => void;
   jumpSelectedClipEnd?: () => void;
+  copyClipAttributes?: () => void;
+  pasteClipAttributes?: () => void;
   resetClipAttributes?: () => void;
   clearWorkArea?: () => void;
   markSelection?: () => void;
@@ -118,6 +120,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("copyClipAttributes", "選択クリップの属性をコピー", ["C"], true, true),
+    binding("pasteClipAttributes", "コピーした属性をペースト", ["V"], true, true),
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
     binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
