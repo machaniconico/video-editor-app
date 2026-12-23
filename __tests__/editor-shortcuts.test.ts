@@ -14,7 +14,7 @@ describe("filterShortcutGroups", () => {
   it("finds Japanese labels and drops groups without matching items", () => {
     const results = filterShortcutGroups(groups, "分割", true);
     expect(results.map(group => group.id)).toEqual(["editing"]);
-    expect(results[0].items.map(item => item.id)).toEqual(["splitAtPlayhead", "splitAllAtPlayhead"]);
+    expect(results[0].items.map(item => item.id)).toEqual(["splitAtPlayhead", "splitAllAtPlayhead", "joinThroughEdit"]);
   });
 
   it("includes all items when the group title matches", () => {
@@ -603,6 +603,8 @@ const shortcuts = [
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
   ["splitAllAtPlayhead", { key: "B" }],
+  ["joinThroughEdit", { key: "j", metaKey: true }],
+  ["joinThroughEdit", { key: "j", ctrlKey: true }],
   ["selectForwardFromPlayhead", { key: "a" }],
   ["selectForwardFromPlayhead", { key: "A" }],
   ["selectBackwardFromPlayhead", { key: "a", altKey: true }],
@@ -1915,6 +1917,23 @@ describe("extended editor shortcuts", () => {
     expect(splitAtPlayhead).toHaveBeenCalledOnce();
   });
 
+  it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
+    "joins through-edits with the platform modifier and keeps plain J for shuttle on %s", (platform, modifier, other) => {
+      const { press, actions } = setup({ platform });
+      const joinThroughEdit = vi.fn();
+      const shuttleReverse = vi.fn();
+      Object.assign(actions, { joinThroughEdit, shuttleReverse });
+
+      expect(press({ key: "j", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "j", [other]: true }).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key: "J", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(shuttleReverse).not.toHaveBeenCalled();
+      press({ key: "j" });
+      expect(shuttleReverse).toHaveBeenCalledOnce();
+      expect(joinThroughEdit).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps B separate from single split, still capture, and browser chords", () => {
     const { press, actions } = setup();
     const splitAllAtPlayhead = vi.fn();
@@ -2381,15 +2400,16 @@ describe("extended editor shortcuts", () => {
     const run = vi.fn();
     for (const [id] of shortcuts) Object.assign(actions, { [id]: run });
     const editJumpKeys = ["ArrowUp", "ArrowDown", "Home", "End"];
-    for (const key of ["j", "l", "s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?", ...editJumpKeys]) {
+    for (const key of ["l", "s", "m", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "?", ...editJumpKeys]) {
       expect(press({ key, metaKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key, ctrlKey: true }).preventDefault).not.toHaveBeenCalled();
     }
     // Unavailable actions still belong to the browser.
     Object.assign(actions, {
       captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined, rippleDeleteSelected: undefined,
-      toggleMarkersPanel: undefined,
+      toggleMarkersPanel: undefined, joinThroughEdit: undefined,
     });
+    expect(press({ key: "j", metaKey: true }).preventDefault).not.toHaveBeenCalled();
     for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {
       expect(press({ key, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
     }

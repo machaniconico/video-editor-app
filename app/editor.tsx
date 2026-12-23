@@ -112,6 +112,7 @@ import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
+import { joinThroughEdit } from "@/lib/through-edit";
 import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
@@ -1865,6 +1866,26 @@ export default function EditorScreen() {
     setTracks(() => result.tracks, "separate");
     showToast(`${result.splitCount}件のクリップを分割しました`, "success");
   };
+  const handleJoinThroughEdit = () => {
+    const join = (rows: TimelineTrack[]) => joinThroughEdit(rows, {
+      playheadTime: currentPlaybackTime,
+      selectedTrackId: resolveActiveTrackId(rows, selected?.track.id, selectedTrackId),
+      selectedClipId: selected?.clip.id ?? null,
+      selection,
+    });
+    const result = join(tracks);
+    if (!result.joined) {
+      showToast(result.reason === "locked" ? "ロック中のトラックは結合できません" : "結合できるスルーエディットがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : join(prev).tracks, "separate");
+    setSelection(null);
+    if (result.mergedClipId && result.trackId) selectClip(result.mergedClipId, result.tracks, result.trackId);
+    void Haptics.selectionAsync();
+    showToast(result.joinedCount > 1
+      ? `${result.joinedCount}件のスルーエディットを結合しました`
+      : "スルーエディットを結合しました", "success");
+  };
   const handleRippleTrimToPlayhead = (direction: RippleTrimDirection) => {
     const result = rippleTrimToPlayhead(tracks, currentPlaybackTime, direction, {
       trackId: selectedTrackId, clipId: selectedClipId,
@@ -2637,6 +2658,7 @@ export default function EditorScreen() {
     nestSelectedClips: isFullscreenPreview ? undefined : handleNestSelectedClips,
     unnestSelectedClip: isFullscreenPreview ? undefined : handleUnnestSelectedClip,
     splitAllAtPlayhead: handleSplitAllAtPlayhead,
+    joinThroughEdit: isFullscreenPreview ? undefined : handleJoinThroughEdit,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
     rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
