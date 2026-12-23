@@ -118,6 +118,41 @@ export function duplicateTrack(
   return { tracks: nextTracks, duplicated: true, newTrackId, newTrackLabel };
 }
 
+export type RemoveTrackReason = "not-found" | "locked" | "last-in-section";
+
+export type RemoveTrackResult = {
+  tracks: TimelineTrack[];
+  removed: boolean;
+  reason?: RemoveTrackReason;
+  removedLabel?: string;
+  nextSelectedTrackId: string | null;
+};
+
+export function removeTrackById(
+  tracks: TimelineTrack[], trackId: string | null | undefined,
+): RemoveTrackResult {
+  const target = trackId ? tracks.find(track => track.id === trackId) : undefined;
+  if (!target) return { tracks, removed: false, reason: "not-found", nextSelectedTrackId: null };
+
+  const { label: removedLabel, id } = target;
+  if (isTrackLocked(target)) {
+    return { tracks, removed: false, reason: "locked", removedLabel, nextSelectedTrackId: id };
+  }
+
+  const section = trackSection(target.type);
+  if (tracks.filter(track => trackSection(track.type) === section).length <= 1) {
+    return { tracks, removed: false, reason: "last-in-section", removedLabel, nextSelectedTrackId: id };
+  }
+
+  const nextSelectedTrack = findAdjacentTrack(tracks, id, "next") ?? findAdjacentTrack(tracks, id, "prev");
+  return {
+    tracks: tracks.filter(track => track.id !== id),
+    removed: true,
+    removedLabel,
+    nextSelectedTrackId: nextSelectedTrack?.id ?? null,
+  };
+}
+
 export type RemoveEmptyTracksResult = {
   tracks: TimelineTrack[];
   removedCount: number;

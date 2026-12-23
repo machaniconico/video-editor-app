@@ -24,12 +24,12 @@ describe("filterShortcutGroups", () => {
   it.each(["履歴 トラック 削除", "　履歴　トラック　削除　", "削除 履歴 トラック"])(
     "matches every token across the title and action label for %j",
     query => {
-      expect(matchingIds(query)).toEqual(["cleanEmptyTracks"]);
+      expect(matchingIds(query)).toEqual(["deleteSelectedTrack", "cleanEmptyTracks"]);
     },
   );
 
   it("can combine a category, Japanese label, and key alias", () => {
-    expect(matchingIds("履歴 削除 Shift Backspace")).toEqual(["rippleDeleteSelected"]);
+    expect(matchingIds("履歴 削除 Shift Backspace")).toEqual(["deleteSelectedTrack", "rippleDeleteSelected"]);
   });
 
   it.each([
@@ -43,12 +43,14 @@ describe("filterShortcutGroups", () => {
     ["⌥R", true, ["resetClipSpeed"]],
     ["⌥R", false, []],
     ["⌥+R", true, ["resetClipSpeed"]],
-    ["⇧Backspace", true, ["rippleDeleteSelected"]],
-    ["⇧+Backspace", true, ["rippleDeleteSelected"]],
+    ["⇧Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
+    ["⇧+Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
+    ["⌥⇧Backspace", true, ["deleteSelectedTrack"]],
     ["⌘+⌥+X", true, ["resetClipAttributes"]],
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
     ["+", true, ["zoomTimelineIn"]],
-    ["Shift+Backspace", false, ["rippleDeleteSelected"]],
+    ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
+    ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
     ["cTrL+z", false, ["undo"]],
     ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
     ["ｲﾝ点を設定", true, ["markIn"]],
@@ -576,6 +578,7 @@ const shortcuts = [
   ["addAudioTrack", { key: "a", ctrlKey: true, altKey: true }],
   ["duplicateSelectedTrack", { key: "D", altKey: true, shiftKey: true }],
   ["duplicateSelectedTrack", { key: "Î", altKey: true, shiftKey: true }],
+  ["deleteSelectedTrack", { key: "Backspace", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackMute", { key: "M", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
@@ -1309,10 +1312,15 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it("lists track duplication and cleanup in editing with both platform labels", () => {
+  it("lists track duplication, deletion and cleanup in editing with both platform labels", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "duplicateSelectedTrack")).toMatchObject({
       label: "選択トラックを複製", keysApple: ["⌥⇧D"], keysOther: ["Alt+Shift+D"],
+      modifier: false, shift: true, alt: true,
+    });
+    expect(editing?.items.find(item => item.id === "deleteSelectedTrack")).toMatchObject({
+      label: "選択トラックを削除", keys: ["backspace"],
+      keysApple: ["⌥⇧Backspace"], keysOther: ["Alt+Shift+Backspace"],
       modifier: false, shift: true, alt: true,
     });
     expect(editing?.items.find(item => item.id === "cleanEmptyTracks")).toMatchObject({
@@ -1500,14 +1508,15 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", "metaKey"],
     ["Win32", "ctrlKey"],
-  ] as const)("keeps track cleanup and other deletion shortcuts distinct on %s", (platform, modifier) => {
+  ] as const)("keeps track deletion, cleanup and other deletion shortcuts distinct on %s", (platform, modifier) => {
     const { actions, press, release } = setup({ platform });
     const key = "Backspace";
     const deleteSelected = vi.fn();
     const rippleDeleteSelected = vi.fn();
     const closeAllGaps = vi.fn();
     const cleanEmptyTracks = vi.fn();
-    Object.assign(actions, { deleteSelected, rippleDeleteSelected, closeAllGaps, cleanEmptyTracks });
+    const deleteSelectedTrack = vi.fn();
+    Object.assign(actions, { deleteSelected, rippleDeleteSelected, closeAllGaps, cleanEmptyTracks, deleteSelectedTrack });
     expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(closeAllGaps).toHaveBeenCalledOnce();
     expect(deleteSelected).not.toHaveBeenCalled();
@@ -1523,6 +1532,12 @@ describe("extended editor shortcuts", () => {
     expect(cleanEmptyTracks).not.toHaveBeenCalled();
     release(key);
     expect(press({ key, [modifier]: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(cleanEmptyTracks).toHaveBeenCalledOnce();
+    expect(press({ key: "Delete", altKey: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(deleteSelectedTrack).not.toHaveBeenCalled();
+    release(key);
+    expect(press({ key, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(deleteSelectedTrack).toHaveBeenCalledOnce();
     expect(cleanEmptyTracks).toHaveBeenCalledOnce();
     expect(deleteSelected).toHaveBeenCalledOnce();
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();

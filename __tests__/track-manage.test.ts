@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getNextTrackColor, type TimelineClip, type TimelineTrack } from "../lib/editor-context";
-import { countRemovableEmptyTracks, createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks } from "../lib/track-manage";
+import { countRemovableEmptyTracks, createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "../lib/track-manage";
 import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH } from "../lib/track-meta";
 
 function clip(id: string): TimelineClip {
@@ -191,6 +191,73 @@ describe("duplicateTrack", () => {
     const result = duplicateTrack(tracks, "missing");
     expect(result.duplicated).toBe(false);
     expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("removeTrackById", () => {
+  it.each(["video", "audio"] as const)("removes a %s track with clips without mutating the input", type => {
+    const target = track("target", type, { label: "削除対象", clips: [clip("c1")] });
+    const remaining = track("remaining", type);
+    const tracks = [target, remaining];
+    Object.freeze(tracks);
+
+    const result = removeTrackById(tracks, target.id);
+    expect(result).toEqual({
+      tracks: [remaining], removed: true, removedLabel: target.label, nextSelectedTrackId: remaining.id,
+    });
+    expect(result.tracks[0]).toBe(remaining);
+    expect(tracks).toEqual([target, remaining]);
+    expect(target.clips).toEqual([clip("c1")]);
+  });
+
+  it("selects the next track in visual order even when the sections are interleaved", () => {
+    const v1 = track("v1", "video");
+    const a1 = track("a1", "audio");
+    const v2 = track("v2", "video");
+    const tracks = [v1, a1, v2];
+
+    expect(removeTrackById(tracks, v1.id)).toMatchObject({ tracks: [a1, v2], nextSelectedTrackId: v2.id });
+    expect(removeTrackById(tracks, v2.id)).toMatchObject({ tracks: [v1, a1], nextSelectedTrackId: a1.id });
+  });
+
+  it("selects the previous visual track after deleting the last visual track", () => {
+    const audio = track("a1", "audio");
+    const bgm = track("b1", "bgm");
+    const video = track("v1", "video");
+
+    expect(removeTrackById([bgm, audio, video], audio.id)).toMatchObject({
+      tracks: [bgm, video], removed: true, nextSelectedTrackId: bgm.id,
+    });
+  });
+
+  it("keeps a locked track and returns its label and ID", () => {
+    const target = track("v1", "video", { label: "ロック中", isLocked: true });
+    const tracks = [target, track("v2", "video")];
+    const result = removeTrackById(tracks, target.id);
+
+    expect(result.tracks).toBe(tracks);
+    expect(result).toEqual({
+      tracks, removed: false, reason: "locked", removedLabel: target.label, nextSelectedTrackId: target.id,
+    });
+  });
+
+  it.each(["video", "audio", "bgm"] as const)("keeps the last %s track in its section", type => {
+    const target = track("target", type);
+    const tracks = [target, track("other", type === "video" ? "bgm" : "video")];
+    const result = removeTrackById(tracks, target.id);
+
+    expect(result.tracks).toBe(tracks);
+    expect(result).toEqual({
+      tracks, removed: false, reason: "last-in-section", removedLabel: target.label, nextSelectedTrackId: target.id,
+    });
+  });
+
+  it.each(["missing", "", null, undefined])("returns the original tracks for ID %j", id => {
+    const tracks = [track("v1", "video")];
+    const result = removeTrackById(tracks, id);
+
+    expect(result.tracks).toBe(tracks);
+    expect(result).toEqual({ tracks, removed: false, reason: "not-found", nextSelectedTrackId: null });
   });
 });
 

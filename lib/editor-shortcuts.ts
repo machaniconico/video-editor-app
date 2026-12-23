@@ -68,6 +68,7 @@ export interface EditorShortcutActions {
   addVideoTrack?: () => void;
   addAudioTrack?: () => void;
   duplicateSelectedTrack?: () => void;
+  deleteSelectedTrack?: () => void;
   toggleSelectedTrackMute?: () => void;
   toggleSelectedTrackSolo?: () => void;
   toggleSelectedTrackLock?: () => void;
@@ -259,6 +260,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),
+    binding("deleteSelectedTrack", "選択トラックを削除", ["Backspace"], false, true, true),
     binding("moveSelectedTrackUp", "選択トラックを上へ移動", ["ArrowUp"], true, false, true),
     binding("moveSelectedTrackDown", "選択トラックを下へ移動", ["ArrowDown"], true, false, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
