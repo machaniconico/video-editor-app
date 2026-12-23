@@ -647,6 +647,8 @@ const shortcuts = [
   ["toggleClipAudioFade", { key: "D", shiftKey: true }],
   ["toggleClipAutoDuck", { key: "∫", altKey: true }],
   ["toggleClipAutoDuck", { key: "b", altKey: true }],
+  ["cycleSelectedClipBlendMode", { key: "ı", altKey: true, shiftKey: true }],
+  ["cycleSelectedClipBlendMode", { key: "B", altKey: true, shiftKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["nestSelectedClips", { key: "©", altKey: true }],
@@ -2493,15 +2495,26 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "∫"],
-    ["Win32", "b"],
-    ["Linux", "b"],
-  ])("routes auto-duck once per press and keeps plain and shifted B independent on %s", (platform, key) => {
+    ["MacIntel", "∫", "ı"],
+    ["Win32", "b", "B"],
+    ["Linux", "b", "B"],
+  ])("keeps all four B shortcuts independent on %s", (platform, key, blendKey) => {
     const { actions, press, release } = setup({ platform });
     const toggleClipAutoDuck = vi.fn();
     const splitAllAtPlayhead = vi.fn();
     const toggleMusicPanel = vi.fn();
-    Object.assign(actions, { toggleClipAutoDuck, splitAllAtPlayhead, toggleMusicPanel });
+    const cycleSelectedClipBlendMode = vi.fn();
+    Object.assign(actions, { toggleClipAutoDuck, splitAllAtPlayhead, toggleMusicPanel, cycleSelectedClipBlendMode });
+
+    const blendChord = { key: blendKey, altKey: true, shiftKey: true };
+    expect(press(blendChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...blendChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(blendKey).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...blendChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(cycleSelectedClipBlendMode).toHaveBeenCalledOnce();
+    expect(toggleClipAutoDuck).not.toHaveBeenCalled();
+    expect(splitAllAtPlayhead).not.toHaveBeenCalled();
+    expect(toggleMusicPanel).not.toHaveBeenCalled();
 
     const chord = { key, altKey: true };
     expect(press(chord).preventDefault).toHaveBeenCalledOnce();
@@ -2519,6 +2532,7 @@ describe("extended editor shortcuts", () => {
     expect(splitAllAtPlayhead).toHaveBeenCalledOnce();
     expect(toggleMusicPanel).toHaveBeenCalledOnce();
     expect(toggleClipAutoDuck).toHaveBeenCalledOnce();
+    expect(cycleSelectedClipBlendMode).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -2770,6 +2784,9 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "toggleClipAutoDuck")).toMatchObject({
       label: "選択クリップのオートダッキングを切替", keysApple: ["⌥B"], keysOther: ["Alt+B"],
+    });
+    expect(items.find(item => item.id === "cycleSelectedClipBlendMode")).toMatchObject({
+      label: "選択クリップの合成モードを切替", keysApple: ["⌥⇧B"], keysOther: ["Alt+Shift+B"],
     });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({

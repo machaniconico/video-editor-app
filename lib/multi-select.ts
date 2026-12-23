@@ -1,5 +1,5 @@
 import { isTrackLocked } from "./track-lock";
-import type { TimelineClip, TimelineTrack, TransitionType } from "./editor-context";
+import { BLEND_MODE_LABELS, type BlendMode, type TimelineClip, type TimelineTrack, type TransitionType } from "./editor-context";
 import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
@@ -328,6 +328,49 @@ export function batchToggleTrackSelectionDefaultTransition(
       return { ...clip, transition: applied ? { ...defaultTransition } : undefined };
     }));
   return { ...result, applied, skippedLocked, skippedNonVideo };
+}
+
+export function batchCycleTrackSelectionBlendMode(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  blendMode?: BlendMode;
+  blendModeLabel?: string;
+  skippedLocked: number;
+  skippedNonVideo: number;
+  skippedCompound: number;
+} {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedNonVideo = 0;
+  let skippedCompound = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedNonVideo, skippedCompound };
+
+  const currentMode = firstClip.blendMode ?? "normal";
+  const currentIndex = BLEND_MODE_LABELS.findIndex(item => item.mode === currentMode);
+  const { mode, label } = BLEND_MODE_LABELS[(currentIndex + 1) % BLEND_MODE_LABELS.length];
+  const blendMode = mode === "normal" ? undefined : mode;
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, mode, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip) || clip.blendMode === blendMode) return clip;
+      return { ...clip, blendMode };
+    }));
+  return { ...result, blendMode: mode, blendModeLabel: label, skippedLocked, skippedNonVideo, skippedCompound };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

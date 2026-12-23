@@ -30,7 +30,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
+  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
@@ -2348,6 +2348,26 @@ export default function EditorScreen() {
       : `${result.count}件のクリップのトランジションを解除しました`, "success");
   }
 
+  function handleCycleSelectedClipBlendMode() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionBlendMode(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップは合成モードに対応していません");
+      else if (result.skippedNonVideo) showToast("合成モードは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionBlendMode(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `合成モード: ${result.blendModeLabel} (${result.count}件)`
+      : `合成モード: ${result.blendModeLabel}`, "success");
+  }
+
   function handleToggleClipAutoDuck() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2795,6 +2815,7 @@ export default function EditorScreen() {
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
+    cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,

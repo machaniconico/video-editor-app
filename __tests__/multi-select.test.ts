@@ -3,7 +3,8 @@ import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject
 import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
 import { flattenCompoundClips } from "../lib/compound-clips";
 import {
-  applyTrackSelection, batchAdjustTrackSelectionVolume, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
+  applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
+  batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
@@ -738,6 +739,90 @@ describe("batch default transition toggle", () => {
   });
 });
 
+describe("batch blend mode cycle", () => {
+  it.each([
+    [undefined, "multiply", "乗算", "multiply"],
+    ["normal", "multiply", "乗算", "multiply"],
+    ["exclusion", "normal", "通常", undefined],
+    ["invalid", "normal", "通常", undefined],
+  ] as const)("cycles %s to %s", (current, mode, label, storedMode) => {
+    const original = clip("selected", 0, { blendMode: current as TimelineClip["blendMode"] });
+    const rows = [row("video", original)];
+    const selection = new Map([["video", ids("selected")]]);
+
+    const result = batchCycleTrackSelectionBlendMode(rows, selection);
+
+    expect(result).toMatchObject({ count: 1, blendMode: mode, blendModeLabel: label, skippedLocked: 0, skippedNonVideo: 0 });
+    expect(result.tracks[0].clips[0].blendMode).toBe(storedMode);
+    expect(result.tracks[0].clips[0]).not.toBe(original);
+    expect(rows[0].clips[0]).toBe(original);
+    expect(original.blendMode).toBe(current);
+  });
+
+  it("uses track and clip order to synchronize selected video clips", () => {
+    const untouched = clip("untouched", 0, { blendMode: "exclusion" });
+    const first = clip("first", 1, { blendMode: "multiply" });
+    const second = clip("second", 2, { blendMode: "lighten" });
+    const third = clip("first", 0, { blendMode: "overlay" });
+    const rows = [row("video", untouched, first, second), { ...row("video", third), id: "upper" }];
+    const selection = new Map([["upper", ids("first")], ["video", ids("second", "first")]]);
+
+    const result = batchCycleTrackSelectionBlendMode(rows, selection);
+
+    expect(result).toMatchObject({ count: 3, blendMode: "screen", blendModeLabel: "スクリーン" });
+    expect(result.tracks.map(track => track.clips.map(item => item.blendMode)))
+      .toEqual([["exclusion", "screen", "screen"], ["screen"]]);
+    expect(result.tracks[0].clips[0]).toBe(untouched);
+    expect(rows[0].clips).toEqual([untouched, first, second]);
+    expect([first.blendMode, second.blendMode, third.blendMode]).toEqual(["multiply", "lighten", "overlay"]);
+  });
+
+  it("counts locked and non-video clips separately and skips stale IDs", () => {
+    const blocked = clip("same", 0, { blendMode: "exclusion" });
+    const rows = [
+      { ...row("video", blocked), id: "locked-video", isLocked: true },
+      row("audio", blocked),
+      row("bgm", blocked),
+      { ...row("audio", blocked), id: "locked-audio", isLocked: true },
+      row("video", clip("same")),
+    ];
+    const blockedSelection = new Map(rows.slice(0, -1).map(track => [track.id, ids("same", "missing")]));
+    const selection = new Map([...blockedSelection, ["video", ids("same")]]);
+
+    const result = batchCycleTrackSelectionBlendMode(rows, selection);
+
+    expect(result).toMatchObject({ count: 1, blendMode: "multiply", skippedLocked: 2, skippedNonVideo: 2 });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    const skipped = batchCycleTrackSelectionBlendMode(rows, blockedSelection);
+    expect(skipped).toEqual({ tracks: rows, count: 0, skippedLocked: 2, skippedNonVideo: 2, skippedCompound: 0 });
+    expect(skipped.tracks).toBe(rows);
+  });
+
+  it("skips compound clips and cycles from the first regular video clip", () => {
+    const compound = clip("group", 0, {
+      blendMode: "exclusion",
+      compound: { label: "group", clips: [clip("child")] },
+    });
+    const regular = clip("regular", 4, { blendMode: "multiply" });
+    const rows = [row("video", compound, regular)];
+
+    const compoundOnly = batchCycleTrackSelectionBlendMode(rows, new Map([["video", ids("group")]]));
+    expect(compoundOnly).toMatchObject({ count: 0, skippedCompound: 1 });
+    expect(compoundOnly.tracks).toBe(rows);
+
+    const mixed = batchCycleTrackSelectionBlendMode(rows, new Map([["video", ids("group", "regular")]]));
+    expect(mixed).toMatchObject({ count: 1, blendMode: "screen", skippedCompound: 1 });
+    expect(mixed.tracks[0].clips[0]).toBe(compound);
+    expect(mixed.tracks[0].clips[1].blendMode).toBe("screen");
+  });
+
+  it.each([new Map(), new Map([["video", ids("missing")]])])("preserves tracks for absent targets %s", selection => {
+    const result = batchCycleTrackSelectionBlendMode(tracks, selection);
+    expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedNonVideo: 0, skippedCompound: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
 describe("batch edits", () => {
   it("disables a mixed selection and removes the flag when enabling all", () => {
     const off = clip("off", 0, { isDisabled: true });
@@ -873,12 +958,19 @@ describe("batch edits", () => {
       updater: prev => applyTrackSelection(prev, selection, (subset, selected) => batchShiftClips(subset, selected, 0.5)).tracks });
     expect(shifted.past).toHaveLength(1);
     expect(shifted.currentProject?.tracks?.[1].clips[0].timelineOffset).toBe(2.5);
-    const deleted = editorReducer(shifted, { type: "UPDATE_TRACKS",
+    const blended = editorReducer(shifted, { type: "UPDATE_TRACKS",
+      updater: prev => batchCycleTrackSelectionBlendMode(prev, selection).tracks });
+    expect(blended.past).toHaveLength(2);
+    expect(blended.currentProject?.tracks?.[0].clips.map(item => item.blendMode)).toEqual(["multiply", "multiply"]);
+    const deleted = editorReducer(blended, { type: "UPDATE_TRACKS",
       updater: prev => applyTrackSelection(prev, selection, batchDeleteClips).tracks });
-    expect(deleted.past).toHaveLength(2);
+    expect(deleted.past).toHaveLength(3);
     const restored = editorReducer(deleted, { type: "UNDO" });
-    expect(restored.currentProject?.tracks).toEqual(shifted.currentProject?.tracks);
-    expect(editorReducer(restored, { type: "UNDO" }).currentProject?.tracks).toEqual(tracks);
+    expect(restored.currentProject?.tracks).toEqual(blended.currentProject?.tracks);
+    const unblended = editorReducer(restored, { type: "UNDO" });
+    expect(unblended.currentProject?.tracks).toEqual(shifted.currentProject?.tracks);
+    expect(editorReducer(unblended, { type: "UNDO" }).currentProject?.tracks).toEqual(tracks);
+    expect(editorReducer(unblended, { type: "REDO" }).currentProject?.tracks).toEqual(blended.currentProject?.tracks);
     expect(editorReducer(restored, { type: "REDO" }).currentProject?.tracks).toEqual(deleted.currentProject?.tracks);
   });
 });
