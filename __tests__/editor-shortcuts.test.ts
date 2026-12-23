@@ -625,6 +625,10 @@ const shortcuts = [
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
   ["rippleTrimEnd", { key: "W" }],
+  ["trimStartToPlayhead", { key: "q", altKey: true }],
+  ["trimStartToPlayhead", { key: "œ", altKey: true }],
+  ["trimEndToPlayhead", { key: "w", altKey: true }],
+  ["trimEndToPlayhead", { key: "∑", altKey: true }],
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
   ["toggleClipAudioFade", { key: "D", shiftKey: true }],
@@ -1587,6 +1591,24 @@ describe("extended editor shortcuts", () => {
     expect(deleteSelected).toHaveBeenCalledOnce();
     expect(rippleDeleteSelected).toHaveBeenCalledOnce();
     expect(closeAllGaps).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["MacIntel", "œ", "∑"],
+    ["Win32", "q", "w"],
+    ["Linux x86_64", "q", "w"],
+  ])("dispatches non-ripple and ripple trims separately on %s", (platform, altQ, altW) => {
+    const { press, actions } = setup({ platform });
+    const chords = [
+      ["trimStartToPlayhead", { key: altQ, altKey: true }],
+      ["trimEndToPlayhead", { key: altW, altKey: true }],
+      ["rippleTrimStart", { key: "q" }],
+      ["rippleTrimEnd", { key: "w" }],
+    ] as const;
+    const onShortcut = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => onShortcut(id) });
+    for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(onShortcut.mock.calls).toEqual(chords.map(([id]) => [id]));
   });
 
   it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {

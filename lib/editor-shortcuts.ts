@@ -97,6 +97,8 @@ export interface EditorShortcutActions {
   selectSameLabelColorClips?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
+  trimStartToPlayhead?: () => void;
+  trimEndToPlayhead?: () => void;
   addMarker?: () => void;
   deleteMarkerAtPlayhead?: () => void;
   addAdjustmentLayer?: () => void;
@@ -293,6 +295,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("joinThroughEdit", "分割点（スルーエディット）を結合", ["J"], true),
     binding("rippleTrimStart", "再生位置まで前方をリップルトリム", ["Q"]),
     binding("rippleTrimEnd", "再生位置まで後方をリップルトリム", ["W"]),
+    binding("trimStartToPlayhead", "再生位置まで前方をトリム（空白を残す）", ["Q"], false, false, true),
+    binding("trimEndToPlayhead", "再生位置まで後方をトリム（空白を残す）", ["W"], false, false, true),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),
@@ -480,7 +484,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "Î": "d", "∫": "b", "Ω": "z",
-    "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e",
+    "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",

@@ -113,7 +113,7 @@ import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/l
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { joinThroughEdit } from "@/lib/through-edit";
-import { rippleTrimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
+import { rippleTrimToPlayhead, trimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
@@ -1917,6 +1917,22 @@ export default function EditorScreen() {
     const duration = result.trimmedSec < 0.05 ? "0.05秒未満" : `${result.trimmedSec.toFixed(1)}秒`;
     showToast(`${side}を${duration}リップルトリムしました`, "success");
   };
+  const handleTrimToPlayhead = (direction: RippleTrimDirection) => {
+    const target = { trackId: selectedTrackId, clipId: selectedClipId };
+    const result = trimToPlayhead(tracks, currentPlaybackTime, direction, target);
+    if (result.tracks === tracks) {
+      switch (result.reason) {
+        case "locked_track": return showToast("トラックのロックを解除してからトリムしてください");
+        case "compound_clip": return showToast("複合クリップはこの操作でトリムできません");
+        case "too_short": return showToast("トリム後のクリップが短すぎます。再生位置を調整してください");
+        default: return showToast("再生位置をクリップの内側に移動してください");
+      }
+    }
+    setTracks(prev => prev === tracks ? result.tracks : trimToPlayhead(prev, currentPlaybackTime, direction, target).tracks, "separate");
+    void Haptics.selectionAsync();
+    const side = direction === "start" ? "前方" : "後方";
+    showToast(`${side}をトリムしました (-${result.trimmedSec.toFixed(2)}秒)`, "success");
+  };
   const handleCloseGaps = () => {
     const result = closeAllGaps(tracks);
     if (result.tracks === tracks) {
@@ -2717,6 +2733,8 @@ export default function EditorScreen() {
     joinThroughEdit: isFullscreenPreview ? undefined : handleJoinThroughEdit,
     rippleTrimStart: () => handleRippleTrimToPlayhead("start"),
     rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),
+    trimStartToPlayhead: isFullscreenPreview ? undefined : () => handleTrimToPlayhead("start"),
+    trimEndToPlayhead: isFullscreenPreview ? undefined : () => handleTrimToPlayhead("end"),
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;

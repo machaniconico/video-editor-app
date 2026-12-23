@@ -18,6 +18,8 @@ export type RippleTrimPlayheadResult = {
 
 const EPS = 1e-6;
 
+type TrimTarget = { trackId?: string | null; clipId?: string | null };
+
 function hasOverlap(clips: TimelineClip[]) {
   const ranges = clips.map(clip => ({ start: sanitizeClipTiming(clip).timelineOffset, end: clipEndTime(clip) }));
   ranges.sort((a, b) => a.start - b.start);
@@ -30,13 +32,10 @@ function hasOverlap(clips: TimelineClip[]) {
   return false;
 }
 
-export function rippleTrimToPlayhead(
-  tracks: TimelineTrack[], playheadSec: number, direction: RippleTrimDirection,
-  target?: { trackId?: string | null; clipId?: string | null },
-): RippleTrimPlayheadResult {
-  const unchanged = (reason: RippleTrimPlayheadReason): RippleTrimPlayheadResult =>
-    ({ tracks, reason, trimmedSec: 0 });
-  if (!Number.isFinite(playheadSec) || playheadSec < 0) return unchanged("no_target");
+function resolveTrimTarget(
+  tracks: TimelineTrack[], playheadSec: number, target?: TrimTarget,
+): { track: TimelineTrack; clip: TimelineClip } | "no_target" | "locked_track" | "compound_clip" {
+  if (!Number.isFinite(playheadSec) || playheadSec < 0) return "no_target";
 
   const crosses = (clip: TimelineClip) =>
     sanitizeClipTiming(clip).timelineOffset < playheadSec && playheadSec < clipEndTime(clip);
@@ -56,12 +55,23 @@ export function rippleTrimToPlayhead(
         break search;
       }
     }
-    if (!match) return unchanged("no_target");
   }
 
+  if (!match) return "no_target";
   const { track, clip } = match;
-  if (isTrackLocked(track)) return unchanged("locked_track");
-  if (clip.compound) return unchanged("compound_clip");
+  if (isTrackLocked(track)) return "locked_track";
+  if (clip.compound) return "compound_clip";
+  return match;
+}
+
+export function rippleTrimToPlayhead(
+  tracks: TimelineTrack[], playheadSec: number, direction: RippleTrimDirection, target?: TrimTarget,
+): RippleTrimPlayheadResult {
+  const unchanged = (reason: RippleTrimPlayheadReason): RippleTrimPlayheadResult =>
+    ({ tracks, reason, trimmedSec: 0 });
+  const match = resolveTrimTarget(tracks, playheadSec, target);
+  if (typeof match === "string") return unchanged(match);
+  const { track, clip } = match;
   if (hasOverlap(track.clips)) return unchanged("overlap_track");
 
   const split = splitTimelineClip(clip, playheadSec, () => [clip.id, clip.id]);
@@ -82,5 +92,31 @@ export function rippleTrimToPlayhead(
     tracks: tracks.map(row => row === track ? { ...row, clips } : row),
     reason: "trimmed", trimmedSec, nextPlayheadSec: fromStart ? timelineOffset : playheadSec,
     trackId: track.id, clipId: clip.id,
+  };
+}
+
+export function trimToPlayhead(
+  tracks: TimelineTrack[], playheadSec: number, direction: RippleTrimDirection, target?: TrimTarget,
+): RippleTrimPlayheadResult {
+  const unchanged = (reason: RippleTrimPlayheadReason): RippleTrimPlayheadResult =>
+    ({ tracks, reason, trimmedSec: 0 });
+  const match = resolveTrimTarget(tracks, playheadSec, target);
+  if (typeof match === "string") return unchanged(match);
+  const { track, clip } = match;
+
+  const split = splitTimelineClip(clip, playheadSec, () => [clip.id, clip.id]);
+  if (!split) return unchanged("too_short");
+  const updated = direction === "start" ? split[1] : split[0];
+  if (clipEndTime(updated) - sanitizeClipTiming(updated).timelineOffset < MIN_SPLIT_SEGMENT) {
+    return unchanged("too_short");
+  }
+
+  const trimmedSec = direction === "start"
+    ? playheadSec - sanitizeClipTiming(clip).timelineOffset
+    : clipEndTime(clip) - playheadSec;
+  const clips = track.clips.map(other => other === clip ? updated : other);
+  return {
+    tracks: tracks.map(row => row === track ? { ...row, clips } : row),
+    reason: "trimmed", trimmedSec, nextPlayheadSec: playheadSec, trackId: track.id, clipId: clip.id,
   };
 }
