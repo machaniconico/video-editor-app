@@ -99,6 +99,8 @@ export interface EditorShortcutActions {
   rippleTrimEnd?: () => void;
   trimStartToPlayhead?: () => void;
   trimEndToPlayhead?: () => void;
+  extendClipStartToPlayhead?: () => void;
+  extendClipEndToPlayhead?: () => void;
   addMarker?: () => void;
   deleteMarkerAtPlayhead?: () => void;
   addAdjustmentLayer?: () => void;
@@ -297,6 +299,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("rippleTrimEnd", "再生位置まで後方をリップルトリム", ["W"]),
     binding("trimStartToPlayhead", "再生位置まで前方をトリム（空白を残す）", ["Q"], false, false, true),
     binding("trimEndToPlayhead", "再生位置まで後方をトリム（空白を残す）", ["W"], false, false, true),
+    binding("extendClipStartToPlayhead", "選択クリップの先頭を再生位置まで延長", ["Q"], false, true),
+    binding("extendClipEndToPlayhead", "選択クリップの末尾を再生位置まで延長", ["W"], false, true),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),

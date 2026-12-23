@@ -1,8 +1,9 @@
 import type { TimelineClip, TimelineTrack } from "./editor-context";
 import { MIN_SPLIT_SEGMENT } from "./split-all-tracks";
-import { clipEndTime, sanitizeClipTiming, splitTimelineClip } from "./timeline-seek";
+import { clipEndTime, sanitizeClipTiming, sanitizeSourceTime, splitTimelineClip } from "./timeline-seek";
 import { resolveSelectedClip } from "./timeline-slip";
 import { isTrackLocked } from "./track-lock";
+import { trackSection } from "./track-meta";
 
 export type RippleTrimDirection = "start" | "end";
 export type RippleTrimPlayheadReason =
@@ -12,6 +13,17 @@ export type RippleTrimPlayheadResult = {
   reason: RippleTrimPlayheadReason;
   trimmedSec: number;
   nextPlayheadSec?: number;
+  trackId?: string;
+  clipId?: string;
+};
+export type ExtendEditReason =
+  | "extended" | "no_target" | "locked_track" | "compound_clip" | "unsupported"
+  | "not_outside" | "no_handle" | "blocked_by_neighbor";
+export type ExtendEditResult = {
+  tracks: TimelineTrack[];
+  reason: ExtendEditReason;
+  extendedSec: number;
+  clamped: boolean;
   trackId?: string;
   clipId?: string;
 };
@@ -118,5 +130,81 @@ export function trimToPlayhead(
   return {
     tracks: tracks.map(row => row === track ? { ...row, clips } : row),
     reason: "trimmed", trimmedSec, nextPlayheadSec: playheadSec, trackId: track.id, clipId: clip.id,
+  };
+}
+
+function extensionNeighborLimit(
+  track: TimelineTrack, clip: TimelineClip, edge: number, fromStart: boolean,
+): number {
+  if (trackSection(track.type) !== "video") return Infinity;
+
+  let limit = fromStart ? edge : Infinity;
+  for (const other of track.clips) {
+    if (other === clip) continue;
+    const start = sanitizeClipTiming(other).timelineOffset;
+    const end = clipEndTime(other);
+    if (start < edge - EPS && end > edge + EPS) return 0;
+    if (fromStart && end <= edge + EPS) limit = Math.min(limit, edge - end);
+    if (!fromStart && start >= edge - EPS) limit = Math.min(limit, start - edge);
+  }
+  return Math.max(0, limit);
+}
+
+function shiftKeyframes<T extends { time: number }>(keyframes: T[], delta: number): T[] {
+  return keyframes.map(keyframe => ({ ...keyframe, time: keyframe.time + delta }));
+}
+
+export function extendEditToPlayhead(
+  tracks: TimelineTrack[], playheadSec: number, direction: RippleTrimDirection, target?: TrimTarget,
+): ExtendEditResult {
+  const unchanged = (reason: ExtendEditReason): ExtendEditResult =>
+    ({ tracks, reason, extendedSec: 0, clamped: false });
+  if (!Number.isFinite(playheadSec) || playheadSec < 0) return unchanged("no_target");
+  const match = resolveSelectedClip(tracks, target?.clipId, target?.trackId);
+  if (!match) return unchanged("no_target");
+  const { track, clip } = match;
+  if (isTrackLocked(track)) return unchanged("locked_track");
+  if (clip.compound) return unchanged("compound_clip");
+  const rampPoints = Array.isArray(clip.speedRamp) ? clip.speedRamp : clip.speedRamp?.points;
+  if (rampPoints?.length || clip.freezeFrameAt !== undefined) return unchanged("unsupported");
+
+  const { timelineOffset: clipStart, trimStart, trimEnd, speed } = sanitizeClipTiming(clip);
+  const duration = sanitizeSourceTime(clip.duration);
+  const fromStart = direction === "start";
+  const edge = fromStart ? clipStart : clipEndTime(clip);
+  if (fromStart ? playheadSec >= edge - EPS : playheadSec <= edge + EPS) return unchanged("not_outside");
+  const requestedDelta = fromStart ? edge - playheadSec : playheadSec - edge;
+
+  const extendLowerSourceEdge = fromStart !== Boolean(clip.isReversed);
+  const maxByHandle = (extendLowerSourceEdge ? trimStart : Math.max(0, duration - trimEnd)) / speed;
+  const maxByNeighbor = extensionNeighborLimit(track, clip, edge, fromStart);
+  const actualDelta = Math.min(requestedDelta, maxByHandle, maxByNeighbor, fromStart ? clipStart : Infinity);
+  if (actualDelta <= EPS) {
+    return unchanged(maxByNeighbor <= EPS && maxByHandle > EPS ? "blocked_by_neighbor" : "no_handle");
+  }
+
+  const sourceDelta = actualDelta * speed;
+  const updated: TimelineClip = {
+    ...clip,
+    timelineOffset: fromStart ? Math.max(0, clipStart - actualDelta) : clipStart,
+    trimStart: extendLowerSourceEdge ? Math.max(0, trimStart - sourceDelta) : trimStart,
+    trimEnd: extendLowerSourceEdge ? trimEnd : Math.min(duration, trimEnd + sourceDelta),
+  };
+  if (fromStart) {
+    // Keep existing keyframes at the same absolute timeline positions.
+    if (clip.keyframes) updated.keyframes = shiftKeyframes(clip.keyframes, actualDelta);
+    if (clip.volumeKeyframes) updated.volumeKeyframes = shiftKeyframes(clip.volumeKeyframes, actualDelta);
+    if (clip.masks) {
+      updated.masks = clip.masks.map(mask => mask.keyframes
+        ? { ...mask, keyframes: shiftKeyframes(mask.keyframes, actualDelta) }
+        : mask);
+    }
+  }
+
+  const clips = track.clips.map(other => other === clip ? updated : other);
+  return {
+    tracks: tracks.map(row => row === track ? { ...row, clips } : row),
+    reason: "extended", extendedSec: actualDelta, clamped: actualDelta < requestedDelta - EPS,
+    trackId: track.id, clipId: clip.id,
   };
 }

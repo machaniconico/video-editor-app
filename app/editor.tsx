@@ -113,7 +113,7 @@ import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/l
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { joinThroughEdit } from "@/lib/through-edit";
-import { rippleTrimToPlayhead, trimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
+import { extendEditToPlayhead, rippleTrimToPlayhead, trimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
 import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
@@ -1933,6 +1933,29 @@ export default function EditorScreen() {
     const side = direction === "start" ? "前方" : "後方";
     showToast(`${side}をトリムしました (-${result.trimmedSec.toFixed(2)}秒)`, "success");
   };
+  const handleExtendEditToPlayhead = (direction: RippleTrimDirection) => {
+    const result = extendEditToPlayhead(tracks, currentPlaybackTime, direction, {
+      trackId: selectedTrackId, clipId: selectedClipId,
+    });
+    if (result.tracks === tracks) {
+      switch (result.reason) {
+        case "no_target": return showToast("延長するクリップを選択してください");
+        case "locked_track": return showToast("トラックのロックを解除してから延長してください");
+        case "compound_clip": return showToast("複合クリップはこの操作で延長できません");
+        case "unsupported": return showToast("速度ランプ・フリーズフレームは延長できません");
+        case "not_outside": return showToast(direction === "start"
+          ? "再生位置をクリップの先頭より左へ移動してください"
+          : "再生位置をクリップの末尾より右へ移動してください");
+        case "blocked_by_neighbor": return showToast("隣接クリップがあるため延長できません");
+        case "no_handle": return showToast("これ以上延長できる素材余白がありません");
+      }
+      return;
+    }
+    setTracks(result.tracks, "separate");
+    void Haptics.selectionAsync();
+    const side = direction === "start" ? "先頭" : "末尾";
+    showToast(`${side}を延長しました (+${result.extendedSec.toFixed(2)}秒${result.clamped ? "・上限まで" : ""})`, "success");
+  };
   const handleCloseGaps = () => {
     const result = closeAllGaps(tracks);
     if (result.tracks === tracks) {
@@ -2735,6 +2758,8 @@ export default function EditorScreen() {
     rippleTrimEnd: () => handleRippleTrimToPlayhead("end"),
     trimStartToPlayhead: isFullscreenPreview ? undefined : () => handleTrimToPlayhead("start"),
     trimEndToPlayhead: isFullscreenPreview ? undefined : () => handleTrimToPlayhead("end"),
+    extendClipStartToPlayhead: isFullscreenPreview ? undefined : () => handleExtendEditToPlayhead("start"),
+    extendClipEndToPlayhead: isFullscreenPreview ? undefined : () => handleExtendEditToPlayhead("end"),
     splitAtPlayhead: selected && !isTrackLocked(selected.track) ? () => {
       const next = splitClipAtPlayhead(tracks, selected.track.id, selected.clip.id, currentPlaybackTime);
       if (next === tracks) return;

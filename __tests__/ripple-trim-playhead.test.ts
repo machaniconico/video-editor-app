@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { rippleTrimToPlayhead, trimToPlayhead } from "../lib/ripple-trim-playhead";
+import { extendEditToPlayhead, rippleTrimToPlayhead, trimToPlayhead } from "../lib/ripple-trim-playhead";
 import { clipEndTime } from "../lib/timeline-seek";
 
 function clip(id: string, timelineOffset = 2): TimelineClip {
@@ -176,5 +176,165 @@ describe("trimToPlayhead", () => {
     expect(result).toMatchObject({ reason: "trimmed", clipId: "main" });
     expect(result.tracks[0].clips[0]).toBe(other);
     expect(clipEndTime(result.tracks[0].clips[1])).toBe(4);
+  });
+});
+
+describe("extendEditToPlayhead", () => {
+  const target = { trackId: "v", clipId: "main" };
+
+  it.each([
+    { direction: "start", playhead: 1.5, speed: 1, reversed: false, offset: 1.5, start: 0.5, end: 7, edge: 8, delta: 0.5 },
+    { direction: "end", playhead: 9.5, speed: 1, reversed: false, offset: 2, start: 1, end: 8.5, edge: 9.5, delta: 1.5 },
+    { direction: "start", playhead: 1.75, speed: 2, reversed: false, offset: 1.75, start: 0.5, end: 7, edge: 5, delta: 0.25 },
+    { direction: "end", playhead: 6, speed: 2, reversed: false, offset: 2, start: 1, end: 9, edge: 6, delta: 1 },
+    { direction: "start", playhead: 0, speed: 2, reversed: true, offset: 0, start: 1, end: 11, edge: 5, delta: 2 },
+    { direction: "end", playhead: 5.25, speed: 2, reversed: true, offset: 2, start: 0.5, end: 7, edge: 5.25, delta: 0.25 },
+  ] as const)("extends $direction at speed $speed, reversed=$reversed", ({
+    direction, playhead, speed, reversed, offset, start, end, edge, delta,
+  }) => {
+    const source = { ...clip("main"), speed, isReversed: reversed };
+    const result = extendEditToPlayhead([track("v", [source])], playhead, direction, target);
+    expect(result).toMatchObject({ reason: "extended", extendedSec: delta, clamped: false, ...target });
+    const updated = result.tracks[0].clips[0];
+    expect(updated).toMatchObject({ timelineOffset: offset, trimStart: start, trimEnd: end, speed, isReversed: reversed });
+    expect(clipEndTime(updated)).toBe(edge);
+  });
+
+  it.each([
+    { direction: "start", playhead: 0, reversed: false, duration: 20, start: 0, end: 7 },
+    { direction: "end", playhead: 11, reversed: false, duration: 8, start: 1, end: 8 },
+    { direction: "start", playhead: 0, reversed: true, duration: 8, start: 1, end: 8 },
+    { direction: "end", playhead: 11, reversed: true, duration: 20, start: 0, end: 7 },
+  ] as const)("clamps $direction to the available handle, reversed=$reversed", ({
+    direction, playhead, reversed, duration, start, end,
+  }) => {
+    const source = { ...clip("main"), duration, isReversed: reversed };
+    const result = extendEditToPlayhead([track("v", [source])], playhead, direction, target);
+    expect(result).toMatchObject({ reason: "extended", extendedSec: 1, clamped: true });
+    expect(result.tracks[0].clips[0]).toMatchObject({ trimStart: start, trimEnd: end });
+    const exhausted = extendEditToPlayhead(result.tracks, playhead, direction, target);
+    expect(exhausted).toMatchObject({ reason: "no_handle", extendedSec: 0, clamped: false });
+    expect(exhausted.tracks).toBe(result.tracks);
+  });
+
+  it.each([
+    { direction: "start", playhead: 0, neighborOffset: 0, neighborTrimEnd: 2.5, boundary: 1.5 },
+    { direction: "end", playhead: 11, neighborOffset: 8.5, neighborTrimEnd: 7, boundary: 8.5 },
+  ] as const)("extends $direction to a video neighbor and blocks further extension there", ({
+    direction, playhead, neighborOffset, neighborTrimEnd, boundary,
+  }) => {
+    const neighbor = { ...clip("neighbor", neighborOffset), trimEnd: neighborTrimEnd };
+    const unrelated = clip("unrelated", 19);
+    const tracks = [track("v", [unrelated, clip("main"), neighbor])];
+    const result = extendEditToPlayhead(tracks, playhead, direction, target);
+    expect(result).toMatchObject({ reason: "extended", extendedSec: 0.5, clamped: true });
+    const [first, updated, last] = result.tracks[0].clips;
+    expect(first).toBe(unrelated);
+    expect(last).toBe(neighbor);
+    expect(direction === "start" ? updated.timelineOffset : clipEndTime(updated)).toBe(boundary);
+    const blocked = extendEditToPlayhead(result.tracks, playhead, direction, target);
+    expect(blocked).toMatchObject({ reason: "blocked_by_neighbor", extendedSec: 0, clamped: false });
+    expect(blocked.tracks).toBe(result.tracks);
+  });
+
+  it.each([
+    ["start", 1.5, 1.5],
+    ["end", 9, 7.5],
+  ] as const)("blocks a $direction extension when a video neighbor spans the edited edge", (direction, playhead, offset) => {
+    const tracks = [track("v", [clip("main"), clip("overlapping", offset)])];
+    const result = extendEditToPlayhead(tracks, playhead, direction, target);
+    expect(result.reason).toBe("blocked_by_neighbor");
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("allows video extension past an unrelated overlap on the other side of the clip", () => {
+    const tracks = [track("v", [clip("main"), clip("overlapping", 7.5)])];
+    expect(extendEditToPlayhead(tracks, 1.5, "start", target)).toMatchObject({
+      reason: "extended", extendedSec: 0.5, clamped: false,
+    });
+  });
+
+  it.each(["audio", "bgm"] as const)("allows extensions to overlap neighbors on %s tracks", type => {
+    const tracks = [track("v", [clip("main"), clip("neighbor", 7.5)], type)];
+    const result = extendEditToPlayhead(tracks, 10, "end", target);
+    expect(result).toMatchObject({ reason: "extended", extendedSec: 2, clamped: false });
+    expect(clipEndTime(result.tracks[0].clips[0])).toBe(10);
+    expect(result.tracks[0].clips[1]).toBe(tracks[0].clips[1]);
+  });
+
+  it.each(["start", "end"] as const)("preserves keyframe positions on the timeline when extending the %s", direction => {
+    const geometry = { x: 10, y: 20, width: 50, height: 60, rotation: 5 };
+    const source: TimelineClip = {
+      ...clip("main"), speed: 2, isReversed: true,
+      keyframes: [{ id: "kf", time: 0, property: "x", value: 10, easing: "linear" }],
+      volumeKeyframes: [{ time: 1, volume: 0.5, easing: "ease-out" }],
+      masks: [
+        { ...geometry, id: "mask", shape: "rectangle", inverted: false, feather: 0,
+          keyframes: [{ ...geometry, id: "mk", time: 2, easing: "ease-in" }] },
+        { ...geometry, id: "static", shape: "ellipse", inverted: true, feather: 0 },
+      ],
+    };
+    const otherTrack = track("audio", [clip("main")], "audio");
+    const tracks = [otherTrack, track("v", [source])];
+    const original = structuredClone(tracks);
+    const result = extendEditToPlayhead(tracks, direction === "start" ? 1.75 : 5.25, direction, target);
+    const updated = result.tracks[1].clips[0];
+    const shift = direction === "start" ? 0.25 : 0;
+    expect(updated).toMatchObject({
+      keyframes: [{ ...source.keyframes![0], time: shift }],
+      volumeKeyframes: [{ ...source.volumeKeyframes![0], time: 1 + shift }],
+      masks: [{ keyframes: [{ ...source.masks![0].keyframes![0], time: 2 + shift }] }, source.masks![1]],
+    });
+    expect(result).toMatchObject({ reason: "extended", extendedSec: 0.25, ...target });
+    expect(result.tracks[0]).toBe(otherTrack);
+    expect(updated).not.toBe(source);
+    if (direction === "start") {
+      expect(updated.keyframes).not.toBe(source.keyframes);
+      expect(updated.volumeKeyframes).not.toBe(source.volumeKeyframes);
+      expect(updated.masks?.[0].keyframes).not.toBe(source.masks?.[0].keyframes);
+    } else {
+      expect(updated.keyframes).toBe(source.keyframes);
+      expect(updated.volumeKeyframes).toBe(source.volumeKeyframes);
+      expect(updated.masks).toBe(source.masks);
+    }
+    expect(tracks).toEqual(original);
+  });
+
+  it.each([
+    { video: { ...track("v"), isLocked: true }, reason: "locked_track" },
+    { video: track("v", [{ ...clip("main"), compound: { label: "Group", clips: [clip("child")] } }]), reason: "compound_clip" },
+    { video: track("v", [{ ...clip("main"), speedRamp: { preset: "custom", points: [{ position: 0, speed: 2 }] } }]), reason: "unsupported" },
+    { video: track("v", [{ ...clip("main"), freezeFrameAt: 0 }]), reason: "unsupported" },
+  ])("rejects $reason without falling back to another clip", ({ video, reason }) => {
+    const tracks = [video, track("a", [clip("main")], "audio")];
+    const result = extendEditToPlayhead(tracks, 1.5, "start", target);
+    expect(result).toMatchObject({ reason, extendedSec: 0, clamped: false });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it.each([
+    ["start", 2], ["start", 2 - 0.0000005], ["start", 4], ["start", 9],
+    ["end", 8], ["end", 8 + 0.0000005], ["end", 4], ["end", 1],
+  ] as const)("rejects %s when the playhead at %s is on the edge or the wrong side", (direction, time) => {
+    const tracks = [track("v")];
+    const result = extendEditToPlayhead(tracks, time, direction, target);
+    expect(result.reason).toBe("not_outside");
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it.each([NaN, Infinity, -1])("rejects invalid playhead time %s", time => {
+    const tracks = [track("v")];
+    const result = extendEditToPlayhead(tracks, time, "start", target);
+    expect(result.reason).toBe("no_target");
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("requires a resolvable selection", () => {
+    const tracks = [track("v"), track("a", [clip("main")], "audio")];
+    for (const selection of [undefined, { clipId: "missing" }, { clipId: "main" }]) {
+      const result = extendEditToPlayhead(tracks, 1.5, "start", selection);
+      expect(result.reason).toBe("no_target");
+      expect(result.tracks).toBe(tracks);
+    }
   });
 });
