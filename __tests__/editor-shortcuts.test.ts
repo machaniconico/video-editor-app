@@ -461,6 +461,8 @@ const shortcuts = [
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
   ["toggleClipAudioFade", { key: "D", shiftKey: true }],
+  ["toggleClipAutoDuck", { key: "∫", altKey: true }],
+  ["toggleClipAutoDuck", { key: "b", altKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["nestSelectedClips", { key: "©", altKey: true }],
@@ -1950,6 +1952,35 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["MacIntel", "∫"],
+    ["Win32", "b"],
+    ["Linux", "b"],
+  ])("routes auto-duck once per press and keeps plain and shifted B independent on %s", (platform, key) => {
+    const { actions, press, release } = setup({ platform });
+    const toggleClipAutoDuck = vi.fn();
+    const splitAllAtPlayhead = vi.fn();
+    const toggleMusicPanel = vi.fn();
+    Object.assign(actions, { toggleClipAutoDuck, splitAllAtPlayhead, toggleMusicPanel });
+
+    const chord = { key, altKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(key).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(toggleClipAutoDuck).toHaveBeenCalledOnce();
+    expect(splitAllAtPlayhead).not.toHaveBeenCalled();
+    expect(toggleMusicPanel).not.toHaveBeenCalled();
+
+    expect(press({ key: "b" }).preventDefault).toHaveBeenCalledOnce();
+    release("b");
+    expect(press({ key: "B", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    release("B");
+    expect(splitAllAtPlayhead).toHaveBeenCalledOnce();
+    expect(toggleMusicPanel).toHaveBeenCalledOnce();
+    expect(toggleClipAutoDuck).toHaveBeenCalledOnce();
+  });
+
+  it.each([
     ["rollEditFrameBackward", "≤", ",", false],
     ["rollEditFrameForward", "≥", ".", false],
     ["rollEditCoarseBackward", "¯", "<", true],
@@ -2132,6 +2163,9 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "toggleClipAudioFade")).toMatchObject({
       label: "選択クリップの音声フェードを切替", keysApple: ["⇧D"], keysOther: ["Shift+D"],
+    });
+    expect(items.find(item => item.id === "toggleClipAutoDuck")).toMatchObject({
+      label: "選択クリップのオートダッキングを切替", keysApple: ["⌥B"], keysOther: ["Alt+B"],
     });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({

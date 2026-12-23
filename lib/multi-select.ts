@@ -220,7 +220,7 @@ export type ClipFlipAxis = "horizontal" | "vertical";
 
 function batchToggleTrackSelectionFlag(
   tracks: Tracks, selection: TrackSelection,
-  field: "isFlippedH" | "isFlippedV" | "isStabilized", category: "transform" | "effects",
+  field: "isFlippedH" | "isFlippedV" | "isStabilized" | "autoDuck", category: "transform" | "effects" | "audio",
 ) {
   let hasEditable = false;
   let nextValue = false;
@@ -282,6 +282,19 @@ export function batchToggleTrackSelectionStabilize(
 } {
   const { nextValue: nextStabilized, ...result } = batchToggleTrackSelectionFlag(tracks, selection, "isStabilized", "effects");
   return { ...result, nextStabilized };
+}
+
+export function batchToggleTrackSelectionAutoDuck(
+  tracks: readonly TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  updatedCount: number;
+  nextAutoDuck: boolean;
+  skippedLockedCount: number;
+  skippedUnsupportedCount: number;
+} {
+  const { nextValue: nextAutoDuck, ...result } = batchToggleTrackSelectionFlag(tracks, selection, "autoDuck", "audio");
+  return { ...result, nextAutoDuck };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

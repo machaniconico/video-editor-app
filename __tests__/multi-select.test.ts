@@ -6,7 +6,8 @@ import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchDeleteClips, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
-  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
+  batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectEditableClipsOnTracks,
@@ -577,6 +578,65 @@ describe("batch clip stabilization", () => {
     const skipped = batchToggleTrackSelectionStabilize(rows, selection);
     expect(skipped).toMatchObject({ updatedCount: 0, nextStabilized: false, skippedLockedCount: 2, skippedUnsupportedCount: 3 });
     expect(skipped.tracks).toBe(rows);
+  });
+});
+
+describe("batch clip auto-duck", () => {
+  it.each(["video", "audio", "bgm"] as const)("toggles a single selected %s clip on and off", type => {
+    const selected = clip("selected");
+    const unselected = clip("unselected");
+    const rows = [row(type, selected, unselected)];
+    const selection = new Map([[type, ids("selected")]]);
+
+    const enabled = batchToggleTrackSelectionAutoDuck(rows, selection);
+    expect(enabled).toMatchObject({ updatedCount: 1, nextAutoDuck: true, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
+    expect(enabled.tracks[0].clips[0]).toEqual({ ...selected, autoDuck: true });
+
+    const disabled = batchToggleTrackSelectionAutoDuck(enabled.tracks, selection);
+    expect(disabled).toMatchObject({ updatedCount: 1, nextAutoDuck: false });
+    expect(disabled.tracks[0].clips[0]).toEqual({ ...selected, autoDuck: false });
+    expect(disabled.tracks[0].clips[1]).toBe(unselected);
+    expect(selected.autoDuck).toBeUndefined();
+  });
+
+  it("turns a mixed selection on across tracks, then turns it all off", () => {
+    const enabledClip = clip("same", 0, { autoDuck: true });
+    const rows = [
+      row("video", enabledClip, clip("off", 0, { autoDuck: false })),
+      row("audio", clip("same")),
+      row("bgm", clip("music")),
+    ];
+    const selection = new Map([["video", ids("same", "off")], ["audio", ids("same")], ["bgm", ids("music")]]);
+
+    const enabled = batchToggleTrackSelectionAutoDuck(rows, selection);
+    expect(enabled).toMatchObject({ updatedCount: 3, nextAutoDuck: true });
+    expect(enabled.tracks.flatMap(track => track.clips.map(item => item.autoDuck))).toEqual([true, true, true, true]);
+    expect(enabled.tracks[0].clips[0]).toBe(enabledClip);
+
+    const disabled = batchToggleTrackSelectionAutoDuck(enabled.tracks, selection);
+    expect(disabled).toMatchObject({ updatedCount: 4, nextAutoDuck: false });
+    expect(disabled.tracks.flatMap(track => track.clips.map(item => item.autoDuck))).toEqual([false, false, false, false]);
+  });
+
+  it("excludes locked and compound clips from the toggle and preserves identity when all are skipped", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      row("video", clip("selected", 0, { autoDuck: true }), compound),
+      { ...row("audio", clip("locked")), isLocked: true },
+    ];
+    const selection = new Map([["video", ids("selected", "group")], ["audio", ids("locked")]]);
+
+    const result = batchToggleTrackSelectionAutoDuck(rows, selection);
+    expect(result).toMatchObject({ updatedCount: 1, nextAutoDuck: false, skippedLockedCount: 1, skippedUnsupportedCount: 1 });
+    expect(result.tracks[0].clips[0].autoDuck).toBe(false);
+    expect(result.tracks[0].clips[1]).toBe(compound);
+    expect(result.tracks[1]).toBe(rows[1]);
+
+    selection.set("video", ids("group"));
+    const skipped = batchToggleTrackSelectionAutoDuck(rows, selection);
+    expect(skipped).toMatchObject({ updatedCount: 0, nextAutoDuck: false, skippedLockedCount: 1, skippedUnsupportedCount: 1 });
+    expect(skipped.tracks).toBe(rows);
+    expect(batchToggleTrackSelectionAutoDuck(rows, new Map()).tracks).toBe(rows);
   });
 });
 

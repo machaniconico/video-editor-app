@@ -32,7 +32,7 @@ import {
   batchAdjustTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
-  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
+  batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionStabilize, pruneSelection,
   selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
@@ -2137,6 +2137,25 @@ export default function EditorScreen() {
     showToast(`${prefix}手ブレ補正を${result.nextStabilized ? "オン" : "オフ"}にしました`, "success");
   }
 
+  function handleToggleClipAutoDuck() {
+    if (!activeSelection?.size) return;
+    const targets = activeSelection;
+    const result = batchToggleTrackSelectionAutoDuck(tracks, targets);
+    const { updatedCount, skippedLockedCount, skippedUnsupportedCount } = result;
+    if (!updatedCount) {
+      if (skippedLockedCount && !skippedUnsupportedCount) {
+        showToast("トラックがロックされています");
+      } else if (skippedUnsupportedCount) {
+        showToast("複合クリップにはオートダッキングを設定できません");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : batchToggleTrackSelectionAutoDuck(prev, targets).tracks, "separate");
+    void Haptics.selectionAsync();
+    const prefix = updatedCount > 1 ? `${updatedCount}件の` : "";
+    showToast(`${prefix}オートダッキングを${result.nextAutoDuck ? "オン" : "オフ"}にしました`, "success");
+  }
+
   function handleToggleClipReverse() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2502,6 +2521,7 @@ export default function EditorScreen() {
     toggleClipMute: handleToggleClipMute,
     toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
     toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
+    toggleClipAutoDuck: !isFullscreenPreview && activeSelection?.size ? handleToggleClipAutoDuck : undefined,
     nudgeClipVolumeUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeCoarseUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_COARSE_STEP),
