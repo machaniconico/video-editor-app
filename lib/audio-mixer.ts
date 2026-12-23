@@ -113,6 +113,55 @@ export function stepTrackPan(
   return { tracks: nextTracks, changed: true, pan: target, trackLabel };
 }
 
+export type TrackVolumeDirection = "up" | "down";
+
+export type StepTrackVolumeResult = {
+  tracks: TimelineTrack[];
+  changed: boolean;
+  volume: number;
+  trackLabel?: string;
+  reason?: "not-found" | "unsupported" | "unchanged";
+};
+
+export function stepTrackVolume(
+  tracks: TimelineTrack[],
+  trackId: string | null | undefined,
+  direction: TrackVolumeDirection,
+): StepTrackVolumeResult {
+  const track = tracks.find(item => item.id === trackId);
+  if (!track) return { tracks, changed: false, volume: 1, reason: "not-found" };
+  const trackLabel = track.label;
+  if (!isMixerTrack(track)) return { tracks, changed: false, volume: 1, trackLabel, reason: "unsupported" };
+
+  const current = snapMixerValue(clampTrackVolume(track.volume));
+  const step = direction === "up" ? TRACK_VOLUME_STEP : -TRACK_VOLUME_STEP;
+  const target = snapMixerValue(clampTrackVolume(current + step));
+  const nextTracks = updateTrackMixer(tracks, track.id, { volume: target });
+  if (nextTracks === tracks) return { tracks, changed: false, volume: current, trackLabel, reason: "unchanged" };
+  return { tracks: nextTracks, changed: true, volume: target, trackLabel };
+}
+
+export type ResetTrackMixerResult = {
+  tracks: TimelineTrack[];
+  changed: boolean;
+  trackLabel?: string;
+  reason?: "not-found" | "unsupported" | "unchanged";
+};
+
+export function resetTrackMixer(
+  tracks: TimelineTrack[],
+  trackId: string | null | undefined,
+): ResetTrackMixerResult {
+  const track = tracks.find(item => item.id === trackId);
+  if (!track) return { tracks, changed: false, reason: "not-found" };
+  const trackLabel = track.label;
+  if (!isMixerTrack(track)) return { tracks, changed: false, trackLabel, reason: "unsupported" };
+
+  const nextTracks = updateTrackMixer(tracks, track.id, { volume: 1, pan: 0, isMuted: false, isSolo: false });
+  if (nextTracks === tracks) return { tracks, changed: false, trackLabel, reason: "unchanged" };
+  return { tracks: nextTracks, changed: true, trackLabel };
+}
+
 /** Whether the track differs from the mixer's neutral state (100%, not muted, not solo). */
 export function isTrackMixerModified(track: TimelineTrack): boolean {
   return normalizeTrackPan(track.pan) !== 0 || track.volume !== 1 || track.isMuted || track.isSolo;

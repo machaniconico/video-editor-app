@@ -79,6 +79,9 @@ export interface EditorShortcutActions {
   panSelectedTrackLeft?: () => void;
   panSelectedTrackRight?: () => void;
   resetSelectedTrackPan?: () => void;
+  trackVolumeUp?: () => void;
+  trackVolumeDown?: () => void;
+  resetSelectedTrackMixer?: () => void;
   toggleSelectedTrackLock?: () => void;
   toggleSelectedTrackVisibility?: () => void;
   soloExclusiveSelectedTrack?: () => void;
@@ -287,6 +290,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("panSelectedTrackLeft", "選択トラックのパンを左へ10%", [","], false, true, true),
     binding("panSelectedTrackRight", "選択トラックのパンを右へ10%", ["."], false, true, true),
     binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
+    binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
+    binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),
+    binding("resetSelectedTrackMixer", "選択トラックのミキサーをリセット", ["R"], false, true, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
     binding("toggleSelectedTrackVisibility", "選択トラックの表示／非表示切替", ["V"], false, true, true),
     binding("soloExclusiveSelectedTrack", "選択トラックのみソロ（排他）", ["S"], true, false, true),
@@ -489,7 +495,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "Î": "d", "∫": "b", "Ω": "z",
     "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w",
-    "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
+    "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "…": ";", "æ": "'",

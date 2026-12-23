@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   isTrackAudible,
   resetAllTrackMixers,
+  resetTrackMixer,
+  stepTrackVolume,
   updateTrackMixer,
   volumeToDbLabel,
 } from "../lib/audio-mixer";
@@ -54,6 +56,108 @@ describe("updateTrackMixer", () => {
     let drift = [track("a", { volume: 0 })];
     for (let i = 0; i < 3; i += 1) drift = updateTrackMixer(drift, "a", { volume: drift[0].volume + 0.1 });
     expect(drift[0].volume).toBe(0.3);
+  });
+});
+
+describe("stepTrackVolume", () => {
+  it.each([
+    ["up", 0.6],
+    ["down", 0.4],
+  ] as const)("steps %s by 10 percentage points without mutating the input", (direction, volume) => {
+    const target = Object.freeze(track("a", { volume: 0.5, pan: 0.3, isMuted: true, isSolo: true }));
+    const other = track("b", { volume: 0.8 });
+    const tracks = [target, other];
+    Object.freeze(tracks);
+
+    const result = stepTrackVolume(tracks, "a", direction);
+
+    expect(result).toEqual({ tracks: [{ ...target, volume }, other], changed: true, volume, trackLabel: "a" });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks[1]).toBe(other);
+  });
+
+  it.each([
+    ["up", 0.96, 1],
+    ["down", 0.04, 0],
+  ] as const)("clamps %s to the limit and leaves further presses unchanged", (direction, input, limit) => {
+    const result = stepTrackVolume([track("a", { volume: input })], "a", direction);
+    expect(result).toMatchObject({ changed: true, volume: limit, tracks: [{ volume: limit }] });
+
+    const atLimit = stepTrackVolume(result.tracks, "a", direction);
+    expect(atLimit).toEqual({ tracks: result.tracks, changed: false, volume: limit, trackLabel: "a", reason: "unchanged" });
+    expect(atLimit.tracks).toBe(result.tracks);
+  });
+
+  it("snaps both directions through repeated steps", () => {
+    let tracks = [track("a", { volume: 0.03 })];
+    for (const volume of [0.13, 0.23, 0.33, 0.43]) {
+      const result = stepTrackVolume(tracks, "a", "up");
+      expect(result.volume).toBe(volume);
+      expect(result.tracks[0].volume).toBe(volume);
+      tracks = result.tracks;
+    }
+    for (const volume of [0.33, 0.23, 0.13, 0.03]) {
+      const result = stepTrackVolume(tracks, "a", "down");
+      expect(result.volume).toBe(volume);
+      expect(result.tracks[0].volume).toBe(volume);
+      tracks = result.tracks;
+    }
+  });
+
+  it.each([NaN, Infinity, -Infinity])("starts at unity when the stored volume is %s", input => {
+    const tracks = [track("a", { volume: input })];
+    expect(stepTrackVolume(tracks, "a", "up")).toMatchObject({ changed: true, volume: 1, tracks: [{ volume: 1 }] });
+    expect(stepTrackVolume(tracks, "a", "down")).toMatchObject({ changed: true, volume: 0.9, tracks: [{ volume: 0.9 }] });
+  });
+
+  it.each(["missing", null, undefined])("returns not-found for track ID %s", id => {
+    const tracks = [track("a")];
+    const result = stepTrackVolume(tracks, id, "up");
+    expect(result).toEqual({ tracks, changed: false, volume: 1, reason: "not-found" });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("rejects non-mixer tracks", () => {
+    const tracks = [track("a", { type: "adjustment" as TimelineTrack["type"], volume: 0.5 })];
+    const result = stepTrackVolume(tracks, "a", "up");
+    expect(result).toEqual({ tracks, changed: false, volume: 1, trackLabel: "a", reason: "unsupported" });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("resetTrackMixer", () => {
+  it("restores all mixer controls for just the target and removes its pan property", () => {
+    const target = Object.freeze(track("a", { volume: 0.4, pan: -0.7, isMuted: true, isSolo: true, isLocked: true }));
+    const other = track("b", { volume: 0.6, pan: 0.3, isSolo: true });
+    const tracks = [target, other];
+    Object.freeze(tracks);
+
+    const result = resetTrackMixer(tracks, "a");
+
+    expect(result).toEqual({ tracks: [track("a", { isLocked: true }), other], changed: true, trackLabel: "a" });
+    expect(result.tracks[0]).not.toHaveProperty("pan");
+    expect(result.tracks[1]).toBe(other);
+  });
+
+  it("reuses the input when the mixer is already neutral", () => {
+    const tracks = [track("a")];
+    const result = resetTrackMixer(tracks, "a");
+    expect(result).toEqual({ tracks, changed: false, trackLabel: "a", reason: "unchanged" });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it.each(["missing", null, undefined])("returns not-found for track ID %s", id => {
+    const tracks = [track("a")];
+    const result = resetTrackMixer(tracks, id);
+    expect(result).toEqual({ tracks, changed: false, reason: "not-found" });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("rejects non-mixer tracks", () => {
+    const tracks = [track("a", { type: "adjustment" as TimelineTrack["type"], volume: 0.5, isMuted: true })];
+    const result = resetTrackMixer(tracks, "a");
+    expect(result).toEqual({ tracks, changed: false, trackLabel: "a", reason: "unsupported" });
+    expect(result.tracks).toBe(tracks);
   });
 });
 

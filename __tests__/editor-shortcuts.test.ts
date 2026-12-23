@@ -596,6 +596,10 @@ const shortcuts = [
   ["panSelectedTrackLeft", { key: ",", altKey: true, shiftKey: true }],
   ["panSelectedTrackRight", { key: ".", altKey: true, shiftKey: true }],
   ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
+  ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
+  ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
+  ["resetSelectedTrackMixer", { key: "R", altKey: true, shiftKey: true }],
+  ["resetSelectedTrackMixer", { key: "‰", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackVisibility", { key: "V", altKey: true, shiftKey: true }],
   ["soloExclusiveSelectedTrack", { key: "ß", metaKey: true, altKey: true }],
@@ -1850,6 +1854,44 @@ describe("extended editor shortcuts", () => {
         }
       }
     });
+
+  it.each([
+    ["MacIntel", "‰", "®"],
+    ["Win32", "R", "r"],
+  ])("keeps volume and mixer reset distinct from track selection, frame seek and clip actions on %s",
+    (platform, mixerResetKey, speedResetKey) => {
+      const { actions, press } = setup({ platform });
+      const chords = [
+        ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
+        ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
+        ["resetSelectedTrackMixer", { key: mixerResetKey, altKey: true, shiftKey: true }],
+        ["selectPrevTrack", { key: "PageUp", altKey: true }],
+        ["selectNextTrack", { key: "PageDown", altKey: true }],
+        ["stepFiveFramesBackward", { key: "PageUp", shiftKey: true }],
+        ["stepFiveFramesForward", { key: "PageDown", shiftKey: true }],
+        ["toggleClipReverse", { key: "R", shiftKey: true }],
+        ["resetClipSpeed", { key: speedResetKey, altKey: true }],
+      ] as const;
+      const run = vi.fn();
+      for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+
+      for (const [id, chord] of chords) {
+        expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+        expect(run.mock.calls).toEqual([[id]]);
+        run.mockClear();
+      }
+    });
+
+  it.each([
+    ["trackVolumeUp", "選択トラックの音量を10%上げる", "PgUp"],
+    ["trackVolumeDown", "選択トラックの音量を10%下げる", "PgDn"],
+    ["resetSelectedTrackMixer", "選択トラックのミキサーをリセット", "R"],
+  ])("displays %s in editing for both platforms", (id, label, key) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌥⇧${key}`], keysOther: [`Alt+Shift+${key}`],
+    });
+  });
 
   it.each(["MacIntel", "Win32"])("handles JIS Alt+Shift+Digit0 and its release on %s", platform => {
     const { actions, press, release } = setup({ platform });

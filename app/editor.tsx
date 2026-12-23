@@ -121,7 +121,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { panToSpokenLabel, stepTrackPan, type TrackPanAction } from "@/lib/audio-mixer";
+import { panToSpokenLabel, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -2537,6 +2537,48 @@ export default function EditorScreen() {
     showToast(`${result.trackLabel} パン: ${panToSpokenLabel(result.pan)}`, "success");
   }
 
+  function handleStepSelectedTrackVolume(direction: "up" | "down") {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = resolveActiveTrackId(
+      tracks,
+      selection?.size === 1 ? selection.keys().next().value : selected?.track.id,
+      selectedTrackId,
+    );
+    const result = stepTrackVolume(tracks, trackId, direction);
+    if (!result.changed) {
+      if (result.reason === "not-found") return showToast("トラックを選択してください");
+      if (result.reason === "unsupported") return showToast("このトラックは音量調整に対応していません");
+      if (result.reason === "unchanged") {
+        showToast(direction === "up" ? "トラック音量はすでに最大 (100%) です" : "トラック音量はすでに最小 (0%) です");
+      }
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : stepTrackVolume(prev, trackId, direction).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.trackLabel} 音量: ${Math.round(result.volume * 100)}% (${volumeToDbLabel(result.volume)})`, "success");
+  }
+
+  function handleResetSelectedTrackMixer() {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = resolveActiveTrackId(
+      tracks,
+      selection?.size === 1 ? selection.keys().next().value : selected?.track.id,
+      selectedTrackId,
+    );
+    const result = resetTrackMixer(tracks, trackId);
+    if (!result.changed) {
+      if (result.reason === "not-found") return showToast("トラックを選択してください");
+      if (result.reason === "unsupported") return showToast("このトラックはミキサーリセットに対応していません");
+      if (result.reason === "unchanged") showToast("トラックのミキサーはすでに初期状態です");
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : resetTrackMixer(prev, trackId).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.trackLabel} のミキサーをリセットしました`, "success");
+  }
+
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
     const targetTrackIds = resolveTargetTrackIds(tracks, selection, selected?.track.id, selectedTrackId);
     if (!targetTrackIds) return showToast("トラックまたはクリップを選択してください");
@@ -2665,6 +2707,9 @@ export default function EditorScreen() {
     panSelectedTrackLeft: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("left"),
     panSelectedTrackRight: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("right"),
     resetSelectedTrackPan: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("reset"),
+    trackVolumeUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up"),
+    trackVolumeDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down"),
+    resetSelectedTrackMixer: isFullscreenPreview ? undefined : handleResetSelectedTrackMixer,
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),
     toggleMuteOtherTracks: isFullscreenPreview ? undefined : () => handleTrackMix("muteOthers"),
     toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),
