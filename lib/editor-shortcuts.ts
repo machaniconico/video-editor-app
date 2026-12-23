@@ -11,6 +11,9 @@ export interface EditorShortcutActions {
   jumpWorkAreaOut?: () => void;
   jumpSelectedClipStart?: () => void;
   jumpSelectedClipEnd?: () => void;
+  copySelectedClips?: () => void;
+  cutSelectedClips?: () => void;
+  pasteClipsAtPlayhead?: () => void;
   copyClipAttributes?: () => void;
   pasteClipAttributes?: () => void;
   resetClipAttributes?: () => void;
@@ -219,6 +222,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [
+    binding("copySelectedClips", "選択クリップをコピー", ["C"], true),
+    binding("cutSelectedClips", "選択クリップを切り取り", ["X"], true),
+    binding("pasteClipsAtPlayhead", "再生位置にクリップをペースト", ["V"], true),
     binding("copyClipAttributes", "選択クリップの属性をコピー", ["C"], true, true),
     binding("pasteClipAttributes", "コピーした属性をペースト", ["V"], true, true),
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
@@ -496,6 +502,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     const target = event.target as HTMLElement | null;
     if (target !== win.document.body && target !== win.document.documentElement) return;
     if (target?.isContentEditable || hasVisibleDialog(win)) return;
+    if (item.id === "copySelectedClips" && win.getSelection?.()?.toString()) return;
 
     const actions = getActions();
     if (!actions) return;

@@ -24,6 +24,7 @@ import {
   resetAttributesOnTracks, resetSelectionAttributes, supportsAttribute,
   type AttributeCategory, type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
+import { copySelectedClips, cutSelectedClips, pasteClipsAtPlayhead, type ClipClipboardPayload } from "@/lib/clip-clipboard";
 import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
@@ -254,6 +255,7 @@ export default function EditorScreen() {
   const trimEnd = panelClip.trimEnd ?? project?.trimEnd ?? 0;
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [copiedAttributes, setCopiedAttributes] = useState<CopiedClipAttributes | null>(null);
+  const [clipClipboard, setClipClipboard] = useState<ClipClipboardPayload | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [selection, setSelection] = useState<TrackSelection | null>(null);
@@ -1959,6 +1961,55 @@ export default function EditorScreen() {
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
 
+  function handleCopySelectedClips() {
+    const payload = copySelectedClips(tracks, activeSelection);
+    if (!payload) {
+      showToast("コピーするクリップを選択してください");
+      return;
+    }
+    setClipClipboard(payload);
+    void Haptics.selectionAsync();
+    showToast(`${payload.entries.length}件のクリップをコピーしました`, "success");
+  }
+
+  function handleCutSelectedClips() {
+    const result = cutSelectedClips(tracks, activeSelection);
+    if (!result.cutCount) {
+      showToast(result.skippedLockedCount > 0
+        ? "ロック中のトラックのクリップは切り取れません"
+        : "切り取るクリップを選択してください");
+      return;
+    }
+    setClipClipboard(result.clipboard);
+    setTracks(prev => prev === tracks ? result.tracks : cutSelectedClips(prev, activeSelection).tracks, "separate");
+    setSelection(null);
+    selectClip(null, result.tracks, resolveActiveTrackId(result.tracks, selected?.track.id, selectedTrackId));
+    void Haptics.selectionAsync();
+    showToast(`${result.cutCount}件のクリップを切り取りました`, "success");
+  }
+
+  function handlePasteClipsAtPlayhead() {
+    if (!clipClipboard?.entries.length) {
+      showToast("クリップボードが空です");
+      return;
+    }
+    const preferredTrackId = resolveActiveTrackId(tracks, selected?.track.id, selectedTrackId);
+    // Keep the selected IDs stable if the reducer reapplies the paste to sanitized tracks.
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const makeId = (index: number) => `clip_${stamp}_${index}`;
+    const paste = (rows: TimelineTrack[]) => pasteClipsAtPlayhead(rows, clipClipboard, currentPlaybackTime, preferredTrackId, makeId);
+    const result = paste(tracks);
+    if (!result.pastedCount) {
+      showToast("ペースト先のアンロック済みトラックがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : paste(prev).tracks, "separate");
+    setSelection(result.pastedCount === 1 ? null : result.pastedSelection);
+    if (result.firstPasted) selectClip(result.firstPasted.clipId, result.tracks, result.firstPasted.trackId);
+    void Haptics.selectionAsync();
+    showToast(`${result.pastedCount}件のクリップをペーストしました`, "success");
+  }
+
   function handleSelectSameLabelColorFromSelection() {
     if (!activeSelection?.size) return showToast("クリップを選択してください");
 
@@ -2454,6 +2505,9 @@ export default function EditorScreen() {
   }
 
   shortcutActions.current = project ? {
+    copySelectedClips: isFullscreenPreview ? undefined : handleCopySelectedClips,
+    cutSelectedClips: isFullscreenPreview ? undefined : handleCutSelectedClips,
+    pasteClipsAtPlayhead: isFullscreenPreview ? undefined : handlePasteClipsAtPlayhead,
     copyClipAttributes: isFullscreenPreview ? undefined : handleCopyAttributes,
     pasteClipAttributes: isFullscreenPreview ? undefined : handleOpenPasteAttributes,
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,

@@ -149,7 +149,12 @@ describe("modal Escape during IME composition", () => {
   });
 });
 
-function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
+function setup({ platform = "MacIntel", canUndo = true, canRedo = true, getSelection }: {
+  platform?: string;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  getSelection?: () => { toString(): string } | null;
+} = {}) {
   const body = { isContentEditable: false };
   const documentElement = { isContentEditable: false };
   const dialogs: { getClientRects: () => unknown[]; visibility: string }[] = [];
@@ -157,6 +162,7 @@ function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
   const win = {
     navigator: { platform },
     document: { body, documentElement, querySelectorAll: () => dialogs },
+    getSelection,
     getComputedStyle: (el: { visibility: string }) => ({ visibility: el.visibility }),
     addEventListener: (type: string, fn: (e: KeyboardEvent) => void) => {
       listeners.set(type, fn);
@@ -532,6 +538,12 @@ const shortcuts = [
   ["jumpSelectedClipEnd", { key: "}", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["markSelection", { key: "X", shiftKey: true }],
+  ["copySelectedClips", { key: "c", metaKey: true }],
+  ["copySelectedClips", { key: "c", ctrlKey: true }],
+  ["cutSelectedClips", { key: "x", metaKey: true }],
+  ["cutSelectedClips", { key: "x", ctrlKey: true }],
+  ["pasteClipsAtPlayhead", { key: "v", metaKey: true }],
+  ["pasteClipsAtPlayhead", { key: "v", ctrlKey: true }],
   ["copyClipAttributes", { key: "C", metaKey: true, shiftKey: true }],
   ["copyClipAttributes", { key: "C", ctrlKey: true, shiftKey: true }],
   ["pasteClipAttributes", { key: "V", metaKey: true, shiftKey: true }],
@@ -708,6 +720,28 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+  ] as const)("lets the browser copy selected text on %s", (platform, modifier) => {
+    let selectedText = "selected text";
+    const { press, actions } = setup({ platform, getSelection: () => ({ toString: () => selectedText }) });
+    const copySelectedClips = vi.fn();
+    const copyClipAttributes = vi.fn();
+    Object.assign(actions, { copySelectedClips, copyClipAttributes });
+
+    const chord = { key: "c", [modifier]: true };
+    expect(press(chord).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(copySelectedClips).not.toHaveBeenCalled();
+    expect(press({ ...chord, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(copyClipAttributes).toHaveBeenCalledOnce();
+
+    selectedText = "";
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(copySelectedClips).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["Home", "selectFirstClip", "先頭のクリップを選択"],
     ["End", "selectLastClip", "末尾のクリップを選択"],
