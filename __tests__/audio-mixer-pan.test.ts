@@ -186,6 +186,70 @@ describe("updateTrackMixer と pan (AP-J-03〜06)", () => {
   });
 });
 
+describe("stepTrackPan", () => {
+  const { stepTrackPan } = mixerModule;
+
+  it.each([["left", -0.1], ["right", 0.1]] as const)("steps %s by 10%% on the selected track", (action, pan) => {
+    const tracks = [track("a", { isLocked: true, volume: 0.6, isMuted: true }), track("b")];
+    const result = stepTrackPan(tracks, "a", action);
+
+    expect(result).toEqual({
+      tracks: [{ ...tracks[0], pan }, tracks[1]],
+      changed: true, pan, trackLabel: "a",
+    });
+    expect(result.tracks[1]).toBe(tracks[1]);
+    expect(tracks[0]).not.toHaveProperty("pan");
+  });
+
+  it.each([["left", -0.95, -1], ["right", 0.95, 1]] as const)("clamps %s at the edge", (action, current, limit) => {
+    const result = stepTrackPan([track("a", { pan: current })], "a", action);
+    expect(result.changed).toBe(true);
+    expect(result.pan).toBe(limit);
+    expect(result.tracks[0]?.pan).toBe(limit);
+
+    const unchanged = stepTrackPan(result.tracks, "a", action);
+    expect(unchanged).toEqual({ tracks: result.tracks, changed: false, pan: limit, trackLabel: "a", reason: "unchanged" });
+    expect(unchanged.tracks).toBe(result.tracks);
+  });
+
+  it.each([["left", 1, -1], ["right", -1, 1]] as const)("repeatedly steps %s without rounding drift", (action, start, end) => {
+    let tracks = [track("a", { pan: start })];
+    for (let percent = 90; percent >= -100; percent -= 10) {
+      const expected = (percent === 0 ? 0 : percent * start) / 100;
+      const result = stepTrackPan(tracks, "a", action);
+      expect(result.changed).toBe(true);
+      expect(result.pan).toBe(expected);
+      expect(result.tracks[0]?.pan).toBe(expected === 0 ? undefined : expected);
+      tracks = result.tracks;
+    }
+    expect(tracks[0]?.pan).toBe(end);
+  });
+
+  it("removes the pan property on reset and preserves identity at center", () => {
+    const result = stepTrackPan([track("a", { pan: 0.3 })], "a", "reset");
+    expect(result).toEqual({ tracks: [track("a")], changed: true, pan: 0, trackLabel: "a" });
+    expect(result.tracks[0]).not.toHaveProperty("pan");
+
+    const unchanged = stepTrackPan(result.tracks, "a", "reset");
+    expect(unchanged).toEqual({ tracks: result.tracks, changed: false, pan: 0, trackLabel: "a", reason: "unchanged" });
+    expect(unchanged.tracks).toBe(result.tracks);
+  });
+
+  it.each(["missing", null, undefined])("reports not-found for track id %j", trackId => {
+    const tracks = [track("a")];
+    const result = stepTrackPan(tracks, trackId, "right");
+    expect(result).toEqual({ tracks, changed: false, pan: 0, reason: "not-found" });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("reports unsupported for an adjustment track", () => {
+    const tracks = [track("adjustment", { type: "adjustment" })];
+    const result = stepTrackPan(tracks, "adjustment", "right");
+    expect(result).toEqual({ tracks, changed: false, pan: 0, trackLabel: "adjustment", reason: "unsupported" });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
 describe("isTrackMixerModified / resetAllTrackMixers と pan (AP-J-07〜08)", () => {
   it("AP-J-07 isTrackMixerModified: pan ≠ 0 だけで true、0 と undefined は false", () => {
     expect(isTrackMixerModified(track("a"))).toBe(false);

@@ -593,6 +593,9 @@ const shortcuts = [
   ["deleteSelectedTrack", { key: "Backspace", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackMute", { key: "M", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
+  ["panSelectedTrackLeft", { key: ",", altKey: true, shiftKey: true }],
+  ["panSelectedTrackRight", { key: ".", altKey: true, shiftKey: true }],
+  ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackVisibility", { key: "V", altKey: true, shiftKey: true }],
   ["soloExclusiveSelectedTrack", { key: "ß", metaKey: true, altKey: true }],
@@ -1780,6 +1783,77 @@ describe("extended editor shortcuts", () => {
       label: "再生位置の音量キーフレームを追加／削除", keysApple: ["⌥⇧K"], keysOther: ["Alt+Shift+K"],
       modifier: false, shift: true, alt: true,
     });
+  });
+
+  it.each([
+    ["MacIntel", "¯", "˘", "‚", "≤", "≥", "º"],
+    ["Win32", "<", ">", ")", ",", ".", "0"],
+  ])("keeps pan shortcuts distinct from swap, speed, label and zoom on %s",
+    (platform, panLeft, panRight, panReset, swapPrev, swapNext, clearLabel) => {
+      const { actions, press, release } = setup({ platform });
+      const handlers = {
+        panSelectedTrackLeft: vi.fn(), panSelectedTrackRight: vi.fn(), resetSelectedTrackPan: vi.fn(),
+        swapClipPrev: vi.fn(), swapClipNext: vi.fn(), decreaseClipSpeed: vi.fn(), increaseClipSpeed: vi.fn(),
+        clearClipLabelColor: vi.fn(), resetTimelineZoom: vi.fn(),
+      };
+      Object.assign(actions, handlers);
+      const chords = [
+        ["panSelectedTrackLeft", { key: panLeft, altKey: true, shiftKey: true }],
+        ["panSelectedTrackRight", { key: panRight, altKey: true, shiftKey: true }],
+        ["resetSelectedTrackPan", { key: panReset, altKey: true, shiftKey: true }],
+        ["swapClipPrev", { key: swapPrev, altKey: true }],
+        ["swapClipNext", { key: swapNext, altKey: true }],
+        ["decreaseClipSpeed", { key: "<", shiftKey: true }],
+        ["increaseClipSpeed", { key: ">", shiftKey: true }],
+        ["clearClipLabelColor", { key: clearLabel, altKey: true }],
+        ["resetTimelineZoom", { key: "0" }],
+      ] as const;
+
+      for (const [id, chord] of chords) {
+        expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+        const repeat = { ...chord, repeat: true };
+        expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+        release(chord.key);
+        expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+        for (const [name, handler] of Object.entries(handlers)) {
+          expect(handler).toHaveBeenCalledTimes(name === id ? 1 : 0);
+          handler.mockClear();
+        }
+      }
+    });
+
+  it.each(["MacIntel", "Win32"])("handles JIS Alt+Shift+Digit0 and its release on %s", platform => {
+    const { actions, press, release } = setup({ platform });
+    const resetSelectedTrackPan = vi.fn();
+    Object.assign(actions, { resetSelectedTrackPan });
+    const chord = { key: "Unidentified", code: "Digit0", altKey: true, shiftKey: true };
+
+    expect(press({ ...chord, altKey: false }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, shiftKey: false }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, code: "Digit9" }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, key: "0" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release(chord.key, chord.code);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(resetSelectedTrackPan).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps QWERTZ and Nordic Alt+Shift+Digit0 distinct from pan reset on Win32", () => {
+    const { actions, press, release } = setup({ platform: "Win32" });
+    const nudgeClipVolumeCoarseUp = vi.fn();
+    const resetSelectedTrackPan = vi.fn();
+    Object.assign(actions, { nudgeClipVolumeCoarseUp, resetSelectedTrackPan });
+    const chord = { code: "Digit0", altKey: true, shiftKey: true };
+
+    expect(press({ ...chord, key: "=" }).preventDefault).toHaveBeenCalledOnce();
+    expect(nudgeClipVolumeCoarseUp).toHaveBeenCalledOnce();
+    expect(resetSelectedTrackPan).not.toHaveBeenCalled();
+    release("=", chord.code);
+
+    expect(press({ ...chord, key: "Unidentified" }).preventDefault).toHaveBeenCalledOnce();
+    expect(resetSelectedTrackPan).toHaveBeenCalledOnce();
+    expect(nudgeClipVolumeCoarseUp).toHaveBeenCalledOnce();
   });
 
   it.each(["MacIntel", "Win32"])("keeps mixer actions distinct from resets and track toggles on %s", platform => {

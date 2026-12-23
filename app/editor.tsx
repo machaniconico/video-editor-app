@@ -121,6 +121,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
+import { panToSpokenLabel, stepTrackPan, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -2470,6 +2471,33 @@ export default function EditorScreen() {
     showToast(message + note, "success");
   }
 
+  function handleStepSelectedTrackPan(action: TrackPanAction) {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = resolveActiveTrackId(
+      tracks,
+      selection?.size === 1 ? selection.keys().next().value : selected?.track.id,
+      selectedTrackId,
+    );
+    const result = stepTrackPan(tracks, trackId, action);
+    if (!result.changed) {
+      if (result.reason === "not-found") return showToast("トラックを選択してください");
+      if (result.reason === "unsupported") return showToast("このトラックはパン調整に対応していません");
+      if (result.reason === "unchanged") {
+        const message = {
+          reset: "パンはすでに中央です",
+          left: "パンはすでに左端 (L100) です",
+          right: "パンはすでに右端 (R100) です",
+        }[action];
+        showToast(message);
+      }
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : stepTrackPan(prev, trackId, action).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.trackLabel} パン: ${panToSpokenLabel(result.pan)}`, "success");
+  }
+
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
     const targetTrackIds = resolveTargetTrackIds(tracks, selection, selected?.track.id, selectedTrackId);
     if (!targetTrackIds) return showToast("トラックまたはクリップを選択してください");
@@ -2595,6 +2623,9 @@ export default function EditorScreen() {
     cleanEmptyTracks: isFullscreenPreview ? undefined : handleCleanEmptyTracks,
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
+    panSelectedTrackLeft: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("left"),
+    panSelectedTrackRight: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("right"),
+    resetSelectedTrackPan: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("reset"),
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),
     toggleMuteOtherTracks: isFullscreenPreview ? undefined : () => handleTrackMix("muteOthers"),
     toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),

@@ -84,6 +84,35 @@ export function updateTrackMixer(
   return tracks.map((item, i) => (i === index ? next : item));
 }
 
+export type TrackPanAction = "left" | "right" | "reset";
+
+export type StepTrackPanResult = {
+  tracks: TimelineTrack[];
+  changed: boolean;
+  pan: number;
+  trackLabel?: string;
+  reason?: "not-found" | "unsupported" | "unchanged";
+};
+
+export function stepTrackPan(
+  tracks: TimelineTrack[],
+  trackId: string | null | undefined,
+  action: TrackPanAction,
+): StepTrackPanResult {
+  const track = tracks.find(item => item.id === trackId);
+  if (!track) return { tracks, changed: false, pan: 0, reason: "not-found" };
+  const trackLabel = track.label;
+  if (!isMixerTrack(track)) return { tracks, changed: false, pan: 0, trackLabel, reason: "unsupported" };
+
+  const current = normalizeTrackPan(track.pan);
+  const target = action === "reset"
+    ? 0
+    : normalizeTrackPan(current + (action === "left" ? -TRACK_PAN_STEP : TRACK_PAN_STEP));
+  const nextTracks = updateTrackMixer(tracks, track.id, { pan: target });
+  if (nextTracks === tracks) return { tracks, changed: false, pan: current, trackLabel, reason: "unchanged" };
+  return { tracks: nextTracks, changed: true, pan: target, trackLabel };
+}
+
 /** Whether the track differs from the mixer's neutral state (100%, not muted, not solo). */
 export function isTrackMixerModified(track: TimelineTrack): boolean {
   return normalizeTrackPan(track.pan) !== 0 || track.volume !== 1 || track.isMuted || track.isSolo;

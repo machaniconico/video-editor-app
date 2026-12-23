@@ -76,6 +76,9 @@ export interface EditorShortcutActions {
   deleteSelectedTrack?: () => void;
   toggleSelectedTrackMute?: () => void;
   toggleSelectedTrackSolo?: () => void;
+  panSelectedTrackLeft?: () => void;
+  panSelectedTrackRight?: () => void;
+  resetSelectedTrackPan?: () => void;
   toggleSelectedTrackLock?: () => void;
   toggleSelectedTrackVisibility?: () => void;
   soloExclusiveSelectedTrack?: () => void;
@@ -277,6 +280,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("moveSelectedTrackDown", "選択トラックを下へ移動", ["ArrowDown"], true, false, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
+    binding("panSelectedTrackLeft", "選択トラックのパンを左へ10%", [","], false, true, true),
+    binding("panSelectedTrackRight", "選択トラックのパンを右へ10%", ["."], false, true, true),
+    binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
     binding("toggleSelectedTrackVisibility", "選択トラックの表示／非表示切替", ["V"], false, true, true),
     binding("soloExclusiveSelectedTrack", "選択トラックのみソロ（排他）", ["S"], true, false, true),
@@ -451,7 +457,7 @@ export function suppressComposingEscapeKeyup(win: Window): () => void {
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
 const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">"]);
-const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"]]);
+const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"], [")", "0"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
 
@@ -480,13 +486,16 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "…": ";", "æ": "'",
     "≠": "=", "–": "-", "±": "=", "—": "-",
-    "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
+    "º": "0", "‚": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };
   // JIS keyboards can report "=" for Shift on the physical minus key.
   const isJisMinus = (event: KeyboardEvent) => !isApple && event.code === "Minus" && event.key === "=";
   const shortcutKey = (event: KeyboardEvent) => {
     if (event.altKey && isJisMinus(event)) return "-";
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
+    // Shift+0 can report an unidentified key on JIS or a bound symbol on other layouts.
+    if (event.altKey && event.shiftKey && event.code === "Digit0" &&
+      (event.key === "0" || event.key === ")" || event.key === "Unidentified" || event.key === "")) return "0";
     const key = event.key.toLowerCase();
     return event.altKey && event.shiftKey ? shiftedAltPunctuation.get(key) ?? key : key;
   };
@@ -542,6 +551,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // Alt may already be up while the key still reports shifted punctuation.
     const unshifted = isJisMinus(event) ? "-" : shiftedAltPunctuation.get(event.key);
     if (unshifted) ownedKeys.delete(unshifted);
+    if (event.code === "Digit0") ownedKeys.delete("0");
   };
   // Keys released while the window is in the background send no keyup.
   const onBlur = () => ownedKeys.clear();
