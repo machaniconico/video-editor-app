@@ -106,6 +106,10 @@ export interface EditorShortcutActions {
   extendClipEndToPlayhead?: () => void;
   addMarker?: () => void;
   deleteMarkerAtPlayhead?: () => void;
+  nudgeMarkerFrameBackward?: () => void;
+  nudgeMarkerFrameForward?: () => void;
+  nudgeMarkerCoarseBackward?: () => void;
+  nudgeMarkerCoarseForward?: () => void;
   addAdjustmentLayer?: () => void;
   toggleTransformKeyframeAtPlayhead?: () => void;
   toggleVolumeKeyframeAtPlayhead?: () => void;
@@ -309,6 +313,10 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("extendClipEndToPlayhead", "選択クリップの末尾を再生位置まで延長", ["W"], false, true),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
+    binding("nudgeMarkerFrameBackward", "再生位置のマーカーを1フレーム左へ移動", ["ArrowLeft"], true, false, true),
+    binding("nudgeMarkerFrameForward", "再生位置のマーカーを1フレーム右へ移動", ["ArrowRight"], true, false, true),
+    binding("nudgeMarkerCoarseBackward", "再生位置のマーカーを0.5秒左へ移動", ["ArrowLeft"], true, true, true),
+    binding("nudgeMarkerCoarseForward", "再生位置のマーカーを0.5秒右へ移動", ["ArrowRight"], true, true, true),
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),
     binding("toggleTransformKeyframeAtPlayhead", "再生位置のキーフレームを追加／削除", ["K"], false, false, true),
     binding("toggleVolumeKeyframeAtPlayhead", "再生位置の音量キーフレームを追加／削除", ["K"], false, true, true),

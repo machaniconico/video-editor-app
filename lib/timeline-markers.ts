@@ -163,6 +163,42 @@ export function findMarkerAtPlayhead(markers: unknown, currentTime: number, epsi
   return closest;
 }
 
+export type NudgeMarkerResult = {
+  markers: TimelineMarker[];
+  nudged: boolean;
+  nextTime?: number;
+  label?: string;
+  reason?: "not-found" | "boundary";
+};
+
+export function nudgeMarkerAtPlayhead(
+  markers: TimelineMarker[],
+  currentTime: number,
+  deltaSec: number,
+  maxTime = Infinity,
+  epsilon = 0.05,
+): NudgeMarkerResult {
+  if (!Array.isArray(markers) || !Number.isFinite(deltaSec) || deltaSec === 0) {
+    return { markers, nudged: false, reason: "not-found" };
+  }
+  const target = findMarkerAtPlayhead(markers, currentTime, epsilon);
+  if (!target) return { markers, nudged: false, reason: "not-found" };
+
+  const upperBound = Number.isFinite(maxTime) && maxTime >= 0 ? maxTime : Infinity;
+  const upper = deltaSec > 0 ? Math.max(target.time, upperBound) : upperBound;
+  const rawNext = Math.max(0, Math.min(upper, target.time + deltaSec));
+  const nextTime = Math.min(upper, Math.round(rawNext * 1e6) / 1e6);
+  if (Math.abs(nextTime - target.time) <= 1e-6) {
+    return { markers, nudged: false, label: target.label, reason: "boundary" };
+  }
+
+  const at = markers[target.index] === target.source ? target.index : markers.indexOf(target.source);
+  if (at === -1) return { markers, nudged: false, reason: "not-found" };
+  const next = markers.slice();
+  next[at] = { ...target.source, time: nextTime };
+  return { markers: next, nudged: true, nextTime, label: target.label };
+}
+
 export function findAdjacentMarker(
   markers: unknown,
   currentTime: number,

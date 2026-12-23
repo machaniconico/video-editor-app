@@ -10,6 +10,7 @@ import {
   findMarkerAtPlayhead,
   formatYouTubeChapters,
   markerSnapTimes,
+  nudgeMarkerAtPlayhead,
   updateMarker,
   layoutRulerMarkers,
   projectMarkers,
@@ -293,6 +294,97 @@ describe("findMarkerAtPlayhead", () => {
     if (!target) throw new Error("Expected a marker at the playhead");
     expect(target.source).toBe(stored[2]);
     expect(removeMarker(stored, target.source, target.index)).toEqual([stored[0], stored[1]]);
+  });
+});
+
+describe("nudgeMarkerAtPlayhead", () => {
+  it.each([
+    [1 / 30, 1.033333],
+    [-1 / 30, 0.966667],
+    [0.5, 1.5],
+    [-0.5, 0.5],
+  ])("moves by %s seconds from the marker time", (deltaSec, nextTime) => {
+    const stored = frozen([mk("target", 1, "Cue")]);
+    expect(nudgeMarkerAtPlayhead(stored, 1.02, deltaSec)).toEqual({
+      markers: [{ ...stored[0], time: nextTime }], nudged: true, nextTime, label: "Cue",
+    });
+  });
+
+  it.each([
+    [0.1, -0.5, 0],
+    [1.9, 0.5, 2],
+  ])("clamps %s + %s to %s and stops at the boundary", (time, deltaSec, boundary) => {
+    const moved = nudgeMarkerAtPlayhead([mk("edge", time)], time, deltaSec, 2);
+    expect(moved.nextTime).toBe(boundary);
+    expect(moved.markers[0].time).toBe(boundary);
+    const stopped = nudgeMarkerAtPlayhead(moved.markers, boundary, deltaSec, 2);
+    expect(stopped).toEqual({ markers: moved.markers, nudged: false, label: "edge", reason: "boundary" });
+    expect(stopped.markers).toBe(moved.markers);
+  });
+
+  it("keeps a marker beyond the duration in place on a right nudge", () => {
+    const stored = frozen([{ id: "m", time: 2.04, label: "m", color: "#fff" }]);
+    const result = nudgeMarkerAtPlayhead(stored, 2, 1 / 30, 2);
+    expect(result).toEqual({ markers: stored, nudged: false, label: "m", reason: "boundary" });
+    expect(result.markers).toBe(stored);
+  });
+
+  it("keeps a marker visible and snappable at a fractional duration", () => {
+    const duration = 62 / 30;
+    const stored = frozen([{ id: "m", time: 2.05, label: "m", color: "#fff" }]);
+    const result = nudgeMarkerAtPlayhead(stored, 2.05, 0.5, duration);
+    expect(result.nudged).toBe(true);
+    expect(result.nextTime).toBeLessThanOrEqual(duration);
+    expect(labels(layoutRulerMarkers(result.markers, duration, 100, 1000))).toEqual([["m"]]);
+    expect(markerSnapTimes(result.markers, duration)).toContain(result.nextTime);
+  });
+
+  it.each([-1, NaN, Infinity, -Infinity])("uses no upper bound for maxTime %s", maxTime => {
+    expect(nudgeMarkerAtPlayhead([mk("target", 1)], 1, 0.5, maxTime).nextTime).toBe(1.5);
+  });
+
+  it("honors the supplied epsilon and leaves a miss untouched", () => {
+    const stored = frozen([mk("target", 1.125)]);
+    const miss = nudgeMarkerAtPlayhead(stored, 1, 0.5);
+    expect(miss).toEqual({ markers: stored, nudged: false, reason: "not-found" });
+    expect(miss.markers).toBe(stored);
+    expect(nudgeMarkerAtPlayhead(stored, 1, 0.5, Infinity, 0.125).nextTime).toBe(1.625);
+  });
+
+  it.each([NaN, Infinity, -Infinity, 0])("rejects delta %s", deltaSec => {
+    const stored = frozen([mk("target", 0)]);
+    expect(nudgeMarkerAtPlayhead(stored, 0, deltaSec)).toEqual({ markers: stored, nudged: false, reason: "not-found" });
+  });
+
+  it.each([NaN, Infinity, -Infinity])("rejects playhead time %s", time => {
+    const stored = frozen([mk("target", 0)]);
+    expect(nudgeMarkerAtPlayhead(stored, time, 0.5)).toEqual({ markers: stored, nudged: false, reason: "not-found" });
+  });
+
+  it("preserves malformed non-array storage", () => {
+    const stored = { time: 0 } as unknown as TimelineMarker[];
+    const result = nudgeMarkerAtPlayhead(stored, 0, 0.5);
+    expect(result).toEqual({ markers: stored, nudged: false, reason: "not-found" });
+    expect(result.markers).toBe(stored);
+  });
+
+  it("skips malformed entries and changes only the chosen occurrence", () => {
+    const target = mk("dup", 1);
+    const stored = frozen([null, target, { time: "1" }, { time: NaN }, { time: -1 }, target] as TimelineMarker[]);
+    const moved = nudgeMarkerAtPlayhead(stored, 1, 0.5);
+    expect(moved.markers).not.toBe(stored);
+    stored.slice(0, -1).forEach((marker, index) => expect(moved.markers[index]).toBe(marker));
+    expect(moved.markers[5]).toEqual({ ...target, time: 1.5 });
+    expect(stored[5]).toBe(target);
+    expect(target.time).toBe(1);
+  });
+
+  it("uses the returned time for consecutive frame and coarse nudges", () => {
+    const frame = nudgeMarkerAtPlayhead([mk("target", 1)], 1, 1 / 30);
+    const coarse = nudgeMarkerAtPlayhead(frame.markers, frame.markers[0].time, 0.5);
+    const nextFrame = nudgeMarkerAtPlayhead(coarse.markers, coarse.markers[0].time, -1 / 30);
+    expect(nextFrame.nextTime).toBe(1.5);
+    expect(nextFrame.markers).toEqual([mk("target", 1.5)]);
   });
 });
 

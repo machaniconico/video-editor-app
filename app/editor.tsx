@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -1581,6 +1581,24 @@ export default function EditorScreen() {
     showToast(`マーカー「${target.label}」を削除しました`, "success");
   };
 
+  const handleNudgeMarkerAtPlayhead = (deltaSec: number) => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const result = nudgeMarkerAtPlayhead(current.markers, currentPlaybackTime, deltaSec, timelineTotalDuration);
+    if (!result.nudged || result.nextTime === undefined) {
+      if (result.reason === "boundary") {
+        showToast(deltaSec < 0 ? "これ以上左へ移動できません" : "これ以上右へ移動できません");
+      } else {
+        showToast("再生位置にマーカーがありません");
+      }
+      return;
+    }
+    commitLiveEdit(current, { markers: result.markers });
+    seekToTimelineTime(result.nextTime);
+    void Haptics.selectionAsync();
+    showToast(`マーカー「${result.label}」を ${result.nextTime.toFixed(2)}秒 へ移動`, "success");
+  };
+
   const seekBy = (seconds: number) => {
     const start = Number.isFinite(currentPlaybackTime) ? currentPlaybackTime : 0;
     seekToTimelineTime(Math.max(0, Math.min(timelineTotalDuration, start + seconds)));
@@ -2813,6 +2831,10 @@ export default function EditorScreen() {
     } : undefined,
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
+    nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),
+    nudgeMarkerFrameForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(nudgeFrameStepSec),
+    nudgeMarkerCoarseBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-NUDGE_COARSE_SEC),
+    nudgeMarkerCoarseForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(NUDGE_COARSE_SEC),
     addAdjustmentLayer: isFullscreenPreview ? undefined : handleAddAdjustmentLayer,
     toggleTransformKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleKeyframeAtPlayhead,
     toggleVolumeKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleVolumeKeyframeAtPlayhead,

@@ -647,6 +647,14 @@ const shortcuts = [
   ["addMarker", { key: "M" }],
   ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
+  ["nudgeMarkerFrameBackward", { key: "ArrowLeft", metaKey: true, altKey: true }],
+  ["nudgeMarkerFrameBackward", { key: "ArrowLeft", ctrlKey: true, altKey: true }],
+  ["nudgeMarkerFrameForward", { key: "ArrowRight", metaKey: true, altKey: true }],
+  ["nudgeMarkerFrameForward", { key: "ArrowRight", ctrlKey: true, altKey: true }],
+  ["nudgeMarkerCoarseBackward", { key: "ArrowLeft", metaKey: true, altKey: true, shiftKey: true }],
+  ["nudgeMarkerCoarseBackward", { key: "ArrowLeft", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["nudgeMarkerCoarseForward", { key: "ArrowRight", metaKey: true, altKey: true, shiftKey: true }],
+  ["nudgeMarkerCoarseForward", { key: "ArrowRight", ctrlKey: true, altKey: true, shiftKey: true }],
   ["addAdjustmentLayer", { key: "y" }],
   ["addAdjustmentLayer", { key: "Y" }],
   ["toggleTransformKeyframeAtPlayhead", { key: "k", altKey: true }],
@@ -2274,24 +2282,41 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it.each([
-    ["ArrowLeft", "←", "stepBackward", "stepFrameBackward", "nudgeClipFrameBackward", "nudgeClipCoarseBackward"],
-    ["ArrowRight", "→", "stepForward", "stepFrameForward", "nudgeClipFrameForward", "nudgeClipCoarseForward"],
-  ] as const)("keeps seek and nudge chords distinct for %s", (key, arrow, seek, step, frame, coarse) => {
-    const { press, actions } = setup({ platform: "Win32" });
-    const run = vi.fn();
-    for (const id of [seek, step, frame, coarse]) Object.assign(actions, { [id]: () => run(id) });
-    press({ key });
-    press({ key, shiftKey: true });
-    press({ key, altKey: true });
-    press({ key, altKey: true, shiftKey: true });
-    expect(run.mock.calls).toEqual([[seek], [step], [frame], [coarse]]);
-    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
-    expect(editing?.items.find(item => item.id === frame)).toMatchObject({
-      keysApple: ["⌥" + arrow], keysOther: ["Alt+" + arrow],
-    });
-    expect(editing?.items.find(item => item.id === coarse)).toMatchObject({
-      keysApple: ["⌥⇧" + arrow], keysOther: ["Alt+Shift+" + arrow],
+  describe.each([
+    ["MacIntel", { metaKey: true }],
+    ["Win32", { ctrlKey: true }],
+  ] as const)("horizontal arrow shortcuts on %s", (platform, modifier) => {
+    it.each([
+      ["ArrowLeft", "←", "Backward", "stepBackward", "stepFrameBackward"],
+      ["ArrowRight", "→", "Forward", "stepForward", "stepFrameForward"],
+    ] as const)("keeps seek, clip nudge, and marker nudge distinct for %s", (key, arrow, direction, seek, step) => {
+      const { press, release, actions } = setup({ platform });
+      const run = vi.fn();
+      const chords = [
+        [seek, {}],
+        [step, { shiftKey: true }],
+        [`nudgeClipFrame${direction}`, { altKey: true }],
+        [`nudgeClipCoarse${direction}`, { altKey: true, shiftKey: true }],
+        [`nudgeMarkerFrame${direction}`, { ...modifier, altKey: true }],
+        [`nudgeMarkerCoarse${direction}`, { ...modifier, altKey: true, shiftKey: true }],
+      ] as const;
+      for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+      for (const [, modifiers] of chords) {
+        expect(press({ key, ...modifiers }).preventDefault).toHaveBeenCalledOnce();
+        release(key);
+      }
+      expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+      const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+      for (const [id, apple, other] of [
+        [`nudgeClipFrame${direction}`, "⌥", "Alt+"],
+        [`nudgeClipCoarse${direction}`, "⌥⇧", "Alt+Shift+"],
+        [`nudgeMarkerFrame${direction}`, "⌘⌥", "Ctrl+Alt+"],
+        [`nudgeMarkerCoarse${direction}`, "⌘⌥⇧", "Ctrl+Alt+Shift+"],
+      ]) {
+        expect(editing?.items.find(item => item.id === id)).toMatchObject({
+          keysApple: [apple + arrow], keysOther: [other + arrow],
+        });
+      }
     });
   });
 
