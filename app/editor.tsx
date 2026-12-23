@@ -128,7 +128,7 @@ import {
   normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
 } from "@/lib/work-area";
-import { findAdjacentClip, findClipAtPlayhead } from "@/lib/playhead-select";
+import { findAdjacentClip, findClipAtPlayhead, selectBoundaryClip } from "@/lib/playhead-select";
 import { computeSelectionTimeRange, rulerTimelineDuration } from "@/lib/timeline-ruler";
 
 /** Stable empty timeline while no project is open. */
@@ -2064,6 +2064,17 @@ export default function EditorScreen() {
     selectClip(hit.clipId, tracks, hit.trackId);
   }
 
+  function handleSelectBoundaryClip(edge: "first" | "last") {
+    const preferredTrackId = resolveActiveTrackId(tracks, selected?.track.id, selectedTrackId);
+    const target = selectBoundaryClip(tracks, edge, preferredTrackId);
+    if (!target) {
+      showToast("選択できるクリップがありません");
+      return;
+    }
+    setSelection(null);
+    selectClip(target.clipId, tracks, target.trackId);
+  }
+
   function handleSelectAdjacentTrack(direction: "prev" | "next") {
     const currentTrackId = selection?.size === 1 ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
     const target = findAdjacentTrack(tracks, currentTrackId, direction);
@@ -2461,6 +2472,8 @@ export default function EditorScreen() {
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,
     selectPrevClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("prev"),
     selectNextClip: isFullscreenPreview ? undefined : () => handleSelectAdjacentClip("next"),
+    selectFirstClip: isFullscreenPreview ? undefined : () => handleSelectBoundaryClip("first"),
+    selectLastClip: isFullscreenPreview ? undefined : () => handleSelectBoundaryClip("last"),
     selectPrevTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("prev"),
     selectNextTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("next"),
     selectAllClips: handleSelectAllClips,

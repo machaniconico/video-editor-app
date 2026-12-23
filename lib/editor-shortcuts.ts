@@ -152,6 +152,8 @@ export interface EditorShortcutActions {
   centerPlayhead?: () => void;
   selectPrevClip?: () => void;
   selectNextClip?: () => void;
+  selectFirstClip?: () => void;
+  selectLastClip?: () => void;
   selectPrevTrack?: () => void;
   selectNextTrack?: () => void;
   zoomToSelection?: () => void;
@@ -335,6 +337,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("centerPlayhead", "再生位置を中央に表示", ["C"]),
     binding("selectPrevClip", "前のクリップを選択", [","]),
     binding("selectNextClip", "次のクリップを選択", ["."]),
+    binding("selectFirstClip", "先頭のクリップを選択", ["Home"], false, false, true),
+    binding("selectLastClip", "末尾のクリップを選択", ["End"], false, false, true),
     binding("selectPrevTrack", "上のトラックを選択", ["PageUp"], false, false, true),
     binding("selectNextTrack", "下のトラックを選択", ["PageDown"], false, false, true),
     binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),

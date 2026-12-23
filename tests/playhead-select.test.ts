@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clip, track } from "../__tests__/fixtures/interchange";
-import { findAdjacentClip, findClipAtPlayhead } from "../lib/playhead-select";
+import { findAdjacentClip, findClipAtPlayhead, selectBoundaryClip } from "../lib/playhead-select";
 import { CUT_EPSILON_SECONDS, splitTimelineClip } from "../lib/timeline-seek";
 
 describe("findClipAtPlayhead", () => {
@@ -104,5 +104,54 @@ describe("findAdjacentClip", () => {
     const expected = { trackId: "audio", clipId: "other" };
     expect(findAdjacentClip(tracks, hit("other"), "next", 0)).toEqual(expected);
     expect(findAdjacentClip(tracks, { trackId: "removed", clipId: "other" }, "prev", 6)).toEqual(expected);
+  });
+});
+
+describe("selectBoundaryClip", () => {
+  it("selects both ends of an unsorted preferred track, including a hidden active track", () => {
+    const tracks = [
+      track("video", [
+        clip("active-last", { timelineOffset: 8 }),
+        clip("active-first", { timelineOffset: 2, name: "Active first" }),
+        clip("middle", { timelineOffset: 4 }),
+      ], { isHidden: true }),
+      track("audio", [clip("timeline-first"), clip("timeline-last", { timelineOffset: 10 })]),
+    ];
+    expect(selectBoundaryClip(tracks, "first", "video")).toEqual({
+      trackId: "video", clipId: "active-first", clipName: "Active first", timelineOffset: 2,
+    });
+    expect(selectBoundaryClip(tracks, "last", "video")).toEqual({
+      trackId: "video", clipId: "active-last", clipName: "active-last", timelineOffset: 8,
+    });
+  });
+
+  it.each([undefined, null, "", "unknown", "empty"])("searches visible tracks when the preference is %s", (id) => {
+    const tracks = [
+      track("video", [clip("hidden-first"), clip("hidden-last", { timelineOffset: 50 })], { id: "hidden", isHidden: true }),
+      track("video", [], { id: "empty" }),
+      track("video", [clip("middle", { timelineOffset: 5 }), clip("first", { timelineOffset: 1 })]),
+      track("audio", [clip("last", { timelineOffset: 9 })]),
+    ];
+    expect(selectBoundaryClip(tracks, "first", id)?.clipId).toBe("first");
+    expect(selectBoundaryClip(tracks, "last", id)?.clipId).toBe("last");
+  });
+
+  it.each(["first", "last"] as const)("returns null for %s on a timeline without selectable clips", (edge) => {
+    expect(selectBoundaryClip([], edge)).toBeNull();
+    expect(selectBoundaryClip([track("video", [])], edge, "video")).toBeNull();
+    expect(selectBoundaryClip([track("video", [clip("hidden")], { isHidden: true })], edge)).toBeNull();
+  });
+
+  it("uses stored clip order on the preferred track and first encounter in the timeline for ties", () => {
+    const tracks = [
+      track("video", [clip("first"), clip("second", { timelineOffset: NaN })]),
+      track("audio", [clip("other")]),
+    ];
+    expect(selectBoundaryClip(tracks, "first", "video")?.clipId).toBe("first");
+    expect(selectBoundaryClip(tracks, "last", "video")).toEqual({
+      trackId: "video", clipId: "second", clipName: "second", timelineOffset: 0,
+    });
+    expect(selectBoundaryClip(tracks, "first")?.clipId).toBe("first");
+    expect(selectBoundaryClip(tracks, "last")?.clipId).toBe("first");
   });
 });

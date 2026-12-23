@@ -545,6 +545,8 @@ const shortcuts = [
   ["centerPlayhead", { key: "C" }],
   ["selectPrevClip", { key: "," }],
   ["selectNextClip", { key: "." }],
+  ["selectFirstClip", { key: "Home", altKey: true }],
+  ["selectLastClip", { key: "End", altKey: true }],
   ["selectPrevTrack", { key: "PageUp", altKey: true }],
   ["selectNextTrack", { key: "PageDown", altKey: true }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
@@ -555,6 +557,36 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["Home", "selectFirstClip", "先頭のクリップを選択"],
+    ["End", "selectLastClip", "末尾のクリップを選択"],
+  ] as const)("lists the modified %s chord in navigation", (key, id, label) => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [`⌥${key}`], keysOther: [`Alt+${key}`], modifier: false, shift: false, alt: true,
+    });
+  });
+
+  it.each(["MacIntel", "Win32"])("keeps clip boundary selection and timeline jumps distinct on %s", (platform) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      jumpTimelineStart: () => run("start"),
+      jumpTimelineEnd: () => run("end"),
+      selectFirstClip: () => run("first"),
+      selectLastClip: () => run("last"),
+    });
+
+    for (const key of ["Home", "End"]) {
+      expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key, altKey: true, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+    }
+    expect(run.mock.calls.flat()).toEqual(["start", "first", "end", "last"]);
+  });
+
   it("lists Escape as Esc on both platforms", () => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
     expect(navigation?.items.find(item => item.id === "dismissOrDeselect")).toMatchObject({
