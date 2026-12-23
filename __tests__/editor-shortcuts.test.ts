@@ -552,6 +552,7 @@ const shortcuts = [
   ["selectPrevTrack", { key: "PageUp", altKey: true }],
   ["selectNextTrack", { key: "PageDown", altKey: true }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
+  ["zoomToWorkArea", { key: "z", altKey: true }],
   ["toggleSnap", { key: "n" }],
   ["dismissOrDeselect", { key: "Escape" }],
   ["toggleShortcutsHelp", { key: "?" }],
@@ -567,6 +568,42 @@ describe("extended editor shortcuts", () => {
     expect(navigation?.items.find(item => item.id === id)).toMatchObject({
       label, keysApple: [`⌥${key}`], keysOther: [`Alt+${key}`], modifier: false, shift: false, alt: true,
     });
+  });
+
+  it("lists Zoom to Work Area in navigation on both platforms", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "zoomToWorkArea")).toMatchObject({
+      label: "イン／アウト範囲にズームフィット", keysApple: ["⌥Z"], keysOther: ["Alt+Z"],
+    });
+  });
+
+  it.each([
+    ["MacIntel", "Ω", cmdZ],
+    ["Win32", "z", ctrlZ],
+  ] as const)("keeps Zoom to Work Area distinct from undo, redo, and timeline fit on %s", (platform, key, undoChord) => {
+    const { actions, press, release } = setup({ platform });
+    const handlers = {
+      undo: actions.undo, redo: actions.redo, fitTimelineZoom: vi.fn(), zoomToWorkArea: vi.fn(),
+    };
+    Object.assign(actions, handlers);
+    const chords = [
+      ["zoomToWorkArea", { key, altKey: true }],
+      ["undo", undoChord],
+      ["redo", { ...undoChord, key: "Z", shiftKey: true }],
+      ["fitTimelineZoom", { key: "Z", shiftKey: true }],
+    ] as const;
+
+    for (const [id, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      const repeat = { ...chord, repeat: true };
+      expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+      expect(release(chord.key).preventDefault).not.toHaveBeenCalled();
+      expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+      for (const [name, handler] of Object.entries(handlers)) {
+        expect(handler).toHaveBeenCalledTimes(name === id ? 1 : 0);
+        handler.mockClear();
+      }
+    }
   });
 
   it.each(["MacIntel", "Win32"])("keeps clip boundary selection and timeline jumps distinct on %s", (platform) => {

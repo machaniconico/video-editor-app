@@ -721,6 +721,7 @@ export default function EditorScreen() {
   const [resetZoomTrigger, setResetZoomTrigger] = useState(0);
   const [centerPlayheadTrigger, setCenterPlayheadTrigger] = useState(0);
   const [zoomToSelectionTrigger, setZoomToSelectionTrigger] = useState(0);
+  const [zoomToWorkAreaTrigger, setZoomToWorkAreaTrigger] = useState(0);
   const [fitZoomTrigger, setFitZoomTrigger] = useState(0);
   const [toggleSnapTrigger, setToggleSnapTrigger] = useState(0);
   const shortcutActions = useRef<EditorShortcutActions | null>(null);
@@ -2049,6 +2050,11 @@ export default function EditorScreen() {
     setZoomToSelectionTrigger(value => value + 1);
   }
 
+  function handleZoomToWorkArea() {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    setZoomToWorkAreaTrigger(count => count + 1);
+  }
+
   function handleSelectClipAtPlayhead() {
     const hit = findClipAtPlayhead(tracks, currentPlaybackTime, !selection && selected
       ? { trackId: selected.track.id, clipId: selected.clip.id } : null);
@@ -2597,6 +2603,7 @@ export default function EditorScreen() {
     zoomToSelection: isFullscreenPreview ? undefined : handleZoomToSelection,
     centerPlayhead: isFullscreenPreview ? undefined : () => setCenterPlayheadTrigger(count => count + 1),
     fitTimelineZoom: isFullscreenPreview ? undefined : () => setFitZoomTrigger(count => count + 1),
+    zoomToWorkArea: isFullscreenPreview ? undefined : handleZoomToWorkArea,
     toggleSnap: isFullscreenPreview ? undefined : () => setToggleSnapTrigger(count => count + 1),
     dismissOrDeselect: isFullscreenPreview || selection || activePanel !== "none" || selectedClipId !== null || selectedTrackId !== null
       ? handleDismissOrDeselect : undefined,
@@ -2880,6 +2887,7 @@ export default function EditorScreen() {
       centerPlayheadTrigger={centerPlayheadTrigger}
       zoomToSelectionTrigger={zoomToSelectionTrigger}
       zoomToSelectionRange={zoomToSelectionRange}
+      zoomToWorkAreaTrigger={zoomToWorkAreaTrigger}
       fitZoomTrigger={fitZoomTrigger}
       toggleSnapTrigger={toggleSnapTrigger}
       onSnapChange={enabled => showToast(enabled ? "スナップをオンにしました" : "スナップをオフにしました")}

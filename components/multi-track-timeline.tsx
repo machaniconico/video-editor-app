@@ -153,6 +153,7 @@ interface MultiTrackTimelineProps {
   fitZoomTrigger?: number;
   zoomToSelectionTrigger?: number;
   zoomToSelectionRange?: { startTime: number; endTime: number } | null;
+  zoomToWorkAreaTrigger?: number;
   toggleSnapTrigger?: number;
   onSnapChange?: (enabled: boolean) => void;
   /** Current playback position in seconds (for playhead display) */
@@ -512,6 +513,7 @@ export function MultiTrackTimeline({
   fitZoomTrigger = 0,
   zoomToSelectionTrigger = 0,
   zoomToSelectionRange,
+  zoomToWorkAreaTrigger = 0,
   toggleSnapTrigger = 0,
   onSnapChange,
   currentTime = 0,
@@ -821,10 +823,10 @@ export function MultiTrackTimeline({
     }
   }, [secondsPerScreen]);
 
-  useTimelineTrigger(zoomToSelectionTrigger, () => {
-    if (!zoomToSelectionRange) return;
+  const zoomToRange = (range: { startTime: number; endTime: number } | null | undefined) => {
+    if (!range) return;
     const target = computeZoomToRange({
-      ...zoomToSelectionRange, viewportWidth, totalDuration: safeTotalDuration, contentLimit,
+      ...range, viewportWidth, totalDuration: safeTotalDuration, contentLimit,
     });
     if (target.secondsPerScreen === secondsPerScreen) {
       scrollRef.current?.scrollTo({ x: target.scrollX, animated: true });
@@ -832,7 +834,10 @@ export function MultiTrackTimeline({
       pendingZoom.current = target;
       setSecondsPerScreen(target.secondsPerScreen);
     }
-  });
+  };
+  useTimelineTrigger(zoomToSelectionTrigger, () => zoomToRange(zoomToSelectionRange));
+  useTimelineTrigger(zoomToWorkAreaTrigger, () =>
+    zoomToRange(workArea ? { startTime: workArea.inPoint, endTime: workArea.outPoint } : null));
   useTimelineTrigger(fitZoomTrigger, fitTimelineToWindow);
   useTimelineTrigger(zoomInTrigger, zoomIn);
   useTimelineTrigger(zoomOutTrigger, zoomOut);

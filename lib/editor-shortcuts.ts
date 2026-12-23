@@ -159,6 +159,7 @@ export interface EditorShortcutActions {
   selectNextTrack?: () => void;
   zoomToSelection?: () => void;
   fitTimelineZoom?: () => void;
+  zoomToWorkArea?: () => void;
   toggleSnap?: () => void;
   dismissOrDeselect?: () => void;
   toggleShortcutsHelp?: () => void;
@@ -345,6 +346,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectNextTrack", "下のトラックを選択", ["PageDown"], false, false, true),
     binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
+    binding("zoomToWorkArea", "イン／アウト範囲にズームフィット", ["Z"], false, false, true),
     binding("toggleSnap", "スナップを切替", ["N"]),
     binding("dismissOrDeselect", "全画面・パネルを閉じる／選択解除", ["Escape"]),
     binding("toggleShortcutsHelp", "ショートカット一覧", ["?"]),
@@ -376,7 +378,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
-    "©": "g", "˝": "g", "Î": "d", "∫": "b",
+    "©": "g", "˝": "g", "Î": "d", "∫": "b", "Ω": "z",
     "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
