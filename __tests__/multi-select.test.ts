@@ -11,10 +11,10 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectEditableClipsOnTracks,
-  pruneSelection, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
+  pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
-import { clipEndTime, splitTimelineClip } from "../lib/timeline-seek";
+import { clipEndTime, CUT_EPSILON_SECONDS, splitTimelineClip } from "../lib/timeline-seek";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => undefined },
@@ -156,6 +156,31 @@ describe("selectClipsFromPlayhead", () => {
 
   it.each([-1, NaN, Infinity, -Infinity])("rejects %s", time => {
     expect(selectClipsFromPlayhead(rows, time).size).toBe(0);
+  });
+});
+
+describe("selectClipsBeforePlayhead", () => {
+  const rows = [
+    row("video", clip("finished"), clip("crossing", 3), clip("later", 6)),
+    row("audio", clip("at playhead", 5)),
+    { ...row("bgm", clip("locked", 1)), isLocked: true },
+  ];
+
+  it("includes finished and crossing clips and clips starting at the playhead, skipping locked tracks", () => {
+    expect(selectClipsBeforePlayhead(rows, 5)).toEqual(new Map([
+      ["video", ids("finished", "crossing")], ["audio", ids("at playhead")],
+    ]));
+  });
+
+  it("includes the start boundary and its epsilon at time zero", () => {
+    const video = row("video", clip("start"), clip("within", CUT_EPSILON_SECONDS / 2),
+      clip("boundary", CUT_EPSILON_SECONDS), clip("beyond", CUT_EPSILON_SECONDS * 2));
+    expect(selectClipsBeforePlayhead([video], 0))
+      .toEqual(new Map([["video", ids("start", "within", "boundary")]]));
+  });
+
+  it.each([-1, -CUT_EPSILON_SECONDS / 2, NaN, Infinity, -Infinity])("rejects %s", time => {
+    expect(selectClipsBeforePlayhead(rows, time).size).toBe(0);
   });
 });
 

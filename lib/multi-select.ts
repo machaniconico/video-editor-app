@@ -57,7 +57,12 @@ export function selectClipsFromPlayhead(
   tracks: Tracks, playheadSec: number, options?: { trackId?: string; includeLocked?: boolean },
 ): Map<string, Set<string>> {
   if (!Number.isFinite(playheadSec) || playheadSec < 0) return new Map();
-  return collectSelection(tracks, clip => clipEndTime(clip) > playheadSec + 1e-6, options);
+  return collectSelection(tracks, clip => clipEndTime(clip) > playheadSec + CUT_EPSILON_SECONDS, options);
+}
+
+export function selectClipsBeforePlayhead(tracks: Tracks, playheadTime: number): TrackSelection {
+  if (!Number.isFinite(playheadTime) || playheadTime < 0) return new Map();
+  return collectSelection(tracks, clip => sanitizeClipTiming(clip).timelineOffset <= playheadTime + CUT_EPSILON_SECONDS);
 }
 
 export function selectTrackClipsInTimeRange(tracks: Tracks, startSec: number, endSec: number): Map<string, Set<string>> {

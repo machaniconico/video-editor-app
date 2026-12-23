@@ -34,7 +34,7 @@ import {
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionStabilize, pruneSelection,
-  selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
+  selectClipsBeforePlayhead, selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
 import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-options";
@@ -1914,6 +1914,10 @@ export default function EditorScreen() {
     enterMultiSelection(selectClipsFromPlayhead(tracks, currentPlaybackTime), "再生位置以降に選択できるクリップがありません");
   }
 
+  function handleSelectBackwardFromPlayhead() {
+    enterMultiSelection(selectClipsBeforePlayhead(tracks, currentPlaybackTime), "再生位置以前に選択できるクリップがありません");
+  }
+
   function handleSelectClipsInWorkArea() {
     if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     enterMultiSelection(
@@ -2481,6 +2485,7 @@ export default function EditorScreen() {
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
     selectSameLabelColorClips: isFullscreenPreview ? undefined : handleSelectSameLabelColorFromSelection,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
+    selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     captureStillFrame: handleCaptureStillFrame,

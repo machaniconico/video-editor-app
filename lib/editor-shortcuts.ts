@@ -78,6 +78,7 @@ export interface EditorShortcutActions {
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
   selectForwardFromPlayhead?: () => void;
+  selectBackwardFromPlayhead?: () => void;
   selectClipsInWorkArea?: () => void;
   selectClipAtPlayhead?: () => void;
   selectAllClips?: () => void;
@@ -225,6 +226,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("resetClipTransition", "選択クリップのトランジションをリセット", ["T"], false, true, true),
     binding("resetClipMasks", "選択クリップのマスクをリセット", ["F"], false, true, true),
     binding("selectForwardFromPlayhead", "再生位置以降を一括選択", ["A"]),
+    binding("selectBackwardFromPlayhead", "再生位置以前を一括選択", ["A"], false, false, true),
     binding("selectClipsInWorkArea", "イン／アウト範囲内のクリップを選択", ["A"], false, true),
     binding("selectClipAtPlayhead", "再生位置のクリップを選択", ["V"]),
     binding("selectAllClips", "すべてのクリップを選択", ["A"], true),

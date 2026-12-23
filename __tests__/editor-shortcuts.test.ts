@@ -445,6 +445,8 @@ const shortcuts = [
   ["splitAllAtPlayhead", { key: "B" }],
   ["selectForwardFromPlayhead", { key: "a" }],
   ["selectForwardFromPlayhead", { key: "A" }],
+  ["selectBackwardFromPlayhead", { key: "a", altKey: true }],
+  ["selectBackwardFromPlayhead", { key: "å", altKey: true }],
   ["selectClipsInWorkArea", { key: "A", shiftKey: true }],
   ["selectAllClips", { key: "a", metaKey: true }],
   ["selectAllClips", { key: "a", ctrlKey: true }],
@@ -941,12 +943,13 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", { metaKey: true }, "å", "Å"],
     ["Win32", { ctrlKey: true }, "a", "A"],
   ] as const)(
-    "distinguishes all six A shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
+    "distinguishes all seven A shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
       const { actions, press, release } = setup({ platform });
       const run = vi.fn();
       Object.assign(actions, {
         selectAllClips: () => run("all"),
         selectForwardFromPlayhead: () => run("forward"),
+        selectBackwardFromPlayhead: () => run("backward"),
         selectClipsInWorkArea: () => run("work area"),
         selectActiveTrackClips: () => run("active tracks"),
         addAudioTrack: () => run("add audio"),
@@ -954,6 +957,11 @@ describe("extended editor shortcuts", () => {
       });
       expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "a" }).preventDefault).toHaveBeenCalledOnce();
+      const backwardChord = { key: altKey, altKey: true };
+      expect(press(backwardChord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...backwardChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(release(altKey).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...backwardChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "A", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "A", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: altKey, ...modifier, altKey: true }).preventDefault).toHaveBeenCalledOnce();
@@ -965,8 +973,18 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
       expect(release(altShiftKey).preventDefault).not.toHaveBeenCalled();
       expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
-      expect(run.mock.calls).toEqual([["all"], ["forward"], ["work area"], ["active tracks"], ["add audio"], ["reset audio"]]);
+      expect(run.mock.calls).toEqual([
+        ["all"], ["forward"], ["backward"], ["work area"], ["active tracks"], ["add audio"], ["reset audio"],
+      ]);
     });
+
+  it("lists backward selection in editing on both platforms", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "selectBackwardFromPlayhead")).toMatchObject({
+      label: "再生位置以前を一括選択", keysApple: ["⌥A"], keysOther: ["Alt+A"],
+      modifier: false, shift: false, alt: true,
+    });
+  });
 
   it.each([
     ["MacIntel", { metaKey: true }, "´"],
