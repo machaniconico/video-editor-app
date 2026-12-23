@@ -1,5 +1,5 @@
 import { isTrackLocked } from "./track-lock";
-import type { TimelineClip, TimelineTrack } from "./editor-context";
+import type { TimelineClip, TimelineTrack, TransitionType } from "./editor-context";
 import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
@@ -300,6 +300,34 @@ export function batchToggleTrackSelectionAutoDuck(
 } {
   const { nextValue: nextAutoDuck, ...result } = batchToggleTrackSelectionFlag(tracks, selection, "autoDuck", "audio");
   return { ...result, nextAutoDuck };
+}
+
+export function batchToggleTrackSelectionDefaultTransition(
+  tracks: TimelineTrack[], selection: TrackSelection, defaultTransition: { type: TransitionType; duration: number },
+): { tracks: TimelineTrack[]; count: number; applied: boolean; skippedLocked: number; skippedNonVideo: number } {
+  const hasActiveTransition = (clip: TimelineClip) => !!clip.transition && clip.transition.type !== "none";
+  let applied = false;
+  let skippedLocked = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (!hasActiveTransition(clip)) applied = true;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, applied, (clip, track) => {
+      if (track.type !== "video" || hasActiveTransition(clip) === applied) return clip;
+      return { ...clip, transition: applied ? { ...defaultTransition } : undefined };
+    }));
+  return { ...result, applied, skippedLocked, skippedNonVideo };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

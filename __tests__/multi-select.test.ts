@@ -7,7 +7,7 @@ import {
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
-  batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
+  batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectEditableClipsOnTracks,
@@ -662,6 +662,79 @@ describe("batch clip auto-duck", () => {
     expect(skipped).toMatchObject({ updatedCount: 0, nextAutoDuck: false, skippedLockedCount: 1, skippedUnsupportedCount: 1 });
     expect(skipped.tracks).toBe(rows);
     expect(batchToggleTrackSelectionAutoDuck(rows, new Map()).tracks).toBe(rows);
+  });
+});
+
+describe("batch default transition toggle", () => {
+  const defaultTransition = { type: "fade", duration: 0.5 } as const;
+
+  it("applies and clears the transition on a single selected clip", () => {
+    const rows = [row("video", clip("selected"))];
+    const selection = new Map([["video", ids("selected")]]);
+
+    const applied = batchToggleTrackSelectionDefaultTransition(rows, selection, defaultTransition);
+    expect(applied).toMatchObject({ count: 1, applied: true, skippedLocked: 0, skippedNonVideo: 0 });
+    expect(applied.tracks[0].clips[0].transition).toEqual(defaultTransition);
+    expect(rows[0].clips[0].transition).toBeUndefined();
+
+    const cleared = batchToggleTrackSelectionDefaultTransition(applied.tracks, selection, defaultTransition);
+    expect(cleared).toMatchObject({ count: 1, applied: false });
+    expect(cleared.tracks[0].clips[0].transition).toBeUndefined();
+    expect(applied.tracks[0].clips[0].transition).toEqual(defaultTransition);
+  });
+
+  it("fills missing or none transitions across selected tracks, preserves custom transitions, then clears all", () => {
+    const custom = clip("same", 0, { transition: { type: "dissolve", duration: 0.8 } });
+    const missing = clip("same");
+    const none = clip("none", 1, { transition: { type: "none", duration: 0.2 } });
+    const unselected = clip("unselected");
+    const rows = [row("video", custom), { ...row("video", missing, none, unselected), id: "second" }];
+    const selection = new Map([["video", ids("same")], ["second", ids("same", "none")]]);
+
+    const applied = batchToggleTrackSelectionDefaultTransition(rows, selection, defaultTransition);
+    expect(applied).toMatchObject({ count: 2, applied: true });
+    expect(applied.tracks[0]).toBe(rows[0]);
+    const [first, second, untouched] = applied.tracks[1].clips;
+    expect(first.transition).toEqual(defaultTransition);
+    expect(second.transition).toEqual(defaultTransition);
+    expect(first.transition).not.toBe(second.transition);
+    expect(first.transition).not.toBe(defaultTransition);
+    expect(untouched).toBe(unselected);
+    expect(rows[1].clips).toEqual([missing, none, unselected]);
+    expect(missing.transition).toBeUndefined();
+    expect(none.transition).toEqual({ type: "none", duration: 0.2 });
+
+    const cleared = batchToggleTrackSelectionDefaultTransition(applied.tracks, selection, defaultTransition);
+    expect(cleared).toMatchObject({ count: 3, applied: false });
+    expect(cleared.tracks.flatMap(track => track.clips.map(item => item.transition))).toEqual(
+      [undefined, undefined, undefined, undefined],
+    );
+    expect(custom.transition).toEqual({ type: "dissolve", duration: 0.8 });
+  });
+
+  it("counts locked clips before non-video clips and excludes both from the toggle decision", () => {
+    const rows = [
+      row("video", clip("same", 0, { transition: { ...defaultTransition } })),
+      { ...row("video", clip("same")), id: "locked-video", isLocked: true },
+      row("audio", clip("same")),
+      row("bgm", clip("same")),
+      { ...row("audio", clip("same")), id: "locked-audio", isLocked: true },
+    ];
+    const skipped = new Map(rows.slice(1).map(track => [track.id, ids("same", "missing")]));
+    const result = batchToggleTrackSelectionDefaultTransition(rows, new Map([...skipped, ["video", ids("same")]]), defaultTransition);
+    expect(result).toMatchObject({ count: 1, applied: false, skippedLocked: 2, skippedNonVideo: 2 });
+    expect(result.tracks[0].clips[0].transition).toBeUndefined();
+    rows.slice(1).forEach((track, index) => expect(result.tracks[index + 1]).toBe(track));
+
+    const skippedResult = batchToggleTrackSelectionDefaultTransition(rows, skipped, defaultTransition);
+    expect(skippedResult).toMatchObject({ count: 0, applied: false, skippedLocked: 2, skippedNonVideo: 2 });
+    expect(skippedResult.tracks).toBe(rows);
+  });
+
+  it.each([new Map(), new Map([["video", ids("missing")]])])("preserves references for absent targets %s", selection => {
+    const result = batchToggleTrackSelectionDefaultTransition(tracks, selection, defaultTransition);
+    expect(result).toMatchObject({ count: 0, applied: false, skippedLocked: 0, skippedNonVideo: 0 });
+    expect(result.tracks).toBe(tracks);
   });
 });
 

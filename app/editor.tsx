@@ -34,7 +34,7 @@ import {
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
-  batchToggleTrackSelectionStabilize, pruneSelection,
+  batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
   selectClipsBeforePlayhead, selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
 import { MultiTrackTimeline } from "@/components/multi-track-timeline";
@@ -85,7 +85,7 @@ import { transcribeProjectToCaptions, WhisperCaptionError, type CaptionLanguage 
 import { pickedVideoDuration } from "@/lib/media-duration";
 import { nextPreviewGuideMode, type PreviewGuideMode } from "@/lib/preview-guides";
 import {
-  applyTransitionToAllCuts, clearAllTransitions, countActiveTransitions,
+  applyTransitionToAllCuts, clearAllTransitions, countActiveTransitions, sanitizeTransitionDuration,
   DEFAULT_BATCH_TRANSITION_TYPE, DEFAULT_BATCH_TRANSITION_DURATION,
 } from "@/lib/batch-transitions";
 import { listenForEditorShortcuts, type EditorShortcutActions } from "@/lib/editor-shortcuts";
@@ -2311,6 +2311,32 @@ export default function EditorScreen() {
     showToast(`${prefix}手ブレ補正を${result.nextStabilized ? "オン" : "オフ"}にしました`, "success");
   }
 
+  function handleToggleSelectedClipTransition() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const targets = activeSelection;
+    const defaultTransition = { type: batchType, duration: sanitizeTransitionDuration(transitionDuration) };
+    const result = batchToggleTrackSelectionDefaultTransition(tracks, targets, defaultTransition);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedNonVideo) showToast("トランジションは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchToggleTrackSelectionDefaultTransition(prev, targets, defaultTransition).tracks, "separate");
+    if (selectedClipId) {
+      const transition = transitionPanelState(result.tracks, selectedClipId);
+      setSelectedTransition(transition.type);
+      setTransitionDuration(transition.duration);
+    }
+    void Haptics.selectionAsync();
+    showToast(result.applied ? `${result.count}件のクリップにトランジションを適用しました`
+      : `${result.count}件のクリップのトランジションを解除しました`, "success");
+  }
+
   function handleToggleClipAutoDuck() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2747,6 +2773,7 @@ export default function EditorScreen() {
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
+    toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,

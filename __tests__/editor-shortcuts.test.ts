@@ -566,6 +566,9 @@ const shortcuts = [
   ["shuttleForward", { key: "l" }],
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
+  ["toggleSelectedClipTransition", { key: "t", metaKey: true, altKey: true }],
+  ["toggleSelectedClipTransition", { key: "†", metaKey: true, altKey: true }],
+  ["toggleSelectedClipTransition", { key: "t", ctrlKey: true, altKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
   ...clipFlipShortcuts,
   ["toggleClipStabilize", { key: "U", shiftKey: true }],
@@ -1282,6 +1285,27 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
       expect(run.mock.calls).toEqual(ids.map(id => [id]));
     }
+  });
+
+  it.each([
+    ["MacIntel", { metaKey: true }, "†", "ˇ"],
+    ["Win32", { ctrlKey: true }, "t", "T"],
+  ] as const)("dispatches the selected transition toggle separately from other T shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
+    const { actions, press, release } = setup({ platform });
+    const chords = [
+      ["toggleTextPanel", { key: "t" }],
+      ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
+      ["toggleTrimPanel", { key: altKey, altKey: true }],
+      ["resetClipTransition", { key: altShiftKey, altKey: true, shiftKey: true }],
+      ["toggleSelectedClipTransition", { key: altKey, ...modifier, altKey: true }],
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
   });
 
   it.each([
