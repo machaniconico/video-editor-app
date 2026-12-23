@@ -651,6 +651,8 @@ const shortcuts = [
   ["rippleDeleteSelected", { key: "Delete", shiftKey: true }],
   ["closeAllGaps", { key: "Backspace", altKey: true }],
   ["closeAllGaps", { key: "Delete", altKey: true }],
+  ["closeGapAtPlayhead", { key: ";", metaKey: true }],
+  ["closeGapAtPlayhead", { key: ";", ctrlKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", metaKey: true, altKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", ctrlKey: true, altKey: true }],
   ["liftWorkArea", { key: ";" }],
@@ -690,6 +692,10 @@ const shortcuts = [
   ["nudgeClipCoarseForward", { key: "ArrowRight", altKey: true, shiftKey: true }],
   ["jumpPrevEditPoint", { key: "ArrowUp" }],
   ["jumpNextEditPoint", { key: "ArrowDown" }],
+  ["jumpPrevGap", { key: ";", altKey: true }],
+  ["jumpPrevGap", { key: "…", altKey: true }],
+  ["jumpNextGap", { key: "'", altKey: true }],
+  ["jumpNextGap", { key: "æ", altKey: true }],
   ["jumpPrevMarker", { key: "ArrowUp", shiftKey: true }],
   ["jumpNextMarker", { key: "ArrowDown", shiftKey: true }],
   ["jumpPrevKeyframe", { key: "ArrowUp", shiftKey: true, altKey: true }],
@@ -2365,6 +2371,68 @@ describe("extended editor shortcuts", () => {
     }
     expect(liftWorkArea).not.toHaveBeenCalled();
     expect(extractWorkArea).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", [";", "…"], ["'", "æ"]],
+    ["Win32", "ctrlKey", [";"], ["'"]],
+  ] as const)("dispatches gap shortcuts with their assigned modifiers on %s", (platform, modifier, prevKeys, nextKeys) => {
+    const { actions, press } = setup({ platform });
+    const jumpPrevGap = vi.fn();
+    const jumpNextGap = vi.fn();
+    const closeGapAtPlayhead = vi.fn();
+    const liftWorkArea = vi.fn();
+    const extractWorkArea = vi.fn();
+    Object.assign(actions, { jumpPrevGap, jumpNextGap, closeGapAtPlayhead, liftWorkArea, extractWorkArea });
+
+    for (const key of [...prevKeys, ...nextKeys]) {
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(press({ key: ";", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: ";", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(jumpPrevGap).toHaveBeenCalledTimes(prevKeys.length);
+    expect(jumpNextGap).toHaveBeenCalledTimes(nextKeys.length);
+    expect(closeGapAtPlayhead).toHaveBeenCalledOnce();
+    expect(liftWorkArea).not.toHaveBeenCalled();
+    expect(extractWorkArea).not.toHaveBeenCalled();
+    for (const shiftKey of [false, true]) {
+      expect(press({ key: ";", shiftKey }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "'", shiftKey }).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(liftWorkArea).toHaveBeenCalledTimes(2);
+    expect(extractWorkArea).toHaveBeenCalledTimes(2);
+    expect(jumpPrevGap).toHaveBeenCalledTimes(prevKeys.length);
+    expect(jumpNextGap).toHaveBeenCalledTimes(nextKeys.length);
+    expect(closeGapAtPlayhead).toHaveBeenCalledOnce();
+  });
+
+  it("jumps to the next gap for JIS Alt+Shift+7 on Windows", () => {
+    const { actions, press } = setup({ platform: "Win32" });
+    const jumpNextGap = vi.fn();
+    const jumpPrevGap = vi.fn();
+    Object.assign(actions, { jumpNextGap, jumpPrevGap });
+
+    const event = press({ key: "'", code: "Digit7", altKey: true, shiftKey: true });
+
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(jumpNextGap).toHaveBeenCalledOnce();
+    expect(jumpPrevGap).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Win32", ":", "Semicolon"],
+    ["Win32", '"', "Quote"],
+    ["MacIntel", "Ú", "Semicolon"],
+    ["MacIntel", "Æ", "Quote"],
+  ])("ignores US Alt+Shift output %s %s for gap shortcuts", (platform, key, code) => {
+    const { actions, press } = setup({ platform });
+    const jumpNextGap = vi.fn();
+    const jumpPrevGap = vi.fn();
+    Object.assign(actions, { jumpNextGap, jumpPrevGap });
+
+    expect(press({ key, code, altKey: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(jumpNextGap).not.toHaveBeenCalled();
+    expect(jumpPrevGap).not.toHaveBeenCalled();
   });
 
   it.each([

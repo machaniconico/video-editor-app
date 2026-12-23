@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { closeAllGaps, countEditableGaps, findTrackGaps } from "../lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, countEditableGaps, findAdjacentGap, findTrackGaps } from "../lib/timeline-gaps";
 
 function clip(id: string, timelineOffset: number, sourceLength: number, speed = 1): TimelineClip {
   return {
@@ -142,5 +142,106 @@ describe("timeline gaps", () => {
     expect(result.totalClosedSec).toBeCloseTo(8 - rampDuration, 12);
     expect(result.tracks[0].clips[0].speedRamp).toBe(ramped.speedRamp);
     expect(result.tracks[0].clips[1].timelineOffset).toBeCloseTo(rampDuration, 12);
+  });
+});
+
+describe("findAdjacentGap", () => {
+  const first = track("first", [clip("a", 2, 2), clip("b", 8, 1)]);
+  const second = track("second", [clip("c", 0, 2), clip("d", 3, 3), clip("e", 9, 1)]);
+  const tracks = [first, second];
+
+  it("selects the nearest gap start across tracks in either direction", () => {
+    expect(findAdjacentGap(tracks, 5, "prev", "second")).toEqual({
+      trackId: "first", gap: { start: 4, end: 8, duration: 4 },
+    });
+    expect(findAdjacentGap(tracks, 5, "next", "first")).toEqual({
+      trackId: "second", gap: { start: 6, end: 9, duration: 3 },
+    });
+  });
+
+  it.each([["prev", 5], ["next", 3]] as const)("breaks %s ties by track preference and order", (direction, time) => {
+    const tied = track("tied", [clip("f", 0, 4), clip("g", 7, 1)], true);
+    const rows = [first, second, tied];
+    expect(findAdjacentGap(rows, time, direction, "tied")).toEqual({
+      trackId: "tied", gap: { start: 4, end: 7, duration: 3 },
+    });
+    expect(findAdjacentGap(rows, time, direction, "missing")?.trackId).toBe("first");
+  });
+
+  it("skips the current start and starts within epsilon", () => {
+    expect(findAdjacentGap(tracks, 4, "prev")?.gap.start).toBe(2);
+    expect(findAdjacentGap(tracks, 4, "next")?.gap.start).toBe(6);
+    expect(findAdjacentGap(tracks, 4.005, "prev")?.gap.start).toBe(2);
+    expect(findAdjacentGap(tracks, 3.995, "next")?.gap.start).toBe(6);
+    expect(findAdjacentGap(tracks, 4.005, "prev", null, -1)?.gap.start).toBe(4);
+  });
+
+  it("uses zero for non-finite time and returns null when no gap qualifies", () => {
+    expect(findAdjacentGap(tracks, NaN, "next")?.gap.start).toBe(2);
+    expect(findAdjacentGap(tracks, NaN, "prev")).toBeNull();
+    expect(findAdjacentGap(tracks, 8, "next")).toBeNull();
+    expect(findAdjacentGap([track("contiguous", [clip("a", 0, 2)])], 0, "next")).toBeNull();
+  });
+});
+
+describe("closeGapAtPlayhead", () => {
+  it("closes only the targeted gap with unsorted clips and preserves the input", () => {
+    const first = clip("first", 2, 2);
+    const middle = clip("middle", 6, 1);
+    const last = clip("last", 10, 1);
+    const video = track("video", [last, first, middle]);
+    const other = track("other", [clip("a", 6, 1)]);
+    const tracks = [video, other];
+
+    const result = closeGapAtPlayhead(tracks, 5);
+    expect(result).toMatchObject({ closed: true, trackId: "video", closedSec: 2, newPlayheadTime: 4 });
+    expect(result.tracks[0].clips).toEqual([
+      { ...last, timelineOffset: 8 }, first, { ...middle, timelineOffset: 4 },
+    ]);
+    expect(result.tracks[0].clips[1]).toBe(first);
+    expect(findTrackGaps(result.tracks[0])).toEqual([
+      { start: 0, end: 2, duration: 2 }, { start: 5, end: 8, duration: 3 },
+    ]);
+    expect(result.tracks[1]).toBe(other);
+    expect(tracks[0]).toBe(video);
+    expect(video.clips.map(clip => clip.timelineOffset)).toEqual([10, 2, 6]);
+  });
+
+  it("prefers an editable track with a gap under the playhead", () => {
+    const first = track("first", [clip("a", 3, 1)]);
+    const second = track("second", [clip("b", 2, 1)]);
+    const result = closeGapAtPlayhead([first, second], 1, "second");
+    expect(result).toMatchObject({ closed: true, trackId: "second", closedSec: 2, newPlayheadTime: 0 });
+    expect(result.tracks[0]).toBe(first);
+    expect(result.tracks[1].clips[0].timelineOffset).toBe(0);
+  });
+
+  it("falls back from a locked preference to an unlocked track with a gap", () => {
+    const locked = track("locked", [clip("a", 3, 1)], true);
+    const filled = track("filled", [clip("b", 0, 4)]);
+    const editable = track("editable", [clip("c", 2, 1)]);
+    const result = closeGapAtPlayhead([filled, locked, editable], 1, "locked");
+    expect(result).toMatchObject({ closed: true, trackId: "editable", closedSec: 2 });
+    expect(result.tracks[0]).toBe(filled);
+    expect(result.tracks[1]).toBe(locked);
+  });
+
+  it("reports locked and not-found separately without replacing the input", () => {
+    const locked = track("locked", [clip("a", 2, 2)], true);
+    const filled = track("filled", [clip("b", 0, 4)]);
+    const tracks = [locked, filled];
+    const lockedResult = closeGapAtPlayhead(tracks, 1);
+    expect(lockedResult).toMatchObject({ closed: false, closedSec: 0, reason: "locked" });
+    expect(lockedResult.tracks).toBe(tracks);
+    const notFound = closeGapAtPlayhead(tracks, 3);
+    expect(notFound).toMatchObject({ closed: false, closedSec: 0, reason: "not-found" });
+    expect(notFound.tracks).toBe(tracks);
+  });
+
+  it.each([0, 2, 2.005, NaN])("closes the leading gap at %s and seeks to zero", time => {
+    const tracks = [track("video", [clip("a", 2, 2), clip("b", 5, 1)])];
+    const result = closeGapAtPlayhead(tracks, time);
+    expect(result).toMatchObject({ closed: true, closedSec: 2, newPlayheadTime: 0 });
+    expect(result.tracks[0].clips.map(clip => clip.timelineOffset)).toEqual([0, 3]);
   });
 });

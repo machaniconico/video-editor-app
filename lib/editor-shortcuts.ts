@@ -39,6 +39,8 @@ export interface EditorShortcutActions {
   stepFiveFramesForward?: () => void;
   jumpPrevEditPoint?: () => void;
   jumpNextEditPoint?: () => void;
+  jumpPrevGap?: () => void;
+  jumpNextGap?: () => void;
   jumpPrevMarker?: () => void;
   jumpNextMarker?: () => void;
   jumpPrevKeyframe?: () => void;
@@ -135,6 +137,7 @@ export interface EditorShortcutActions {
   deleteSelected?: () => void;
   rippleDeleteSelected?: () => void;
   closeAllGaps?: () => void;
+  closeGapAtPlayhead?: () => void;
   cleanEmptyTracks?: () => void;
   liftWorkArea?: () => void;
   extractWorkArea?: () => void;
@@ -205,6 +208,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("stepFiveFramesForward", "5フレーム進む", ["PageDown"], false, true),
     binding("jumpPrevEditPoint", "前の編集点へ移動", ["ArrowUp"]),
     binding("jumpNextEditPoint", "次の編集点へ移動", ["ArrowDown"]),
+    binding("jumpPrevGap", "前の空白（ギャップ）へ移動", [";"], false, false, true),
+    binding("jumpNextGap", "次の空白（ギャップ）へ移動", ["'"], false, false, true),
     binding("jumpPrevMarker", "前のマーカーへ移動", ["ArrowUp"], false, true),
     binding("jumpNextMarker", "次のマーカーへ移動", ["ArrowDown"], false, true),
     binding("jumpPrevKeyframe", "前のキーフレームへ移動", ["ArrowUp"], false, true, true),
@@ -323,6 +328,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteSelected", "選択クリップを削除", ["Backspace", "Delete"]),
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
+    binding("closeGapAtPlayhead", "再生位置の空白（ギャップ）を詰める", [";"], true),
     binding("cleanEmptyTracks", "空トラックを一括削除", ["Backspace"], true, false, true),
     binding("liftWorkArea", "イン／アウト範囲をリフト（空白を残して削除）", [";"]),
     binding("extractWorkArea", "イン／アウト範囲を抽出（詰めて削除）", ["'"]),
@@ -444,7 +450,7 @@ export function suppressComposingEscapeKeyup(win: Window): () => void {
 
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
-const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", ";", "'"]);
+const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">"]);
 const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
@@ -472,6 +478,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
+    "…": ";", "æ": "'",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };
@@ -495,8 +502,11 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
     if (isApple ? event.ctrlKey : event.metaKey) return;
     const modifier = isApple ? event.metaKey : event.ctrlKey;
+    // Some layouts require Shift to type punctuation, including an apostrophe with Alt on JIS.
+    const allowEitherShift = shiftTolerantPunctuation.has(key) ||
+      (!modifier && (key === ";" || key === "'"));
     const item = bindings.find(b => b.keys.includes(key) && b.modifier === modifier && b.alt === event.altKey &&
-      (shiftTolerantPunctuation.has(key) || b.shift === event.shiftKey));
+      (allowEitherShift || b.shift === event.shiftKey));
     if (!item) return;
 
     // A focused element owns its keys (inputs, editable content, pressables with or without

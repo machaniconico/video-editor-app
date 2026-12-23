@@ -15,6 +15,17 @@ export interface CloseGapsResult {
   skippedLockedTracks: number;
 }
 
+export type AdjacentGapResult = { trackId: string; gap: TimelineGap };
+
+export type CloseGapAtPlayheadResult = {
+  tracks: TimelineTrack[];
+  closed: boolean;
+  trackId?: string;
+  closedSec: number;
+  newPlayheadTime?: number;
+  reason?: "locked" | "not-found";
+};
+
 function* scanTrack(track: TimelineTrack, epsilon: number) {
   const ordered = track.clips.map((clip, index) => ({
     clip, index, start: sanitizeClipTiming(clip).timelineOffset,
@@ -36,6 +47,61 @@ export function findTrackGaps(track: TimelineTrack, epsilon = 0.01): TimelineGap
     if (gap) gaps.push(gap);
   }
   return gaps;
+}
+
+function preferTrack(tracks: readonly TimelineTrack[], preferredTrackId?: string | null): readonly TimelineTrack[] {
+  const index = tracks.findIndex(track => track.id === preferredTrackId);
+  if (index <= 0) return tracks;
+  return [tracks[index], ...tracks.slice(0, index), ...tracks.slice(index + 1)];
+}
+
+export function findAdjacentGap(
+  tracks: readonly TimelineTrack[], currentTime: number, direction: "prev" | "next",
+  preferredTrackId?: string | null, epsilon = 0.01,
+): AdjacentGapResult | null {
+  const time = Number.isFinite(currentTime) ? currentTime : 0;
+  const eps = Math.max(0, epsilon);
+  let result: AdjacentGapResult | null = null;
+  let boundary = direction === "prev" ? -Infinity : Infinity;
+  for (const track of preferTrack(tracks, preferredTrackId)) {
+    for (const gap of findTrackGaps(track, eps)) {
+      const isCloser = direction === "prev"
+        ? gap.start < time - eps && gap.start > boundary
+        : gap.start > time + eps && gap.start < boundary;
+      if (isCloser) {
+        result = { trackId: track.id, gap };
+        boundary = gap.start;
+      }
+    }
+  }
+  return result;
+}
+
+export function closeGapAtPlayhead(
+  tracks: TimelineTrack[], playheadTime: number, preferredTrackId?: string | null, epsilon = 0.01,
+): CloseGapAtPlayheadResult {
+  const time = Number.isFinite(playheadTime) ? playheadTime : 0;
+  const eps = Math.max(0, epsilon);
+  const gapAtPlayhead = (track: TimelineTrack) => findTrackGaps(track, eps).find(
+    gap => time >= gap.start - eps && time <= gap.end + eps,
+  );
+
+  for (const track of preferTrack(tracks, preferredTrackId)) {
+    if (isTrackLocked(track)) continue;
+    const gap = gapAtPlayhead(track);
+    if (!gap) continue;
+    const clips = track.clips.map(clip => {
+      const start = sanitizeClipTiming(clip).timelineOffset;
+      if (start < gap.end - eps) return clip;
+      return { ...clip, timelineOffset: Math.max(0, start - gap.duration) };
+    });
+    const nextTracks = [...tracks];
+    nextTracks[tracks.indexOf(track)] = { ...track, clips };
+    return { tracks: nextTracks, closed: true, trackId: track.id, closedSec: gap.duration, newPlayheadTime: gap.start };
+  }
+
+  const lockedGap = tracks.some(track => isTrackLocked(track) && gapAtPlayhead(track));
+  return { tracks, closed: false, closedSec: 0, reason: lockedGap ? "locked" : "not-found" };
 }
 
 export function countEditableGaps(tracks: readonly TimelineTrack[], epsilon = 0.01): number {

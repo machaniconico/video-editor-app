@@ -42,7 +42,7 @@ import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
-import { closeAllGaps, countEditableGaps } from "@/lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, countEditableGaps, findAdjacentGap } from "@/lib/timeline-gaps";
 import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
@@ -1590,6 +1590,17 @@ export default function EditorScreen() {
   const handleJumpNextEditPoint = () => {
     if (nextEditPoint !== null) seekToTimelineTime(nextEditPoint);
   };
+  const handleJumpAdjacentGap = (direction: "prev" | "next") => {
+    const preferredTrackId = resolveActiveTrackId(tracks, selected?.track.id, selectedTrackId);
+    const result = findAdjacentGap(tracks, currentPlaybackTime, direction, preferredTrackId);
+    if (!result) {
+      showToast(direction === "prev" ? "これより前に空白はありません" : "これより後ろに空白はありません");
+      return;
+    }
+    seekToTimelineTime(result.gap.start);
+    void Haptics.selectionAsync();
+    showToast(`空白へ移動 (${result.gap.duration.toFixed(2)}秒)`);
+  };
   const handleJumpMarker = (direction: "prev" | "next") => {
     const target = findAdjacentMarker(markers, currentPlaybackTime, direction);
     if (!target) {
@@ -1915,6 +1926,18 @@ export default function EditorScreen() {
     }
     setTracks(result.tracks, "separate");
     showToast(`${result.closedGapCount}件の空白（${result.totalClosedSec.toFixed(1)}秒）を詰めました`, "success");
+  };
+  const handleCloseGapAtPlayhead = () => {
+    const preferredTrackId = resolveActiveTrackId(tracks, selected?.track.id, selectedTrackId);
+    const result = closeGapAtPlayhead(tracks, currentPlaybackTime, preferredTrackId);
+    if (!result.closed) {
+      showToast(result.reason === "locked" ? "ロック中のトラックの空白は詰められません" : "再生位置に空白はありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : closeGapAtPlayhead(prev, currentPlaybackTime, preferredTrackId).tracks, "separate");
+    if (result.newPlayheadTime !== undefined) seekToTimelineTime(result.newPlayheadTime);
+    void Haptics.selectionAsync();
+    showToast(`空白を詰めました (-${result.closedSec.toFixed(2)}秒)`, "success");
   };
   const handleToggleWorkAreaLoop = () => {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
@@ -2610,6 +2633,8 @@ export default function EditorScreen() {
     stepFiveFramesForward: () => seekBy(5 / EDITOR_FPS),
     jumpPrevEditPoint: handleJumpPrevEditPoint,
     jumpNextEditPoint: handleJumpNextEditPoint,
+    jumpPrevGap: () => handleJumpAdjacentGap("prev"),
+    jumpNextGap: () => handleJumpAdjacentGap("next"),
     jumpPrevMarker: () => handleJumpMarker("prev"),
     jumpNextMarker: () => handleJumpMarker("next"),
     jumpPrevKeyframe: () => handleJumpKeyframe("prev"),
@@ -2679,6 +2704,7 @@ export default function EditorScreen() {
     } : undefined,
     rippleDeleteSelected: !isFullscreenPreview && (selection?.size || selected) ? () => handleRippleDelete() : undefined,
     closeAllGaps: isFullscreenPreview ? undefined : handleCloseGaps,
+    closeGapAtPlayhead: isFullscreenPreview ? undefined : handleCloseGapAtPlayhead,
     liftWorkArea: isFullscreenPreview ? undefined : handleLiftWorkArea,
     extractWorkArea: isFullscreenPreview ? undefined : handleExtractWorkArea,
     openTimelineIndex: () => setIndexOpen(true),
