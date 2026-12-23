@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
-import type { TimelineMarker } from "../lib/editor-context";
+import { MARKER_COLORS, type TimelineMarker } from "../lib/editor-context";
 import {
   appendMarker,
+  cycleMarkerColorAtPlayhead,
   describeFlag,
   filterMarkersByColor,
   filterMarkersInRange,
@@ -425,6 +426,77 @@ describe("updateMarker", () => {
     expect(updateMarker(stored, { ...stored[0] }, 0, { color: "red" })).toBe(stored);
     expect(updateMarker(stored, stored[0], 3, { label: "", color: "bad" })).toEqual([{ ...stored[0], label: "" }]);
     expect(updateMarker(stored, stored[0], 0, { color: "blue" })[0].label).toBe("x");
+  });
+});
+
+describe("cycleMarkerColorAtPlayhead", () => {
+  it("cycles through the default palette in order and wraps to the first color", () => {
+    let markers = frozen([{ ...mk("cue", 1), color: MARKER_COLORS[0] }]);
+    for (const color of [...MARKER_COLORS.slice(1), MARKER_COLORS[0]]) {
+      const result = cycleMarkerColorAtPlayhead(markers, 1);
+      expect(result).toEqual({
+        markers: [{ ...markers[0], color }],
+        changed: true,
+        color,
+        label: "cue",
+      });
+      markers = result.markers;
+    }
+  });
+
+  it("matches colors case-insensitively and skips invalid palette entries", () => {
+    const markers = frozen([{ ...mk("cue", 1), color: "#ff3b30" }]);
+    const palette = Object.freeze(["#FF3B30", "invalid", 42, "#007AFF"]) as readonly string[];
+    expect(cycleMarkerColorAtPlayhead(markers, 1, palette).markers[0].color).toBe("#007AFF");
+  });
+
+  it.each(["pink", "invalid", 7, undefined, { toLowerCase: 7 }])("starts at the first color for stored color %j", color => {
+    const markers = frozen([{ ...mk("cue", 1), color } as TimelineMarker]);
+    const result = cycleMarkerColorAtPlayhead(markers, 1);
+    expect(result.changed).toBe(true);
+    expect(result.markers[0].color).toBe(MARKER_COLORS[0]);
+  });
+
+  it("honors the playhead tolerance and returns the original array on a miss", () => {
+    const markers = frozen([mk("cue", 1.125)]);
+    const miss = cycleMarkerColorAtPlayhead(markers, 1);
+    expect(miss).toEqual({ markers, changed: false, reason: "not-found" });
+    expect(miss.markers).toBe(markers);
+    expect(cycleMarkerColorAtPlayhead(markers, 1, undefined, 0.125).changed).toBe(true);
+  });
+
+  it("returns not-found for malformed non-array storage", () => {
+    const markers = { time: 1 } as unknown as TimelineMarker[];
+    const result = cycleMarkerColorAtPlayhead(markers, 1);
+    expect(result).toEqual({ markers, changed: false, reason: "not-found" });
+    expect(result.markers).toBe(markers);
+  });
+
+  it("returns empty-palette for empty or entirely invalid palettes", () => {
+    const markers = frozen([mk("cue", 1)]);
+    for (const palette of [[], ["invalid", "#GGG", 42] as string[]]) {
+      const result = cycleMarkerColorAtPlayhead(markers, 1, palette);
+      expect(result).toEqual({ markers, changed: false, reason: "empty-palette" });
+      expect(result.markers).toBe(markers);
+    }
+  });
+
+  it("keeps the array when its marker already has the only palette color", () => {
+    const markers = frozen([mk("cue", 1)]);
+    const result = cycleMarkerColorAtPlayhead(markers, 1, ["#007AFF"]);
+    expect(result).toEqual({ markers, changed: false, color: "#007AFF", label: "cue" });
+    expect(result.markers).toBe(markers);
+  });
+
+  it("changes only the chosen occurrence and preserves malformed siblings and frozen input", () => {
+    const target = mk("cue", 1);
+    const markers = frozen([target, null, { time: "1" }, mk("elsewhere", 2), target] as TimelineMarker[]);
+    const result = cycleMarkerColorAtPlayhead(markers, 1, ["#007AFF", "red"]);
+    expect(result.markers).not.toBe(markers);
+    markers.slice(0, -1).forEach((marker, index) => expect(result.markers[index]).toBe(marker));
+    expect(result.markers[4]).toEqual({ ...target, color: "red" });
+    expect(markers[4]).toBe(target);
+    expect(target.color).toBe("#007AFF");
   });
 });
 

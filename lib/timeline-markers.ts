@@ -1,4 +1,4 @@
-import type { TimelineMarker } from "./editor-context";
+import { MARKER_COLORS, type TimelineMarker } from "./editor-context";
 
 /**
  * Display and editing rules for timeline markers (pure, so they are testable without rendering).
@@ -230,6 +230,35 @@ export function updateMarker(
   const next = current.slice();
   next[at] = { ...source, label, color };
   return next;
+}
+
+export type CycleMarkerColorResult = {
+  markers: TimelineMarker[];
+  changed: boolean;
+  color?: string;
+  label?: string;
+  reason?: "not-found" | "empty-palette";
+};
+
+export function cycleMarkerColorAtPlayhead(
+  markers: TimelineMarker[],
+  currentTime: number,
+  palette: readonly string[] = MARKER_COLORS,
+  epsilon = 0.05,
+): CycleMarkerColorResult {
+  const validPalette = palette.filter(color => typeof color === "string" && COLOR_PATTERN.test(color));
+  if (validPalette.length === 0) return { markers, changed: false, reason: "empty-palette" };
+  if (!Array.isArray(markers)) return { markers, changed: false, reason: "not-found" };
+
+  const target = findMarkerAtPlayhead(markers, currentTime, epsilon);
+  if (!target) return { markers, changed: false, reason: "not-found" };
+
+  const storedColor = target.source.color;
+  const currentColor = typeof storedColor === "string" ? storedColor.toLowerCase() : undefined;
+  const index = validPalette.findIndex(color => currentColor === color.toLowerCase());
+  const nextColor = validPalette[(index + 1) % validPalette.length];
+  const updated = updateMarker(markers, target.source, target.index, { color: nextColor });
+  return { markers: updated, changed: updated !== markers, color: nextColor, label: target.label };
 }
 
 export function filterMarkersByColor(views: MarkerView[], color: string | null): MarkerView[] {

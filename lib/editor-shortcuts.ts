@@ -83,6 +83,7 @@ export interface EditorShortcutActions {
   trackVolumeUp?: () => void;
   trackVolumeDown?: () => void;
   resetSelectedTrackMixer?: () => void;
+  resetAllTrackMixers?: () => void;
   toggleSelectedTrackLock?: () => void;
   toggleSelectedTrackVisibility?: () => void;
   soloExclusiveSelectedTrack?: () => void;
@@ -107,6 +108,7 @@ export interface EditorShortcutActions {
   extendClipEndToPlayhead?: () => void;
   addMarker?: () => void;
   deleteMarkerAtPlayhead?: () => void;
+  cycleMarkerColorAtPlayhead?: () => void;
   nudgeMarkerFrameBackward?: () => void;
   nudgeMarkerFrameForward?: () => void;
   nudgeMarkerCoarseBackward?: () => void;
@@ -299,6 +301,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
     binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),
     binding("resetSelectedTrackMixer", "選択トラックのミキサーをリセット", ["R"], false, true, true),
+    binding("resetAllTrackMixers", "全トラックのミキサーをリセット", ["R"], true, false, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
     binding("toggleSelectedTrackVisibility", "選択トラックの表示／非表示切替", ["V"], false, true, true),
     binding("soloExclusiveSelectedTrack", "選択トラックのみソロ（排他）", ["S"], true, false, true),
@@ -315,6 +318,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("extendClipEndToPlayhead", "選択クリップの末尾を再生位置まで延長", ["W"], false, true),
     binding("addMarker", "再生位置にマーカーを追加", ["M"]),
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
+    binding("cycleMarkerColorAtPlayhead", "再生位置のマーカー色を切替", ["H"], false, false, true),
     binding("nudgeMarkerFrameBackward", "再生位置のマーカーを1フレーム左へ移動", ["ArrowLeft"], true, false, true),
     binding("nudgeMarkerFrameForward", "再生位置のマーカーを1フレーム右へ移動", ["ArrowRight"], true, false, true),
     binding("nudgeMarkerCoarseBackward", "再生位置のマーカーを0.5秒左へ移動", ["ArrowLeft"], true, true, true),
@@ -503,7 +507,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
-    "©": "g", "˝": "g", "Î": "d", "∫": "b", "Ω": "z",
+    "©": "g", "˝": "g", "Î": "d", "∫": "b", "Ω": "z", "˙": "h",
     "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",

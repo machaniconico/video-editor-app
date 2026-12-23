@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { appendMarker, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { appendMarker, cycleMarkerColorAtPlayhead, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -121,7 +121,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { panToSpokenLabel, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
+import { panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -1581,6 +1581,17 @@ export default function EditorScreen() {
     showToast(`マーカー「${target.label}」を削除しました`, "success");
   };
 
+  const handleCycleMarkerColorAtPlayhead = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const result = cycleMarkerColorAtPlayhead(current.markers, currentPlaybackTime);
+    if (!result.changed) return showToast("再生位置にマーカーがありません");
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(`マーカー「${result.label}」の色を変更しました`, "success");
+  };
+
   const handleNudgeMarkerAtPlayhead = (deltaSec: number) => {
     const current = latestLocal.current;
     if (!current) return;
@@ -2623,6 +2634,15 @@ export default function EditorScreen() {
     showToast(`${result.trackLabel} のミキサーをリセットしました`, "success");
   }
 
+  function handleResetAllTrackMixers() {
+    const next = resetAllTrackMixers(tracks);
+    if (next === tracks) return showToast("全トラックのミキサーはすでに初期状態です");
+
+    setTracks(prev => prev === tracks ? next : resetAllTrackMixers(prev), "separate");
+    void Haptics.selectionAsync();
+    showToast("全トラックのミキサーをリセットしました", "success");
+  }
+
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
     const targetTrackIds = resolveTargetTrackIds(tracks, selection, selected?.track.id, selectedTrackId);
     if (!targetTrackIds) return showToast("トラックまたはクリップを選択してください");
@@ -2754,6 +2774,7 @@ export default function EditorScreen() {
     trackVolumeUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up"),
     trackVolumeDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down"),
     resetSelectedTrackMixer: isFullscreenPreview ? undefined : handleResetSelectedTrackMixer,
+    resetAllTrackMixers: isFullscreenPreview ? undefined : handleResetAllTrackMixers,
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),
     toggleMuteOtherTracks: isFullscreenPreview ? undefined : () => handleTrackMix("muteOthers"),
     toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),
@@ -2858,6 +2879,7 @@ export default function EditorScreen() {
     } : undefined,
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
+    cycleMarkerColorAtPlayhead: isFullscreenPreview ? undefined : handleCycleMarkerColorAtPlayhead,
     nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),
     nudgeMarkerFrameForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(nudgeFrameStepSec),
     nudgeMarkerCoarseBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-NUDGE_COARSE_SEC),

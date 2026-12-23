@@ -40,9 +40,11 @@ describe("filterShortcutGroups", () => {
     ["⌘ ＋ z", true, ["undo"]],
     ["Ctrl+Z", false, ["undo"]],
     ["Ctrl+Z", true, []],
-    ["⌥R", true, ["resetClipSpeed"]],
+    ["⌥R", true, ["resetClipSpeed", "resetAllTrackMixers"]],
     ["⌥R", false, []],
-    ["⌥+R", true, ["resetClipSpeed"]],
+    ["⌥+R", true, ["resetClipSpeed", "resetAllTrackMixers"]],
+    ["⌘+⌥+R", true, ["resetAllTrackMixers"]],
+    ["Ctrl+Alt+R", false, ["resetAllTrackMixers"]],
     ["⇧Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["⇧+Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["⌥⇧Backspace", true, ["deleteSelectedTrack"]],
@@ -603,6 +605,8 @@ const shortcuts = [
   ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
   ["resetSelectedTrackMixer", { key: "R", altKey: true, shiftKey: true }],
   ["resetSelectedTrackMixer", { key: "‰", altKey: true, shiftKey: true }],
+  ["resetAllTrackMixers", { key: "®", metaKey: true, altKey: true }],
+  ["resetAllTrackMixers", { key: "r", ctrlKey: true, altKey: true }],
   ["toggleSelectedTrackLock", { key: "L", altKey: true, shiftKey: true }],
   ["toggleSelectedTrackVisibility", { key: "V", altKey: true, shiftKey: true }],
   ["soloExclusiveSelectedTrack", { key: "ß", metaKey: true, altKey: true }],
@@ -650,6 +654,8 @@ const shortcuts = [
   ["addMarker", { key: "M" }],
   ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
+  ["cycleMarkerColorAtPlayhead", { key: "h", altKey: true }],
+  ["cycleMarkerColorAtPlayhead", { key: "˙", altKey: true }],
   ["nudgeMarkerFrameBackward", { key: "ArrowLeft", metaKey: true, altKey: true }],
   ["nudgeMarkerFrameBackward", { key: "ArrowLeft", ctrlKey: true, altKey: true }],
   ["nudgeMarkerFrameForward", { key: "ArrowRight", metaKey: true, altKey: true }],
@@ -1922,6 +1928,41 @@ describe("extended editor shortcuts", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === id)).toMatchObject({
       label, keysApple: [`⌥⇧${key}`], keysOther: [`Alt+Shift+${key}`],
+    });
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", "˙", "®", "‰"],
+    ["Win32", "ctrlKey", "h", "r", "R"],
+  ])("dispatches marker color and all-mixer reset separately from adjacent H and R shortcuts on %s",
+    (platform, modifier, colorKey, resetKey, selectedResetKey) => {
+      const { actions, press } = setup({ platform });
+      const chords = [
+        ["cycleMarkerColorAtPlayhead", { key: colorKey, altKey: true }],
+        ["resetAllTrackMixers", { key: resetKey, altKey: true, [modifier]: true }],
+        ["toggleClipFlipH", { key: "h" }],
+        ["toggleClipFlipV", { key: "H", shiftKey: true }],
+        ["toggleClipReverse", { key: "R", shiftKey: true }],
+        ["resetClipSpeed", { key: resetKey, altKey: true }],
+        ["resetSelectedTrackMixer", { key: selectedResetKey, altKey: true, shiftKey: true }],
+      ] as const;
+      const run = vi.fn();
+      for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+
+      for (const [id, chord] of chords) {
+        expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+        expect(run.mock.calls).toEqual([[id]]);
+        run.mockClear();
+      }
+    });
+
+  it.each([
+    ["cycleMarkerColorAtPlayhead", "再生位置のマーカー色を切替", "⌥H", "Alt+H"],
+    ["resetAllTrackMixers", "全トラックのミキサーをリセット", "⌘⌥R", "Ctrl+Alt+R"],
+  ])("displays %s in editing for both platforms", (id, label, apple, other) => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === id)).toMatchObject({
+      label, keysApple: [apple], keysOther: [other],
     });
   });
 
