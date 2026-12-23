@@ -1,6 +1,151 @@
 import { describe, it, expect, vi } from "vitest";
-import { EDITOR_SHORTCUT_GROUPS, listenForEditorShortcuts, type EditorShortcutActions } from "../lib/editor-shortcuts";
+import { EDITOR_SHORTCUT_GROUPS, filterShortcutGroups, listenForEditorShortcuts, suppressComposingEscapeKeyup, type EditorShortcutActions } from "../lib/editor-shortcuts";
 import { TRACK_COLOR_PALETTE } from "../lib/track-meta";
+
+describe("filterShortcutGroups", () => {
+  const groups = EDITOR_SHORTCUT_GROUPS;
+  const matchingIds = (query: string, isApple = true) =>
+    filterShortcutGroups(groups, query, isApple).flatMap(group => group.items.map(item => item.id));
+
+  it.each(["", " \t\n　 "])("returns the original groups for %j", query => {
+    expect(filterShortcutGroups(groups, query, true)).toBe(groups);
+  });
+
+  it("finds Japanese labels and drops groups without matching items", () => {
+    const results = filterShortcutGroups(groups, "分割", true);
+    expect(results.map(group => group.id)).toEqual(["editing"]);
+    expect(results[0].items.map(item => item.id)).toEqual(["splitAtPlayhead", "splitAllAtPlayhead"]);
+  });
+
+  it("includes all items when the group title matches", () => {
+    expect(filterShortcutGroups(groups, "シーク", false)).toEqual([groups[0]]);
+  });
+
+  it.each(["履歴 トラック 削除", "　履歴　トラック　削除　", "削除 履歴 トラック"])(
+    "matches every token across the title and action label for %j",
+    query => {
+      expect(matchingIds(query)).toEqual(["cleanEmptyTracks"]);
+    },
+  );
+
+  it("can combine a category, Japanese label, and key alias", () => {
+    expect(matchingIds("履歴 削除 Shift Backspace")).toEqual(["rippleDeleteSelected"]);
+  });
+
+  it.each([
+    ["⌘Z", true, ["undo"]],
+    ["⌘Z", false, []],
+    ["⌘+Z", true, ["undo"]],
+    ["⌘+Z", false, []],
+    ["⌘ ＋ z", true, ["undo"]],
+    ["Ctrl+Z", false, ["undo"]],
+    ["Ctrl+Z", true, []],
+    ["⌥R", true, ["resetClipSpeed"]],
+    ["⌥R", false, []],
+    ["⌥+R", true, ["resetClipSpeed"]],
+    ["⇧Backspace", true, ["rippleDeleteSelected"]],
+    ["⇧+Backspace", true, ["rippleDeleteSelected"]],
+    ["⌘+⌥+X", true, ["resetClipAttributes"]],
+    ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
+    ["+", true, ["zoomTimelineIn"]],
+    ["Shift+Backspace", false, ["rippleDeleteSelected"]],
+    ["cTrL+z", false, ["undo"]],
+    ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
+    ["ｲﾝ点を設定", true, ["markIn"]],
+  ])("finds the displayed keys and normalized labels for %j (Apple: %s)", (query, isApple, expected) => {
+    expect(matchingIds(query, isApple)).toEqual(expected);
+  });
+
+  it.each([
+    ["cmd", "⌘", true],
+    ["command+shift+z", "⌘⇧Z", true],
+    ["opt", "⌥", true],
+    ["option+r", "⌥R", true],
+    ["alt+r", "⌥R", true],
+    ["opt+r", "Alt+R", false],
+    ["option", "Alt", false],
+    ["shift", "⇧", true],
+    ["control", "Ctrl", false],
+  ])("treats %j as %j (Apple: %s)", (alias, keys, isApple) => {
+    const expected = matchingIds(keys, isApple);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(matchingIds(alias, isApple)).toEqual(expected);
+  });
+
+  it("finds zoom commands in English and Japanese, including labels without ズーム", () => {
+    expect(matchingIds("ZOOM")).toEqual([
+      "zoomTimelineIn", "zoomTimelineOut", "resetTimelineZoom", "zoomToSelection", "fitTimelineZoom", "zoomToWorkArea",
+    ]);
+    expect(matchingIds("ズーム")).toEqual(matchingIds("zoom"));
+  });
+
+  it("returns no groups when no item satisfies the query", () => {
+    expect(filterShortcutGroups(groups, "分割 Backspace", true)).toEqual([]);
+    expect(filterShortcutGroups(groups, "見つからない操作", false)).toEqual([]);
+  });
+});
+
+describe("modal Escape during IME composition", () => {
+  function setupEscapeGuard() {
+    const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const unsubscribe = suppressComposingEscapeKeyup(win as unknown as Window);
+    const dispatch = (type: string, init: KeyboardEventInit = {}) => {
+      const event = {
+        key: "Escape", stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn(), ...init,
+      };
+      win.addEventListener.mock.calls.find(([name]) => name === type)?.[1](event);
+      return event;
+    };
+    return { win, dispatch, unsubscribe };
+  }
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("blocks the matching keyup after an IME keydown with %j", init => {
+    const { dispatch } = setupEscapeGuard();
+    expect(dispatch("keydown", init).stopPropagation).not.toHaveBeenCalled();
+    dispatch("keydown", { repeat: true });
+    const release = dispatch("keyup");
+    expect(release.stopPropagation).toHaveBeenCalledOnce();
+    expect(release.stopImmediatePropagation).toHaveBeenCalledOnce();
+    expect(dispatch("keyup").stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it("blocks only the matching Escape release after a Windows IME Process keydown", () => {
+    const { dispatch } = setupEscapeGuard();
+    const press = { key: "Process", code: "Escape", keyCode: 229, isComposing: true };
+    dispatch("keydown", press);
+    const release = dispatch("keyup", { key: "Escape", isComposing: false });
+    expect(release.stopPropagation).toHaveBeenCalledOnce();
+    expect(release.stopImmediatePropagation).toHaveBeenCalledOnce();
+
+    for (const type of ["keydown", "keyup"]) {
+      const plain = dispatch(type, { key: "Escape", isComposing: false });
+      expect(plain.stopPropagation).not.toHaveBeenCalled();
+      expect(plain.stopImmediatePropagation).not.toHaveBeenCalled();
+    }
+  });
+
+  it("blocks Escape released during composition and passes other releases through", () => {
+    const { dispatch } = setupEscapeGuard();
+    expect(dispatch("keyup", { key: "Enter", isComposing: true }).stopPropagation).not.toHaveBeenCalled();
+    expect(dispatch("keyup", { isComposing: true }).stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it.each(["blur", "keydown"])("clears a missed Escape keyup on %s", type => {
+    const { dispatch } = setupEscapeGuard();
+    dispatch("keydown", { isComposing: true });
+    dispatch(type);
+    expect(dispatch("keyup").stopPropagation).not.toHaveBeenCalled();
+  });
+
+  it("adds and removes the keyboard listeners in the capture phase", () => {
+    const { win, unsubscribe } = setupEscapeGuard();
+    expect(win.addEventListener.mock.calls).toEqual([
+      ["keydown", expect.any(Function), true], ["keyup", expect.any(Function), true], ["blur", expect.any(Function)],
+    ]);
+    unsubscribe();
+    expect(win.removeEventListener.mock.calls).toEqual(win.addEventListener.mock.calls);
+  });
+});
 
 function setup({ platform = "MacIntel", canUndo = true, canRedo = true } = {}) {
   const body = { isContentEditable: false };

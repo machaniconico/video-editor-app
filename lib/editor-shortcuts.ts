@@ -353,6 +353,85 @@ export const EDITOR_SHORTCUT_GROUPS = [
   ] },
 ];
 
+export type EditorShortcutGroup = Readonly<{
+  id: string;
+  title: string;
+  items: readonly Readonly<{
+    id: string;
+    label: string;
+    keysApple: readonly string[];
+    keysOther: readonly string[];
+  }>[];
+}>;
+
+const normalizeSearchText = (text: string) => text.normalize("NFKC").toLowerCase();
+
+function normalizeSearchKeys(text: string, isApple: boolean) {
+  if (isApple) {
+    return text.replace(/\b(?:cmd|command)(?:\+|$)/g, "⌘")
+      .replace(/\b(?:opt|option|alt)(?:\+|$)/g, "⌥")
+      .replace(/\bshift(?:\+|$)/g, "⇧");
+  }
+  return text.replace(/\b(?:opt|option)(?=\+|$)/g, "alt")
+    .replace(/\bcontrol(?=\+|$)/g, "ctrl");
+}
+
+export function filterShortcutGroups(
+  groups: readonly EditorShortcutGroup[],
+  query: string,
+  isApple: boolean,
+): readonly EditorShortcutGroup[] {
+  const normalizedQuery = normalizeSearchText(query).trim();
+  if (!normalizedQuery) return groups;
+
+  const searchQuery = isApple ? normalizedQuery.replace(/([⌘⌥⇧])\s*\+\s*/g, "$1") : normalizedQuery;
+  const tokens = searchQuery.split(/\s+/).map(text => ({ text, keys: normalizeSearchKeys(text, isApple) }));
+  return groups.flatMap(group => {
+    const title = normalizeSearchText(group.title);
+    const remaining = tokens.filter(token => !title.includes(token.text));
+    const items = group.items.filter(item => {
+      const label = normalizeSearchText(item.label);
+      const keys = (isApple ? item.keysApple : item.keysOther).map(normalizeSearchText);
+      // Several zoom actions use Japanese labels such as 拡大 or 全体を表示.
+      const isZoom = /zoom/i.test(item.id);
+      return remaining.every(token => label.includes(token.text)
+        || (isZoom && (token.text === "zoom" || token.text === "ズーム"))
+        || keys.some(key => key.includes(token.keys)));
+    });
+    return items.length ? [{ ...group, items }] : [];
+  });
+}
+
+export function suppressComposingEscapeKeyup(win: Window): () => void {
+  let suppressNextEscapeKeyup = false;
+  const reset = () => { suppressNextEscapeKeyup = false; };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const isEscapeKey = event.key === "Escape" || (event.key === "Process" && event.code === "Escape");
+    if (!isEscapeKey) return;
+    if (event.isComposing || event.keyCode === 229) suppressNextEscapeKeyup = true;
+    else if (!event.repeat) reset();
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    const suppress = suppressNextEscapeKeyup || event.isComposing;
+    reset();
+    if (suppress) {
+      event.stopPropagation();
+      event.stopImmediatePropagation?.();
+    }
+  };
+
+  // Composition can end before Escape is released. RNW closes its modal on document keyup.
+  win.addEventListener("keydown", onKeyDown, true);
+  win.addEventListener("keyup", onKeyUp, true);
+  win.addEventListener("blur", reset);
+  return () => {
+    win.removeEventListener("keydown", onKeyDown, true);
+    win.removeEventListener("keyup", onKeyUp, true);
+    win.removeEventListener("blur", reset);
+  };
+}
+
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
 const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", ";", "'"]);
