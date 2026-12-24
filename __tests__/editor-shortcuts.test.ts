@@ -741,6 +741,8 @@ const shortcuts = [
   ["toggleClipDisabled", { key: "d" }],
   ["toggleClipDisabled", { key: "D" }],
   ["toggleClipAudioFade", { key: "D", shiftKey: true }],
+  ["cycleSelectedClipAudioFadeDuration", { key: "F", metaKey: true, shiftKey: true }],
+  ["cycleSelectedClipAudioFadeDuration", { key: "F", ctrlKey: true, shiftKey: true }],
   ["toggleClipAutoDuck", { key: "∫", altKey: true }],
   ["toggleClipAutoDuck", { key: "b", altKey: true }],
   ["cycleSelectedClipBlendMode", { key: "ı", altKey: true, shiftKey: true }],
@@ -3408,6 +3410,12 @@ describe("extended editor shortcuts", () => {
     expect(items.find(item => item.id === "toggleClipMute")).toMatchObject({ keysApple: ["⇧M"], keysOther: ["Shift+M"] });
     expect(items.find(item => item.id === "toggleClipAudioFade")).toMatchObject({
       label: "選択クリップの音声フェードを切替", keysApple: ["⇧D"], keysOther: ["Shift+D"],
+    });
+    const toggleClipAudioFadeIndex = editing?.items.findIndex(item => item.id === "toggleClipAudioFade") ?? -1;
+    expect(toggleClipAudioFadeIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[toggleClipAudioFadeIndex + 1]).toMatchObject({
+      id: "cycleSelectedClipAudioFadeDuration", label: "選択クリップの音声フェード長を切替",
+      keysApple: ["⌘⇧F"], keysOther: ["Ctrl+Shift+F"],
     });
     expect(items.find(item => item.id === "toggleClipAutoDuck")).toMatchObject({
       label: "選択クリップのオートダッキングを切替", keysApple: ["⌥B"], keysOther: ["Alt+B"],

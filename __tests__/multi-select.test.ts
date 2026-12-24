@@ -8,7 +8,8 @@ import { DEFAULT_BATCH_TRANSITION_DURATION } from "../lib/batch-transitions";
 import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
-  applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
+  applyTrackSelection, AUDIO_FADE_DURATION_STEPS, batchAdjustTrackSelectionVolume,
+  batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
   batchCycleTrackSelectionTransitionDuration, batchCycleTrackSelectionTransitionType, TRANSITION_DURATION_STEPS,
@@ -777,6 +778,100 @@ describe("batch audio fade", () => {
     );
     const expected = fadeSec === 0.2 ? 0.2 : 0.3;
     expect(result.tracks[0].clips[0]).toMatchObject({ audioFadeIn: expected, audioFadeOut: expected });
+  });
+});
+
+describe("batch audio fade duration", () => {
+  it("cycles both fades through the presets on video and audio tracks, then wraps", () => {
+    let rows = [row("video", clip("a", 0, { audioFadeIn: 0, audioFadeOut: 0 })), row("audio", clip("b"))];
+    const selection = new Map([["video", ids("a")], ["audio", ids("b")]]);
+    expect(AUDIO_FADE_DURATION_STEPS).toEqual([0.25, 0.5, 1, 1.5, 2]);
+    for (const duration of [...AUDIO_FADE_DURATION_STEPS, AUDIO_FADE_DURATION_STEPS[0]]) {
+      const result = batchCycleTrackSelectionAudioFadeDuration(rows, selection);
+      expect(result).toMatchObject({ count: 2, duration });
+      for (const track of result.tracks) {
+        expect(track.clips[0]).toMatchObject({ audioFadeIn: duration, audioFadeOut: duration });
+      }
+      rows = result.tracks;
+    }
+  });
+
+  it("breaks duration ties in timeline order and uses the longer of the reference clip's fades", () => {
+    const empty = clip("empty", 0, { trimEnd: 1 });
+    const first = clip("first", 0, { audioFadeIn: 0.25, audioFadeOut: 1.25 });
+    const short = clip("short", 0, { trimStart: 0, trimEnd: 0.75, speed: 2 });
+    const rows = [row("video", empty, first, clip("later")), row("audio", short)];
+    const selection = new Map([["audio", ids("short")], ["video", ids("later", "first", "empty")]]);
+
+    const result = batchCycleTrackSelectionAudioFadeDuration(rows, selection);
+
+    expect(result).toMatchObject({ count: 3, duration: 1.5 });
+    expect(result.tracks[0].clips[0]).toBe(empty);
+    expect(result.tracks[0].clips[1]).toMatchObject({ audioFadeIn: 1.5, audioFadeOut: 1.5 });
+    expect(result.tracks[0].clips[2]).toMatchObject({ audioFadeIn: 1.5, audioFadeOut: 1.5 });
+    expect(result.tracks[1].clips[0]).toMatchObject({ audioFadeIn: 0.1875, audioFadeOut: 0.1875 });
+  });
+
+  it.each([
+    [2, [0.25, 0.5, 1, 0.25]],
+    [2.5, [0.25, 0.5, 1, 1.25, 0.25]],
+  ])("wraps a %ss clip after reaching its maximum fade", (clipDuration, durations) => {
+    let rows = [row("audio", clip("short", 0, { trimStart: 0, trimEnd: clipDuration }))];
+    const selection = new Map([["audio", ids("short")]]);
+
+    for (const duration of durations) {
+      const result = batchCycleTrackSelectionAudioFadeDuration(rows, selection);
+      expect(result).toMatchObject({ count: 1, duration });
+      expect(result.tracks[0].clips[0]).toMatchObject({ audioFadeIn: duration, audioFadeOut: duration });
+      rows = result.tracks;
+    }
+  });
+
+  it("uses the longer clip to cycle when the short clip is selected first", () => {
+    let rows = [
+      row("video", clip("short", 0, { trimStart: 0, trimEnd: 1 })),
+      row("audio", clip("long", 0, { trimStart: 0, trimEnd: 6 })),
+    ];
+    const selection = new Map([["video", ids("short")], ["audio", ids("long")]]);
+
+    for (const duration of [0.25, 0.5, 1, 1.5, 2, 0.25]) {
+      const result = batchCycleTrackSelectionAudioFadeDuration(rows, selection);
+      const shortFade = Math.min(duration, 0.5);
+      expect(result.duration).toBe(duration);
+      expect(result.tracks[0].clips[0]).toMatchObject({ audioFadeIn: shortFade, audioFadeOut: shortFade });
+      expect(result.tracks[1].clips[0]).toMatchObject({ audioFadeIn: duration, audioFadeOut: duration });
+      rows = result.tracks;
+    }
+  });
+
+  it("counts each skipped clip once with locked, non-mixer, then compound precedence", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const adjustment = "adjustment" as TimelineTrack["type"];
+    const locked = { ...row(adjustment, compound), id: "locked", isLocked: true };
+    const nonMixer = row(adjustment, compound);
+    const video = row("video", compound);
+    const rows = [locked, nonMixer, video, row("audio", clip("editable"))];
+    const selection = new Map([["locked", ids("group", "missing")], [adjustment, ids("group")], ["video", ids("group")]]);
+    const skippedCounts = { skippedLockedCount: 1, skippedCompoundCount: 1, skippedNonMixerCount: 1 };
+
+    const skipped = batchCycleTrackSelectionAudioFadeDuration(rows, selection);
+    expect(skipped).toEqual({ tracks: rows, count: 0, ...skippedCounts });
+    expect(skipped.tracks).toBe(rows);
+
+    const result = batchCycleTrackSelectionAudioFadeDuration(rows, new Map([...selection, ["audio", ids("editable")]]));
+    expect(result).toMatchObject({ count: 1, duration: 0.25, ...skippedCounts });
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[1]).toBe(nonMixer);
+    expect(result.tracks[2]).toBe(video);
+  });
+
+  it("preserves track identity when the only effective duration matches the stored fades", () => {
+    const short = clip("short", 0, { trimStart: 0, trimEnd: 0.5, audioFadeIn: 0.25, audioFadeOut: 0.25 });
+    const rows = [row("audio", short)];
+    const result = batchCycleTrackSelectionAudioFadeDuration(rows, new Map([["audio", ids("short")]]));
+
+    expect(result).toMatchObject({ count: 0, duration: 0.25 });
+    expect(result.tracks).toBe(rows);
   });
 });
 

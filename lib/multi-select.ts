@@ -956,6 +956,7 @@ export function batchSetTrackSelectionLabelColor(tracks: Tracks, selection: Trac
 }
 
 export const DEFAULT_BATCH_AUDIO_FADE_SEC = 0.3;
+export const AUDIO_FADE_DURATION_STEPS = [0.25, 0.5, 1, 1.5, 2] as const;
 
 export function batchToggleTrackSelectionAudioFade(
   tracks: Tracks, selection: TrackSelection, fadeSec = DEFAULT_BATCH_AUDIO_FADE_SEC,
@@ -999,6 +1000,63 @@ export function batchToggleTrackSelectionAudioFade(
     }));
 
   return { ...result, enabled, skippedLockedCount, skippedCompoundCount };
+}
+
+export function batchCycleTrackSelectionAudioFadeDuration(
+  tracks: Tracks, selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  duration?: number;
+  skippedLockedCount: number;
+  skippedCompoundCount: number;
+  skippedNonMixerCount: number;
+} {
+  const [firstStep] = AUDIO_FADE_DURATION_STEPS;
+  let referenceClip: { clip: TimelineClip; duration: number } | undefined;
+  let skippedLockedCount = 0;
+  let skippedCompoundCount = 0;
+  let skippedNonMixerCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    const mixer = isMixerTrack(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLockedCount++;
+      else if (!mixer) skippedNonMixerCount++;
+      else if (isCompoundClip(clip)) skippedCompoundCount++;
+      else {
+        const duration = clipTimelineDuration(clip);
+        if (duration > (referenceClip?.duration ?? 0)) referenceClip = { clip, duration };
+      }
+    }
+  }
+
+  const skipped = { skippedLockedCount, skippedCompoundCount, skippedNonMixerCount };
+  if (!referenceClip) return { tracks: tracks as TimelineTrack[], count: 0, ...skipped };
+
+  const { clip, duration } = referenceClip;
+  const currentFade = normalizeAudioFade(clip.audioFadeIn, clip.audioFadeOut, 0, duration);
+  let nextStep: number = firstStep;
+  if (currentFade) {
+    const currentSec = Math.max(currentFade.inSec, currentFade.outSec);
+    nextStep = AUDIO_FADE_DURATION_STEPS.find(step => {
+      const clamped = normalizeAudioFade(step, step, 0, duration);
+      return clamped != null && Math.max(clamped.inSec, clamped.outSec) > currentSec + 1e-9;
+    }) ?? firstStep;
+  }
+  const effective = normalizeAudioFade(nextStep, nextStep, 0, duration);
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextStep, (clip, track) => {
+      if (!isMixerTrack(track) || isCompoundClip(clip)) return clip;
+      const fade = normalizeAudioFade(nextStep, nextStep, 0, clipTimelineDuration(clip));
+      if (!fade || (clip.audioFadeIn === fade.inSec && clip.audioFadeOut === fade.outSec)) return clip;
+      return { ...clip, audioFadeIn: fade.inSec, audioFadeOut: fade.outSec };
+    }));
+  return { ...result, duration: effective ? Math.max(effective.inSec, effective.outSec) : nextStep, ...skipped };
 }
 
 export function batchToggleTrackSelectionDisabled(tracks: Tracks, selection: TrackSelection) {

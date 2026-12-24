@@ -33,6 +33,7 @@ import {
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
+  batchCycleTrackSelectionAudioFadeDuration,
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
@@ -2633,6 +2634,28 @@ export default function EditorScreen() {
       : `${result.count}件の音声フェードを解除しました`, "success");
   }
 
+  function handleCycleSelectedClipAudioFadeDuration() {
+    if (!activeSelection?.size) {
+      showToast("音声フェードを変更するクリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionAudioFadeDuration(tracks, activeSelection);
+    const { count, duration, skippedLockedCount, skippedCompoundCount, skippedNonMixerCount } = result;
+    if (!count) {
+      if (skippedLockedCount) showToast("ロック中のトラックのクリップは変更できません");
+      else if (skippedCompoundCount) showToast("複合クリップには音声フェードを適用できません");
+      else if (skippedNonMixerCount) showToast("音声をミックスできるトラックのクリップを選択してください");
+      else showToast("音声フェード長を変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionAudioFadeDuration(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    const skippedCount = skippedLockedCount + skippedCompoundCount + skippedNonMixerCount;
+    const skippedMessage = skippedCount ? `（${skippedCount}件スキップ）` : "";
+    showToast(`${count}件の音声フェード長を${duration}秒に切り替えました${skippedMessage}`, "success");
+  }
+
   function handleToggleClipFlip(axis: ClipFlipAxis) {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -3461,6 +3484,7 @@ export default function EditorScreen() {
     toggleClipDisabled: !isFullscreenPreview && selection?.size
       ? handleToggleSelectionDisabled : selected ? handleToggleClipDisabled : undefined,
     toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
+    cycleSelectedClipAudioFadeDuration: isFullscreenPreview ? undefined : handleCycleSelectedClipAudioFadeDuration,
     toggleClipAutoDuck: !isFullscreenPreview && activeSelection?.size ? handleToggleClipAutoDuck : undefined,
     nudgeClipVolumeUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
