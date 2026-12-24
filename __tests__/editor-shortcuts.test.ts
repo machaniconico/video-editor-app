@@ -657,6 +657,8 @@ const shortcuts = [
   ["cycleSelectedClipBlendMode", { key: "B", altKey: true, shiftKey: true }],
   ["toggleSelectedClipChromaKey", { key: "ø", altKey: true }],
   ["toggleSelectedClipChromaKey", { key: "o", altKey: true }],
+  ["cycleSelectedClipBlur", { key: "∆", altKey: true }],
+  ["cycleSelectedClipBlur", { key: "j", altKey: true }],
   ["cycleSelectedClipNoiseReduction", { key: "π", altKey: true }],
   ["cycleSelectedClipNoiseReduction", { key: "p", altKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
@@ -1208,6 +1210,36 @@ describe("extended editor shortcuts", () => {
       release(event.key);
     }
     expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "mark", "jump", "fullscreen", "template"]);
+  });
+
+  it.each([
+    ["MacIntel", "∆", { metaKey: true }],
+    ["MacIntel", "j", { metaKey: true }],
+    ["Win32", "j", { ctrlKey: true }],
+  ] as const)("keeps the blur shortcut separate from other J actions on %s (%s)", (platform, optionKey, modifier) => {
+    const { actions, press, release } = setup({ platform });
+    const cycleSelectedClipBlur = vi.fn();
+    const shuttleReverse = vi.fn();
+    const joinThroughEdit = vi.fn();
+    Object.assign(actions, { cycleSelectedClipBlur, shuttleReverse, joinThroughEdit });
+
+    expect(press({ key: "j" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "j", ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    expect(shuttleReverse).toHaveBeenCalledOnce();
+    expect(joinThroughEdit).toHaveBeenCalledOnce();
+    expect(cycleSelectedClipBlur).not.toHaveBeenCalled();
+    release("j");
+
+    const chord = { key: optionKey, altKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(cycleSelectedClipBlur).toHaveBeenCalledOnce();
+    release(optionKey);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(cycleSelectedClipBlur).toHaveBeenCalledTimes(2);
+    expect(shuttleReverse).toHaveBeenCalledOnce();
+    expect(joinThroughEdit).toHaveBeenCalledOnce();
   });
 
   it("ignores ≈ on Windows even with KeyX and keeps plain X for the work area", () => {
@@ -2875,6 +2907,9 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "cycleSelectedClipBlendMode")).toMatchObject({
       label: "選択クリップの合成モードを切替", keysApple: ["⌥⇧B"], keysOther: ["Alt+Shift+B"],
+    });
+    expect(items.find(item => item.id === "cycleSelectedClipBlur")).toMatchObject({
+      label: "選択クリップのぼかし・モザイクを切替", keysApple: ["⌥J"], keysOther: ["Alt+J"],
     });
     expect(items.find(item => item.id === "unmuteAllTracks")).toMatchObject({ keysApple: ["⌥M"], keysOther: ["Alt+M"] });
     expect(items.find(item => item.id === "unlockAllTracks")).toMatchObject({

@@ -30,7 +30,8 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionNoiseReduction,
+  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
+  batchCycleTrackSelectionNoiseReduction,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
@@ -2423,6 +2424,26 @@ export default function EditorScreen() {
     showToast(result.enabled ? "クロマキーをオンにしました" : "クロマキーをオフにしました", "success");
   }
 
+  function handleCycleSelectedClipBlur() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionBlur(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップはぼかし・モザイクに対応していません");
+      else if (result.skippedNonVideo) showToast("ぼかし・モザイクは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionBlur(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `ぼかし・モザイク: ${result.blurLabel} (${result.count}件)`
+      : `ぼかし・モザイク: ${result.blurLabel}`, "success");
+  }
+
   function handleCycleSelectedClipNoiseReduction() {
     if (!activeSelection?.size) {
       showToast("クリップを選択してください");
@@ -2890,6 +2911,7 @@ export default function EditorScreen() {
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
+    cycleSelectedClipBlur: isFullscreenPreview ? undefined : handleCycleSelectedClipBlur,
     cycleSelectedClipNoiseReduction: isFullscreenPreview ? undefined : handleCycleSelectedClipNoiseReduction,
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,

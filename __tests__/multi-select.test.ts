@@ -3,10 +3,11 @@ import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject
 import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
 import { flattenCompoundClips } from "../lib/compound-clips";
 import { AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ } from "../lib/audio-pro";
+import { DEFAULT_CLIP_BLUR } from "../lib/blur-fx";
 import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
-  batchCycleTrackSelectionNoiseReduction, batchToggleTrackSelectionChromaKey,
+  batchCycleTrackSelectionBlur, batchCycleTrackSelectionNoiseReduction, batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
@@ -894,6 +895,102 @@ describe("batch chroma key toggle", () => {
   it.each([new Map(), new Map([["video", ids("stale")]])])("returns the original tracks for absent targets %s", selection => {
     const result = batchToggleTrackSelectionChromaKey(tracks, selection);
     expect(result).toEqual({ tracks, count: 0, enabled: false, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch blur cycle", () => {
+  it("cycles a single video from off to gaussian to mosaic and back off", () => {
+    const original = clip("selected");
+    const rows = [row("video", original)];
+    const selection = new Map([["video", ids("selected")]]);
+
+    const gaussian = batchCycleTrackSelectionBlur(rows, selection);
+    expect(gaussian).toMatchObject({ count: 1, blurLabel: "ぼかし" });
+    expect(gaussian.tracks[0].clips[0].blur).toEqual(DEFAULT_CLIP_BLUR);
+    const mosaic = batchCycleTrackSelectionBlur(gaussian.tracks, selection);
+    expect(mosaic).toMatchObject({ count: 1, blurLabel: "モザイク" });
+    expect(mosaic.tracks[0].clips[0].blur).toEqual({ ...DEFAULT_CLIP_BLUR, mode: "mosaic" });
+    const off = batchCycleTrackSelectionBlur(mosaic.tracks, selection);
+    expect(off).toMatchObject({ count: 1, blurLabel: "オフ" });
+    expect(off.tracks[0].clips[0].blur).toBeUndefined();
+    expect(rows[0].clips[0]).toBe(original);
+    expect(original.blur).toBeUndefined();
+  });
+
+  it("uses the first selected clip in track and clip order and preserves individual blur settings", () => {
+    const tuned = { mode: "mosaic", intensity: 37, target: "mask" } as const;
+    const plain = clip("plain");
+    const custom = clip("custom", 1, { blur: tuned });
+    const alreadyGaussian = clip("existing", 2, { blur: { ...DEFAULT_CLIP_BLUR, intensity: 65 } });
+    const untouched = clip("untouched", 3, { blur: tuned });
+    const upper = { ...row("video", alreadyGaussian), id: "upper" };
+    const rows = [row("video", plain, custom, untouched), upper];
+    const selection = new Map([["upper", ids("existing")], ["video", ids("custom", "plain")]]);
+
+    const gaussian = batchCycleTrackSelectionBlur(rows, selection);
+    expect(gaussian).toMatchObject({ count: 2, blurLabel: "ぼかし" });
+    expect(gaussian.tracks[0].clips.map(item => item.blur)).toEqual([DEFAULT_CLIP_BLUR, { ...tuned, mode: "gaussian" }, tuned]);
+    expect(gaussian.tracks[0].clips[2]).toBe(untouched);
+    expect(gaussian.tracks[1]).toBe(upper);
+    expect(gaussian.tracks[1].clips[0]).toBe(alreadyGaussian);
+
+    const mosaic = batchCycleTrackSelectionBlur(gaussian.tracks, selection);
+    expect(mosaic).toMatchObject({ count: 3, blurLabel: "モザイク" });
+    expect(mosaic.tracks[0].clips[1].blur).toEqual(tuned);
+    expect(mosaic.tracks[1].clips[0].blur).toEqual({ ...DEFAULT_CLIP_BLUR, mode: "mosaic", intensity: 65 });
+    const off = batchCycleTrackSelectionBlur(mosaic.tracks, selection);
+    expect(off).toMatchObject({ count: 3, blurLabel: "オフ" });
+    expect(off.tracks[0].clips.map(item => item.blur)).toEqual([undefined, undefined, tuned]);
+    expect(off.tracks[1].clips[0].blur).toBeUndefined();
+  });
+
+  it.each([0, Number.NaN])("treats invalid intensity %s as off and clears it when turning off", intensity => {
+    const invalid = clip("invalid", 0, { blur: { mode: "mosaic", intensity, target: "mask" } });
+    const legacy = clip("legacy", 1, { blur: { mode: "gaussian", intensity: 120 } as TimelineClip["blur"] });
+    const gaussian = batchCycleTrackSelectionBlur(
+      [row("video", invalid, legacy)], new Map([["video", ids("invalid", "legacy")]]),
+    );
+    expect(gaussian).toMatchObject({ count: 2, blurLabel: "ぼかし" });
+    expect(gaussian.tracks[0].clips.map(item => item.blur)).toEqual([DEFAULT_CLIP_BLUR, { ...DEFAULT_CLIP_BLUR, intensity: 100 }]);
+
+    const mosaic = clip("mosaic", 0, { blur: { ...DEFAULT_CLIP_BLUR, mode: "mosaic" } });
+    const plain = clip("plain");
+    const off = batchCycleTrackSelectionBlur(
+      [row("video", mosaic, invalid, plain)], new Map([["video", ids("mosaic", "invalid", "plain")]]),
+    );
+    expect(off).toMatchObject({ count: 2, blurLabel: "オフ" });
+    expect(off.tracks[0].clips.map(item => item.blur)).toEqual([undefined, undefined, undefined]);
+    expect(off.tracks[0].clips[2]).toBe(plain);
+  });
+
+  it("counts locked, compound and non-video clips without letting them determine the mode", () => {
+    const blur = { ...DEFAULT_CLIP_BLUR, mode: "mosaic" } as const;
+    const skipped = clip("skip", 0, { blur });
+    const compound = clip("skip", 0, { blur, compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      { ...row("video", compound), id: "locked", isLocked: true },
+      { ...row("audio", skipped), id: "locked-audio", isLocked: true },
+      row("audio", skipped), row("bgm", skipped), row("text" as TimelineTrack["type"], skipped),
+      row("video", compound, clip("eligible")),
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids("skip", "stale")]));
+    const counts = { skippedLocked: 2, skippedCompound: 1, skippedNonVideo: 3 };
+
+    const blocked = batchCycleTrackSelectionBlur(rows, selection);
+    expect(blocked).toEqual({ tracks: rows, count: 0, ...counts });
+    expect(blocked.tracks).toBe(rows);
+    selection.get("video")?.add("eligible");
+    const result = batchCycleTrackSelectionBlur(rows, selection);
+    expect(result).toMatchObject({ count: 1, blurLabel: "ぼかし", ...counts });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    expect(result.tracks[5].clips[0]).toBe(compound);
+    expect(result.tracks[5].clips[1].blur).toEqual(DEFAULT_CLIP_BLUR);
+  });
+
+  it.each([new Map(), new Map([["video", ids("stale")]])])("preserves tracks for absent targets %s", selection => {
+    const result = batchCycleTrackSelectionBlur(tracks, selection);
+    expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
     expect(result.tracks).toBe(tracks);
   });
 });

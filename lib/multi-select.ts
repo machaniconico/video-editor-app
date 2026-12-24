@@ -11,6 +11,7 @@ import { supportsAttribute } from "./clip-attributes";
 import { AUDIO_NOISE_REDUCTION_PROFILES, matchNoiseReductionProfile } from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
 import { DEFAULT_CHROMA_KEY } from "./chroma-key";
+import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, sanitizeClipBlur } from "./blur-fx";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -406,6 +407,46 @@ export function batchToggleTrackSelectionChromaKey(
       return { ...clip, chromaKey: { ...DEFAULT_CHROMA_KEY, ...clip.chromaKey, keyColor, enabled } };
     }));
   return { ...result, enabled, skippedLocked, skippedCompound, skippedNonVideo };
+}
+
+export function batchCycleTrackSelectionBlur(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): { tracks: TimelineTrack[]; count: number; blurLabel?: string; skippedLocked: number; skippedCompound: number; skippedNonVideo: number } {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedCompound, skippedNonVideo };
+
+  const currentMode = sanitizeClipBlur(firstClip.blur)?.mode;
+  const nextMode = currentMode === "mosaic" ? undefined : currentMode === "gaussian" ? "mosaic" : "gaussian";
+  const blurLabel = nextMode ? BLUR_MODE_LABELS[nextMode] : "オフ";
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextMode ?? null, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip)) return clip;
+      const { blur } = clip;
+      if (!nextMode) return blur === undefined ? clip : { ...clip, blur: undefined };
+
+      const existing = sanitizeClipBlur(blur);
+      if (blur && existing?.mode === nextMode && blur.mode === existing.mode &&
+          blur.intensity === existing.intensity && blur.target === existing.target) return clip;
+      return { ...clip, blur: { ...(existing ?? DEFAULT_CLIP_BLUR), mode: nextMode } };
+    }));
+  return { ...result, blurLabel, skippedLocked, skippedCompound, skippedNonVideo };
 }
 
 export function batchCycleTrackSelectionNoiseReduction(
