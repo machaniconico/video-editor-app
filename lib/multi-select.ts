@@ -1,6 +1,6 @@
 import { isTrackLocked } from "./track-lock";
 import { BLEND_MODE_LABELS, TRANSITION_PRESETS, type BlendMode, type TimelineClip, type TimelineTrack, type TransitionType } from "./editor-context";
-import { DEFAULT_BATCH_TRANSITION_DURATION, sanitizeTransitionDuration } from "./batch-transitions";
+import { DEFAULT_BATCH_TRANSITION_DURATION, DEFAULT_BATCH_TRANSITION_TYPE, sanitizeTransitionDuration } from "./batch-transitions";
 import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
@@ -389,6 +389,49 @@ export function batchCycleTrackSelectionTransitionType(
       return { ...clip, transition: { type: next.type, duration } };
     }));
   return { ...result, transitionType: next.type, transitionLabel: next.label, skippedLocked, skippedNonVideo };
+}
+
+export const TRANSITION_DURATION_STEPS = [0.25, 0.5, 1, 1.5, 2] as const;
+
+export function batchCycleTrackSelectionTransitionDuration(
+  tracks: TimelineTrack[], selection: TrackSelection, defaultType: TransitionType = DEFAULT_BATCH_TRANSITION_TYPE,
+): { tracks: TimelineTrack[]; count: number; duration?: number; skippedLocked: number; skippedNonVideo: number } {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedNonVideo };
+
+  const firstStep = TRANSITION_DURATION_STEPS[0];
+  const firstTransition = firstClip.transition;
+  let duration: number = firstStep;
+  if (firstTransition && firstTransition.type !== "none") {
+    const currentDuration = sanitizeTransitionDuration(firstTransition.duration);
+    duration = TRANSITION_DURATION_STEPS.find(step => step > currentDuration + 1e-9) ?? firstStep;
+  }
+
+  const fallbackType = defaultType !== "none" ? defaultType : DEFAULT_BATCH_TRANSITION_TYPE;
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, duration, (clip, track) => {
+      if (track.type !== "video") return clip;
+      const transition = clip.transition;
+      const nextType = transition && transition.type !== "none" ? transition.type : fallbackType;
+      if (transition?.type === nextType && transition.duration === duration) return clip;
+      return { ...clip, transition: { type: nextType, duration } };
+    }));
+  return { ...result, duration, skippedLocked, skippedNonVideo };
 }
 
 export function batchCycleTrackSelectionBlendMode(

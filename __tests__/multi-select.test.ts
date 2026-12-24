@@ -10,7 +10,7 @@ import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
-  batchCycleTrackSelectionTransitionType,
+  batchCycleTrackSelectionTransitionDuration, batchCycleTrackSelectionTransitionType, TRANSITION_DURATION_STEPS,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
@@ -911,6 +911,95 @@ describe("batch transition type cycle", () => {
 
   it.each([new Map(), new Map([["video", ids("missing")]])])("preserves tracks for absent targets %s", selection => {
     const result = batchCycleTrackSelectionTransitionType(tracks, selection);
+    expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedNonVideo: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch transition duration cycle", () => {
+  it("cycles through all five steps and wraps", () => {
+    expect(TRANSITION_DURATION_STEPS).toEqual([0.25, 0.5, 1, 1.5, 2]);
+    let rows = [row("video", clip("first", 0, { transition: { type: "fade", duration: 0.25 } }))];
+    const selection = new Map([["video", ids("first")]]);
+
+    for (const duration of [0.5, 1, 1.5, 2, 0.25]) {
+      const result = batchCycleTrackSelectionTransitionDuration(rows, selection);
+      expect(result).toMatchObject({ count: 1, duration, skippedLocked: 0, skippedNonVideo: 0 });
+      expect(result.tracks[0].clips[0].transition).toEqual({ type: "fade", duration });
+      rows = result.tracks;
+    }
+  });
+
+  it.each([
+    ["wipe-left", "wipe-left"],
+    ["none", "fade"],
+    [undefined, "fade"],
+  ] as const)("starts clips without an active transition at 0.25s using %s", (defaultType, type) => {
+    const missing = clip("missing");
+    const inactive = clip("inactive", 1, { transition: { type: "none", duration: 1 } });
+    for (const clips of [[missing, inactive], [inactive, missing]]) {
+      const rows = [row("video", ...clips)];
+      const result = batchCycleTrackSelectionTransitionDuration(rows, new Map([["video", ids("missing", "inactive")]]), defaultType);
+
+      expect(result).toMatchObject({ count: 2, duration: 0.25 });
+      expect(result.tracks[0].clips.map(item => item.transition)).toEqual([
+        { type, duration: 0.25 }, { type, duration: 0.25 },
+      ]);
+    }
+  });
+
+  it("takes the first editable clip in timeline track order and preserves each transition type", () => {
+    const untouched = clip("untouched");
+    const first = clip("first", 1, { transition: { type: "dissolve", duration: 0.5 } });
+    const matching = clip("matching", 2, { transition: { type: "fade", duration: 1 } });
+    const other = clip("other", 0, { transition: { type: "wipe-left", duration: 1.5 } });
+    const rows = [row("video", untouched, first, matching), { ...row("video", other), id: "upper" }];
+    const selection = new Map([["upper", ids("other")], ["video", ids("matching", "first")]]);
+
+    const result = batchCycleTrackSelectionTransitionDuration(rows, selection);
+
+    expect(result).toMatchObject({ count: 2, duration: 1 });
+    expect(result.tracks[0].clips[0]).toBe(untouched);
+    expect(result.tracks[0].clips[1].transition).toEqual({ type: "dissolve", duration: 1 });
+    expect(result.tracks[0].clips[2]).toBe(matching);
+    expect(result.tracks[1].clips[0].transition).toEqual({ type: "wipe-left", duration: 1 });
+    expect(first.transition).toEqual({ type: "dissolve", duration: 0.5 });
+  });
+
+  it.each([
+    [NaN, 1], [Infinity, 1], [0, 1], [-1, 1], [0.01, 0.25], [99, 0.25],
+    [0.3, 0.5], [0.5 - 1e-10, 1],
+  ])("steps safely from %s to %s seconds", (current, duration) => {
+    const rows = [row("video", clip("first", 0, { transition: { type: "dissolve", duration: current } }))];
+    const result = batchCycleTrackSelectionTransitionDuration(rows, new Map([["video", ids("first")]]));
+
+    expect(result.duration).toBe(duration);
+    expect(result.tracks[0].clips[0].transition).toEqual({ type: "dissolve", duration });
+  });
+
+  it("counts locked clips before non-video clips and preserves skipped tracks", () => {
+    const blocked = clip("same", 0, { transition: { type: "dissolve", duration: 0.5 } });
+    const rows = [
+      { ...row("video", blocked, clip("second")), id: "locked-video", isLocked: true },
+      { ...row("audio", blocked), id: "locked-audio", isLocked: true },
+      row("audio", blocked),
+      row("bgm", blocked, clip("second")),
+      row("video", clip("same")),
+    ];
+    const blockedSelection = new Map(rows.slice(0, -1).map(track => [track.id, ids("same", "second", "missing")]));
+    const selection = new Map([...blockedSelection, ["video", ids("same")]]);
+
+    const result = batchCycleTrackSelectionTransitionDuration(rows, selection);
+    expect(result).toMatchObject({ count: 1, duration: 0.25, skippedLocked: 3, skippedNonVideo: 3 });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+
+    const skipped = batchCycleTrackSelectionTransitionDuration(rows, blockedSelection);
+    expect(skipped).toEqual({ tracks: rows, count: 0, skippedLocked: 3, skippedNonVideo: 3 });
+    expect(skipped.tracks).toBe(rows);
+  });
+
+  it.each([new Map(), new Map([["video", ids("missing")]])])("preserves tracks for absent targets %s", selection => {
+    const result = batchCycleTrackSelectionTransitionDuration(tracks, selection);
     expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedNonVideo: 0 });
     expect(result.tracks).toBe(tracks);
   });

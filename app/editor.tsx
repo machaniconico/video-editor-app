@@ -33,7 +33,7 @@ import {
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
-  batchCycleTrackSelectionTransitionType,
+  batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
@@ -2539,6 +2539,31 @@ export default function EditorScreen() {
       : `トランジション: ${result.transitionLabel}`, "success");
   }
 
+  function handleCycleSelectedClipTransitionDuration() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const fallbackType = selectedTransition !== "none" ? selectedTransition : DEFAULT_BATCH_TRANSITION_TYPE;
+    const result = batchCycleTrackSelectionTransitionDuration(tracks, activeSelection, fallbackType);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedNonVideo) showToast("トランジションは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionTransitionDuration(prev, activeSelection, fallbackType).tracks, "separate");
+    if (selectedClipId) {
+      const transition = transitionPanelState(result.tracks, selectedClipId);
+      setSelectedTransition(transition.type);
+      setTransitionDuration(transition.duration);
+    }
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `トランジション長: ${result.duration}秒 (${result.count}件)`
+      : `トランジション長: ${result.duration}秒`, "success");
+  }
+
   function handleCycleSelectedClipBlendMode() {
     if (!activeSelection?.size) {
       showToast("クリップを選択してください");
@@ -3173,6 +3198,7 @@ export default function EditorScreen() {
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
     cycleSelectedClipTransitionType: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionType,
+    cycleSelectedClipTransitionDuration: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionDuration,
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
     cycleSelectedClipChromaKeyColor: isFullscreenPreview ? undefined : handleCycleSelectedClipChromaKeyColor,

@@ -105,6 +105,18 @@ describe("filterShortcutGroups", () => {
     });
   });
 
+  it("lists the transition duration cycle after the type cycle with both platform chords", () => {
+    const items = groups.find(group => group.id === "editing")?.items ?? [];
+    const typeIndex = items.findIndex(item => item.id === "cycleSelectedClipTransitionType");
+    expect(typeIndex).toBeGreaterThanOrEqual(0);
+    expect(items[typeIndex + 1]).toMatchObject({
+      id: "cycleSelectedClipTransitionDuration",
+      label: "選択クリップのトランジション長を切替",
+      keysApple: ["⌘⇧D"],
+      keysOther: ["Ctrl+Shift+D"],
+    });
+  });
+
   it("returns no groups when no item satisfies the query", () => {
     expect(filterShortcutGroups(groups, "分割 Backspace", true)).toEqual([]);
     expect(filterShortcutGroups(groups, "見つからない操作", false)).toEqual([]);
@@ -608,6 +620,8 @@ const shortcuts = [
   ["cycleSelectedClipTransitionType", { key: "T", metaKey: true, altKey: true, shiftKey: true }],
   ["cycleSelectedClipTransitionType", { key: "ˇ", metaKey: true, altKey: true, shiftKey: true }],
   ["cycleSelectedClipTransitionType", { key: "T", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["cycleSelectedClipTransitionDuration", { key: "D", metaKey: true, shiftKey: true }],
+  ["cycleSelectedClipTransitionDuration", { key: "D", ctrlKey: true, shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
   ...clipFlipShortcuts,
   ["toggleClipStabilize", { key: "U", shiftKey: true }],
