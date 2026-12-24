@@ -719,6 +719,9 @@ const shortcuts = [
   ["selectClipsWithAudioProcessing", { key: "P", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithAudioProcessing", { key: "∏", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithAudioProcessing", { key: "P", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithNotes", { key: "Ò", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1894,6 +1897,15 @@ describe("extended editor shortcuts", () => {
     expect(items[maskSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithAudioProcessing", label: "音声処理・音量変更付きクリップを一括選択",
       keysApple: ["⌘⌥⇧P"], keysOther: ["Ctrl+Alt+Shift+P"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists clip selection by note right after audio processing selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const audioSelectionIndex = items.findIndex(item => item.id === "selectClipsWithAudioProcessing");
+    expect(items[audioSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithNotes", label: "メモ付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧L"], keysOther: ["Ctrl+Alt+Shift+L"], modifier: true, shift: true, alt: true,
     });
   });
 

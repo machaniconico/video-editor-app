@@ -42,6 +42,7 @@ import {
   hasActiveEffects, selectClipsWithEffects,
   hasActiveMasks, selectClipsWithMasks,
   hasActiveAudioProcessing, selectClipsWithAudioProcessing,
+  hasClipNote, selectClipsWithNotes,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2303,6 +2304,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `音声処理・音量変更付きクリップ${count}件を選択しました`);
   }
 
+  function handleSelectClipsWithNotes() {
+    const next = selectClipsWithNotes(tracks);
+    const emptyMessage = "メモ付きクリップはありません";
+    if (next.size === 0) {
+      const hasLockedClipsWithNotes = tracks.some(track =>
+        isTrackLocked(track) && track.clips.some(hasClipNote));
+      showToast(hasLockedClipsWithNotes ? "メモ付きクリップはロック中トラックのみにあります" : emptyMessage, "info");
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `メモ付きクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3322,6 +3335,7 @@ export default function EditorScreen() {
     selectClipsWithEffects: isFullscreenPreview ? undefined : handleSelectClipsWithEffects,
     selectClipsWithMasks: isFullscreenPreview ? undefined : handleSelectClipsWithMasks,
     selectClipsWithAudioProcessing: isFullscreenPreview ? undefined : handleSelectClipsWithAudioProcessing,
+    selectClipsWithNotes: isFullscreenPreview ? undefined : handleSelectClipsWithNotes,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,

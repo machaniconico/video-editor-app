@@ -6,7 +6,7 @@ import { clipTimelineDuration, collectClipKeyframeTimelineTimes } from "./direct
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
 import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./clip-mute";
-import { sanitizeClipLabelColor } from "./clip-meta";
+import { sanitizeClipLabelColor, sanitizeClipNote } from "./clip-meta";
 import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { hasResettableAttribute, supportsAttribute } from "./clip-attributes";
@@ -140,6 +140,14 @@ export function selectClipsWithMasks(tracks: Tracks): Map<string, Set<string>> {
 
 export function selectClipsWithAudioProcessing(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(isMixerTrack), hasActiveAudioProcessing);
+}
+
+export function hasClipNote(clip: Pick<TimelineClip, "note">): boolean {
+  return Boolean(sanitizeClipNote(clip.note));
+}
+
+export function selectClipsWithNotes(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, hasClipNote);
 }
 
 export function hasActiveEffects(clip: TimelineClip): boolean {

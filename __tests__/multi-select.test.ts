@@ -20,7 +20,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  selectClipsWithAudioProcessing, selectClipsWithEffects,
+  selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
@@ -411,6 +411,38 @@ describe("selectClipsWithAudioProcessing", () => {
     expect(hasActiveAudioProcessing(defaultVolume)).toBe(false);
     expect(hasActiveAudioProcessing(flatEq)).toBe(false);
     expect(selectClipsWithAudioProcessing([row("video", defaultVolume, flatEq), locked, adjustment])).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithNotes", () => {
+  const noted = clip("noted", 0, { note: "  Review this cut  " });
+  const locked = { ...row("video", noted), id: "locked", isLocked: true };
+
+  it("selects noted clips across unlocked track types", () => {
+    const rows = [
+      row("video", noted, clip("no-note")),
+      row("audio", clip("audio-note", 0, { note: "Check levels" })),
+      row("bgm", clip("bgm-note", 0, { note: "Fade out" })),
+      row("adjustment" as TimelineTrack["type"], clip("adjustment-note", 0, { note: "Check color" })),
+      locked,
+    ];
+
+    expect(selectClipsWithNotes(rows)).toEqual(new Map([
+      ["video", ids("noted")],
+      ["audio", ids("audio-note")],
+      ["bgm", ids("bgm-note")],
+      ["adjustment", ids("adjustment-note")],
+    ]));
+  });
+
+  it("returns an empty map when editable clips have no usable notes", () => {
+    const rows = [
+      row("video", clip("no-note"), clip("whitespace", 0, { note: "  \t  " })),
+      row("audio", clip("control-characters", 0, { note: "\u0000\u007f" })),
+      locked,
+    ];
+
+    expect(selectClipsWithNotes(rows)).toEqual(new Map());
   });
 });
 
