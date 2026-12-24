@@ -13,8 +13,9 @@ describe("filterShortcutGroups", () => {
 
   it("finds Japanese labels and drops groups without matching items", () => {
     const results = filterShortcutGroups(groups, "分割", true);
-    expect(results.map(group => group.id)).toEqual(["editing"]);
+    expect(results.map(group => group.id)).toEqual(["editing", "navigation"]);
     expect(results[0].items.map(item => item.id)).toEqual(["splitAtPlayhead", "splitAllAtPlayhead", "joinThroughEdit"]);
+    expect(results[1].items.map(item => item.id)).toEqual(["cycleColorCompare"]);
   });
 
   it("includes all items when the group title matches", () => {
@@ -538,6 +539,9 @@ const shortcuts = [
   ["toggleTemplatePanel", { key: "P", shiftKey: true }],
   ["cyclePreviewGuide", { key: "g" }],
   ["cyclePreviewGuide", { key: "G" }],
+  ["cycleColorCompare", { key: "\\" }],
+  ["cycleColorCompare", { key: "\\", shiftKey: true }],
+  ["cycleColorCompare", { key: "¥" }],
   ["toggleFullscreenPreview", { key: "p" }],
   ["toggleFullscreenPreview", { key: "P" }],
   ["markIn", { key: "i" }],
@@ -1884,6 +1888,49 @@ describe("extended editor shortcuts", () => {
     });
   });
 
+  it.each([
+    ["\\", "\\"],
+    ["¥", "¥"],
+    ["\\", "¥"],
+    ["¥", "\\"],
+  ])("consumes color compare repeats for %j until keyup reports %j", (key, releaseKey) => {
+    const { press, release, actions } = setup();
+    const cycleColorCompare = vi.fn();
+    Object.assign(actions, { cycleColorCompare });
+    const repeat = { key, repeat: true };
+
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    release(releaseKey);
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(cycleColorCompare).toHaveBeenCalledOnce();
+  });
+
+  it.each(["MacIntel", "Win32"])("leaves modified yen presses, including macOS Option+Y, unhandled on %s", platform => {
+    const { press, actions } = setup({ platform });
+    const cycleColorCompare = vi.fn();
+    Object.assign(actions, { cycleColorCompare });
+
+    for (const modifier of ["altKey", "ctrlKey", "metaKey"]) {
+      const chord = { key: "¥", [modifier]: true };
+      expect(press(chord).preventDefault).not.toHaveBeenCalled();
+      expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(cycleColorCompare).not.toHaveBeenCalled();
+  });
+
+  it("displays color compare after the preview guide in navigation help", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items).toBeDefined();
+    const items = navigation?.items ?? [];
+    const guideIndex = items.findIndex(item => item.id === "cyclePreviewGuide");
+    expect(guideIndex).toBeGreaterThanOrEqual(0);
+    expect(items[guideIndex + 1]).toMatchObject({
+      id: "cycleColorCompare", label: "カラー比較（適用前／分割）を切替", keysApple: ["\\"], keysOther: ["\\"],
+    });
+  });
+
   it.each(["MacIntel", "Win32"])("toggles fullscreen preview on each unmodified P press on %s", platform => {
     const { press, release, actions } = setup({ platform });
     const toggleFullscreenPreview = vi.fn();
@@ -2911,7 +2958,7 @@ describe("extended editor shortcuts", () => {
       return group.items;
     });
     const chords = items.flatMap(item => item.keys.flatMap(key => {
-      const shifts = ["?", "+", "{", "}", ";", "'", "/"].includes(key) ? [false, true] : [item.shift];
+      const shifts = ["?", "+", "{", "}", ";", "'", "/", "\\"].includes(key) ? [false, true] : [item.shift];
       return shifts.map(shift => JSON.stringify([key, item.modifier, shift, item.alt]));
     }));
     expect(new Set(chords).size).toBe(chords.length);

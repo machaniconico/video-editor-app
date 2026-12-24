@@ -182,6 +182,7 @@ export interface EditorShortcutActions {
   toggleFramePanel?: () => void;
   toggleTemplatePanel?: () => void;
   cyclePreviewGuide?: () => void;
+  cycleColorCompare?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
@@ -405,6 +406,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleFramePanel", "フレームパネルを開閉", ["F"], false, false, true),
     binding("toggleTemplatePanel", "テンプレートパネルを開閉", ["P"], false, true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
+    binding("cycleColorCompare", "カラー比較（適用前／分割）を切替", ["\\"]),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
@@ -506,7 +508,7 @@ export function suppressComposingEscapeKeyup(win: Window): () => void {
 
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
-const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", "/"]);
+const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", "/", "\\"]);
 const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"], [")", "0"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';
@@ -542,6 +544,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // JIS keyboards can report "=" for Shift on the physical minus key.
   const isJisMinus = (event: KeyboardEvent) => !isApple && event.code === "Minus" && event.key === "=";
   const shortcutKey = (event: KeyboardEvent) => {
+    // JIS may report a yen sign for backslash. On macOS, Option+Y also produces a yen sign.
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === "¥") return "\\";
     if (event.altKey && isJisMinus(event)) return "-";
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     // Shift+0 can report an unidentified key on JIS or a bound symbol on other layouts.
@@ -599,6 +603,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // Option may already be up while keyup still reports the alternate symbol.
     const letter = isApple && appleAltKeyMap[event.key];
     ownedKeys.delete(letter || event.key.toLowerCase());
+    if (event.key === "¥") ownedKeys.delete("\\");
     // Alt may already be up while the key still reports shifted punctuation.
     const unshifted = isJisMinus(event) ? "-" : shiftedAltPunctuation.get(event.key);
     if (unshifted) ownedKeys.delete(unshifted);

@@ -9,6 +9,12 @@ import { sanitizeToneCurves } from "./engine/tone-curves";
  */
 export type ColorCompareMode = "off" | "before" | "split";
 
+export const COLOR_COMPARE_MODE_LABELS: Record<ColorCompareMode, string> = {
+  off: "オフ",
+  before: "適用前",
+  split: "分割比較",
+};
+
 export const DEFAULT_SPLIT_RATIO = 0.5;
 export const MIN_SPLIT_RATIO = 0.05;
 export const MAX_SPLIT_RATIO = 0.95;

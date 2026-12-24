@@ -67,7 +67,8 @@ import { useEditorPlayback } from "@/hooks/use-editor-playback";
 import { useRealtimePreview, useRoutedTransport } from "@/hooks/use-realtime-preview";
 import { previewRouting, REALTIME_PREVIEW_SETTINGS, type PreviewRouting } from "@/lib/preview/realtime-preview";
 import {
-  DEFAULT_SPLIT_RATIO, buildBypassedLookProject, buildGradedPreviewProject, clampSplitRatio, hasActiveLookAdjustments, shouldExitSplitOnPlay,
+  COLOR_COMPARE_MODE_LABELS, DEFAULT_SPLIT_RATIO, buildBypassedLookProject, buildGradedPreviewProject,
+  clampSplitRatio, hasActiveLookAdjustments, nextCompareMode, shouldExitSplitOnPlay,
   type ColorCompareMode,
 } from "@/lib/color-compare";
 import {
@@ -997,6 +998,15 @@ export default function EditorScreen() {
     if (mode === "split" && previewIsPlaying) togglePlay();
     setCompareMode(mode);
   }, [previewIsPlaying, togglePlay]);
+  const handleCycleColorCompare = useCallback(() => {
+    if (!hasActiveLook) {
+      showToast("比較できるカラー調整・フィルターがありません");
+      return;
+    }
+    const next = nextCompareMode(compareMode);
+    changeCompareMode(next);
+    showToast(`カラー比較: ${COLOR_COMPARE_MODE_LABELS[next]}`);
+  }, [hasActiveLook, compareMode, changeCompareMode, showToast]);
   // Starting playback inside the split leaves it (both sides would show the same ungraded video).
   // Edge-triggered on paused → playing so entering the split while playing does not bounce back.
   const wasPreviewPlayingRef = useRef(previewIsPlaying);
@@ -3079,6 +3089,7 @@ export default function EditorScreen() {
     toggleFramePanel: isFullscreenPreview ? undefined : () => openPanel("frame"),
     toggleTemplatePanel: isFullscreenPreview ? undefined : () => openPanel("template"),
     cyclePreviewGuide: handleCycleGuideMode,
+    cycleColorCompare: handleCycleColorCompare,
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),

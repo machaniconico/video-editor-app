@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  COLOR_COMPARE_MODE_LABELS,
   DEFAULT_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
   MIN_SPLIT_RATIO,
@@ -76,6 +77,10 @@ describe("computeSplitRatioFromDrag", () => {
 });
 
 describe("nextCompareMode", () => {
+  it("has a Japanese label for every comparison mode", () => {
+    expect(COLOR_COMPARE_MODE_LABELS).toEqual({ off: "オフ", before: "適用前", split: "分割比較" });
+  });
+
   it("cycles off → before → split → off", () => {
     expect(nextCompareMode("off")).toBe("before");
     expect(nextCompareMode("before")).toBe("split");
