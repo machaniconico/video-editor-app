@@ -19,7 +19,8 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithKeyframes, selectClipsWithTransitions, selectCompoundClips,
+  hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithEffects,
+  selectClipsWithKeyframes, selectClipsWithTransitions, selectCompoundClips,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
@@ -304,6 +305,52 @@ describe("selectCompoundClips", () => {
 
   it("returns an empty map when only locked tracks contain compound clips", () => {
     expect(selectCompoundClips([row("video", clip("plain")), locked])).toEqual(new Map());
+  });
+});
+
+describe("hasActiveEffects", () => {
+  it.each<[string, Partial<TimelineClip>, boolean]>([
+    ["no effects", {}, false],
+    ["enabled chroma key", { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true } }, true],
+    ["disabled chroma key", { chromaKey: DEFAULT_CHROMA_KEY }, false],
+    ["invalid chroma key color", { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true, keyColor: "invalid" } }, false],
+    ["normal blend mode", { blendMode: "normal" }, false],
+    ["multiply blend mode", { blendMode: "multiply" }, true],
+    ["screen blend mode", { blendMode: "screen" }, true],
+    ["enabled stabilization", { isStabilized: true }, true],
+    ["disabled stabilization", { isStabilized: false }, false],
+    ["positive gaussian blur", { blur: { ...DEFAULT_CLIP_BLUR, intensity: 1 } }, true],
+    ["positive mosaic blur", { blur: { ...DEFAULT_CLIP_BLUR, mode: "mosaic", intensity: 1 } }, true],
+    ["zero blur", { blur: { ...DEFAULT_CLIP_BLUR, intensity: 0 } }, false],
+    ["negative blur", { blur: { ...DEFAULT_CLIP_BLUR, intensity: -1 } }, false],
+    ["NaN blur", { blur: { ...DEFAULT_CLIP_BLUR, intensity: NaN } }, false],
+    ["infinite blur", { blur: { ...DEFAULT_CLIP_BLUR, intensity: Infinity } }, false],
+    ["invalid blur mode", { blur: { ...DEFAULT_CLIP_BLUR, mode: "invalid" as NonNullable<TimelineClip["blur"]>["mode"] } }, false],
+  ])("identifies %s", (name, attributes, active) => {
+    expect(hasActiveEffects(clip(name, 0, attributes))).toBe(active);
+  });
+});
+
+describe("selectClipsWithEffects", () => {
+  const audio = row("audio", clip("audio-effect", 0, { blendMode: "screen" }));
+  const bgm = row("bgm", clip("bgm-effect", 0, { isStabilized: true }));
+  const locked = { ...row("video", clip("locked-effect", 0, { blur: DEFAULT_CLIP_BLUR })), id: "locked", isLocked: true };
+
+  it("selects effect clips across unlocked video tracks", () => {
+    const rows = [
+      row("video", clip("first", 0, { blendMode: "multiply" }), clip("plain"), clip("second", 0, { isStabilized: true })),
+      { ...row("video", clip("third", 0, { blur: DEFAULT_CLIP_BLUR })), id: "overlay" },
+      audio, bgm, locked,
+    ];
+
+    expect(selectClipsWithEffects(rows)).toEqual(new Map([
+      ["video", ids("first", "second")],
+      ["overlay", ids("third")],
+    ]));
+  });
+
+  it("returns an empty map when no unlocked video clip has an effect", () => {
+    expect(selectClipsWithEffects([row("video", clip("plain")), audio, bgm, locked])).toEqual(new Map());
   });
 });
 

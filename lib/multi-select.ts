@@ -130,6 +130,19 @@ export function selectCompoundClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, isCompoundClip);
 }
 
+export function selectClipsWithEffects(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(track => track.type === "video"), hasActiveEffects);
+}
+
+export function hasActiveEffects(clip: TimelineClip): boolean {
+  const { blur } = clip;
+  return Boolean(sanitizeChromaKey(clip.chromaKey)) ||
+    (typeof clip.blendMode === "string" && clip.blendMode !== "normal") ||
+    clip.isStabilized === true ||
+    (blur != null && (blur.mode === "gaussian" || blur.mode === "mosaic") &&
+      Number.isFinite(blur.intensity) && blur.intensity > 0);
+}
+
 export function hasActiveKeyframes(clip: TimelineClip): boolean {
   return collectClipKeyframeTimelineTimes(clip).length > 0;
 }

@@ -708,6 +708,9 @@ const shortcuts = [
   ["selectSpeedModifiedClips", { key: "‰", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithKeyframes", { key: "K", altKey: true, shiftKey: true, metaKey: true }],
   ["selectCompoundClips", { key: "G", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithEffects", { key: "B", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithEffects", { key: "ı", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithEffects", { key: "B", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1854,6 +1857,15 @@ describe("extended editor shortcuts", () => {
     expect(items[keyframeSelectionIndex + 1]).toMatchObject({
       id: "selectCompoundClips", label: "複合クリップを一括選択",
       keysApple: ["⌘⌥⇧G"], keysOther: ["Ctrl+Alt+Shift+G"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists effect clip selection right after compound clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const compoundSelectionIndex = items.findIndex(item => item.id === "selectCompoundClips");
+    expect(items[compoundSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithEffects", label: "エフェクト・合成付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧B"], keysOther: ["Ctrl+Alt+Shift+B"], modifier: true, shift: true, alt: true,
     });
   });
 
