@@ -108,6 +108,7 @@ export interface EditorShortcutActions {
   invertClipSelection?: () => void;
   selectSameLabelColorClips?: () => void;
   selectDisabledClips?: () => void;
+  selectMutedClips?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   trimStartToPlayhead?: () => void;
@@ -290,6 +291,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("invertClipSelection", "クリップの選択を反転", ["I"], true, true),
     binding("selectSameLabelColorClips", "同じ色ラベルのクリップを一括選択", ["C"], false, true, true),
     binding("selectDisabledClips", "無効化されたクリップを一括選択", ["D"], true, true, true),
+    binding("selectMutedClips", "ミュートされたクリップを一括選択", ["A"], true, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleSelectedClipTransition", "選択クリップの標準トランジションを切替", ["T"], true, false, true),
     binding("cycleSelectedClipTransitionType", "選択クリップのトランジション種類を切替", ["T"], true, true, true),

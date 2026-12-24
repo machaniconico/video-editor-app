@@ -5,7 +5,7 @@ import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
-import { findLinkedAudioClips, resolveLinkedAudioClip } from "./clip-mute";
+import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { supportsAttribute } from "./clip-attributes";
@@ -100,6 +100,10 @@ export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map
 
 export function selectDisabledClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, clip => isClipDisabled(clip));
+}
+
+export function selectMutedClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(isMixerTrack), clip => isClipMuted(clip));
 }
 
 export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {

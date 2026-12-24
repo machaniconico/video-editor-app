@@ -674,6 +674,9 @@ const shortcuts = [
   ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, ctrlKey: true }],
   ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, metaKey: true }],
   ["selectDisabledClips", { key: "Î", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectMutedClips", { key: "A", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectMutedClips", { key: "A", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectMutedClips", { key: "Å", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1524,10 +1527,13 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", { metaKey: true }, "å", "Å"],
-    ["Win32", { ctrlKey: true }, "a", "A"],
+    ["MacIntel", { metaKey: true }, "å", "Å", "Å"],
+    ["MacIntel", { metaKey: true }, "å", "Å", "A"],
+    ["Win32", { ctrlKey: true }, "a", "A", "A"],
+    ["Linux", { ctrlKey: true }, "a", "A", "A"],
   ] as const)(
-    "distinguishes all seven A shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
+    "distinguishes all eight A shortcuts on %s (%j, %s/%s, muted selection key %s)",
+    (platform, modifier, altKey, altShiftKey, mutedSelectionKey) => {
       const { actions, press, release } = setup({ platform });
       const run = vi.fn();
       Object.assign(actions, {
@@ -1538,6 +1544,7 @@ describe("extended editor shortcuts", () => {
         selectActiveTrackClips: () => run("active tracks"),
         addAudioTrack: () => run("add audio"),
         resetClipAudio: () => run("reset audio"),
+        selectMutedClips: () => run("select muted"),
       });
       expect(press({ key: "a", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "a" }).preventDefault).toHaveBeenCalledOnce();
@@ -1557,8 +1564,11 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
       expect(release(altShiftKey).preventDefault).not.toHaveBeenCalled();
       expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+      const mutedSelectionChord = { ...resetChord, ...modifier, key: mutedSelectionKey, code: "KeyA" };
+      expect(press(mutedSelectionChord).preventDefault).toHaveBeenCalledOnce();
       expect(run.mock.calls).toEqual([
         ["all"], ["forward"], ["backward"], ["work area"], ["active tracks"], ["add audio"], ["reset audio"],
+        ["select muted"],
       ]);
     });
 
@@ -1732,6 +1742,15 @@ describe("extended editor shortcuts", () => {
     expect(items[colorSelectionIndex + 1]).toMatchObject({
       id: "selectDisabledClips", label: "無効化されたクリップを一括選択",
       keysApple: ["⌘⌥⇧D"], keysOther: ["Ctrl+Alt+Shift+D"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists muted clip selection right after disabled clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const disabledSelectionIndex = items.findIndex(item => item.id === "selectDisabledClips");
+    expect(items[disabledSelectionIndex + 1]).toMatchObject({
+      id: "selectMutedClips", label: "ミュートされたクリップを一括選択",
+      keysApple: ["⌘⌥⇧A"], keysOther: ["Ctrl+Alt+Shift+A"], modifier: true, shift: true, alt: true,
     });
   });
 

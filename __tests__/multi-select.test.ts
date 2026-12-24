@@ -19,7 +19,7 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  selectDisabledClips, selectEditableClipsOnTracks,
+  selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -105,6 +105,38 @@ describe("disabled clip selection", () => {
     expect(result.tracks[1]).toBe(rows[1]);
     expect(result.tracks[2].clips[0]).not.toHaveProperty("isDisabled");
     expect(result.tracks[3]).toBe(locked);
+  });
+});
+
+describe("muted clip selection", () => {
+  const muted = clip("shared", 0, { volume: 0 });
+  const locked = { ...row("audio", clip("locked-muted", 0, { volume: 0 })), id: "locked", isLocked: true };
+
+  it("selects muted clips across unlocked mixer tracks and omits audible clips", () => {
+    const rows = [
+      row("video", muted, clip("video-muted", 5, { volume: 0 }), clip("video-audible")),
+      row("audio", clip("shared"), clip("audio-muted", 2, { volume: 0 })),
+      { ...row("bgm", muted, clip("bgm-audible")), isMuted: true },
+      locked,
+    ];
+
+    expect(selectMutedClips(rows)).toEqual(new Map([
+      ["video", ids("shared", "video-muted")], ["audio", ids("audio-muted")], ["bgm", ids("shared")],
+    ]));
+  });
+
+  it.each([-0.1, NaN, Infinity])("treats clip volume %s as muted", volume => {
+    expect(selectMutedClips([row("audio", clip("muted", 0, { volume }))])).toEqual(
+      new Map([["audio", ids("muted")]]),
+    );
+  });
+
+  it("returns an empty map without muted clips", () => {
+    expect(selectMutedClips([row("video", clip("audible")), row("audio")])).toEqual(new Map());
+  });
+
+  it("returns an empty map when every muted clip is on a locked track", () => {
+    expect(selectMutedClips([locked, row("bgm", clip("audible"))])).toEqual(new Map());
   });
 });
 

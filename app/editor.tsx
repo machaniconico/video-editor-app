@@ -35,7 +35,7 @@ import {
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionTransitionType,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
-  selectAllEditableClips, selectClipsByLabelColor, selectDisabledClips, selectTrackClipsInTimeRange,
+  selectAllEditableClips, selectClipsByLabelColor, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
@@ -114,7 +114,7 @@ import {
   type SlipCommand,
 } from "@/lib/timeline-slip";
 import { sanitizeClipLabelColor, TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
-import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
+import { isClipMuted, rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
 import { enableAllClips, filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
@@ -127,7 +127,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
+import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -2198,6 +2198,17 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `無効化されたクリップ${count}件を選択しました`);
   }
 
+  function handleSelectMutedClips() {
+    const next = selectMutedClips(tracks);
+    const emptyMessage = "ミュートされたクリップはありません";
+    if (next.size === 0) {
+      const hasLockedMutedClips = tracks.some(track => isMixerTrack(track) && isTrackLocked(track) && track.clips.some(isClipMuted));
+      showToast(hasLockedMutedClips ? "ロック中のトラックのクリップは選択できません" : emptyMessage);
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `ミュートされたクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3141,6 +3152,7 @@ export default function EditorScreen() {
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
     selectSameLabelColorClips: isFullscreenPreview ? undefined : handleSelectSameLabelColorFromSelection,
     selectDisabledClips: isFullscreenPreview ? undefined : handleSelectDisabledClips,
+    selectMutedClips: isFullscreenPreview ? undefined : handleSelectMutedClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
