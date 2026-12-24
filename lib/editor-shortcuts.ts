@@ -55,6 +55,7 @@ export interface EditorShortcutActions {
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
   toggleSelectedClipTransition?: () => void;
+  cycleSelectedClipTransitionType?: () => void;
   toggleFreezeFrame?: () => void;
   toggleClipFlipH?: () => void;
   toggleClipFlipV?: () => void;
@@ -283,6 +284,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectSameLabelColorClips", "同じ色ラベルのクリップを一括選択", ["C"], false, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("toggleSelectedClipTransition", "選択クリップの標準トランジションを切替", ["T"], true, false, true),
+    binding("cycleSelectedClipTransitionType", "選択クリップのトランジション種類を切替", ["T"], true, true, true),
     binding("toggleFreezeFrame", "選択クリップのフリーズフレーム切替", ["F"]),
     binding("toggleClipFlipH", "選択クリップを左右反転", ["H"]),
     binding("toggleClipFlipV", "選択クリップを上下反転", ["H"], false, true),

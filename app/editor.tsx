@@ -32,6 +32,7 @@ import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
+  batchCycleTrackSelectionTransitionType,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
@@ -2420,6 +2421,31 @@ export default function EditorScreen() {
       : `${result.count}件のクリップのトランジションを解除しました`, "success");
   }
 
+  function handleCycleSelectedClipTransitionType() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const defaultTransitionDuration = sanitizeTransitionDuration(transitionDuration);
+    const result = batchCycleTrackSelectionTransitionType(tracks, activeSelection, defaultTransitionDuration);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedNonVideo) showToast("トランジションは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionTransitionType(prev, activeSelection, defaultTransitionDuration).tracks, "separate");
+    if (selectedClipId) {
+      const transition = transitionPanelState(result.tracks, selectedClipId);
+      setSelectedTransition(transition.type);
+      setTransitionDuration(transition.duration);
+    }
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `トランジション: ${result.transitionLabel} (${result.count}件)`
+      : `トランジション: ${result.transitionLabel}`, "success");
+  }
+
   function handleCycleSelectedClipBlendMode() {
     if (!activeSelection?.size) {
       showToast("クリップを選択してください");
@@ -2963,6 +2989,7 @@ export default function EditorScreen() {
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
+    cycleSelectedClipTransitionType: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionType,
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
     cycleSelectedClipBlur: isFullscreenPreview ? undefined : handleCycleSelectedClipBlur,

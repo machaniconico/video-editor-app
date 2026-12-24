@@ -94,6 +94,15 @@ describe("filterShortcutGroups", () => {
     });
   });
 
+  it("lists the transition type cycle in editing with both platform chords", () => {
+    const editing = groups.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "cycleSelectedClipTransitionType")).toMatchObject({
+      label: "選択クリップのトランジション種類を切替",
+      keysApple: ["⌘⌥⇧T"],
+      keysOther: ["Ctrl+Alt+Shift+T"],
+    });
+  });
+
   it("returns no groups when no item satisfies the query", () => {
     expect(filterShortcutGroups(groups, "分割 Backspace", true)).toEqual([]);
     expect(filterShortcutGroups(groups, "見つからない操作", false)).toEqual([]);
@@ -592,6 +601,9 @@ const shortcuts = [
   ["toggleSelectedClipTransition", { key: "t", metaKey: true, altKey: true }],
   ["toggleSelectedClipTransition", { key: "†", metaKey: true, altKey: true }],
   ["toggleSelectedClipTransition", { key: "t", ctrlKey: true, altKey: true }],
+  ["cycleSelectedClipTransitionType", { key: "T", metaKey: true, altKey: true, shiftKey: true }],
+  ["cycleSelectedClipTransitionType", { key: "ˇ", metaKey: true, altKey: true, shiftKey: true }],
+  ["cycleSelectedClipTransitionType", { key: "T", ctrlKey: true, altKey: true, shiftKey: true }],
   ["toggleFreezeFrame", { key: "f" }],
   ...clipFlipShortcuts,
   ["toggleClipStabilize", { key: "U", shiftKey: true }],
@@ -1460,9 +1472,11 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", { metaKey: true }, "†", "ˇ"],
-    ["Win32", { ctrlKey: true }, "t", "T"],
-  ] as const)("dispatches the selected transition toggle separately from other T shortcuts on %s", (platform, modifier, altKey, altShiftKey) => {
+    ["MacIntel", { metaKey: true }, "†", "ˇ", "ˇ"],
+    ["MacIntel", { metaKey: true }, "†", "ˇ", "T"],
+    ["Win32", { ctrlKey: true }, "t", "T", "T"],
+    ["Linux x86_64", { ctrlKey: true }, "t", "T", "T"],
+  ] as const)("distinguishes all T shortcuts on %s (%j, %s, %s, %s)", (platform, modifier, altKey, altShiftKey, cycleKey) => {
     const { actions, press, release } = setup({ platform });
     const chords = [
       ["toggleTextPanel", { key: "t" }],
@@ -1470,6 +1484,7 @@ describe("extended editor shortcuts", () => {
       ["toggleTrimPanel", { key: altKey, altKey: true }],
       ["resetClipTransition", { key: altShiftKey, altKey: true, shiftKey: true }],
       ["toggleSelectedClipTransition", { key: altKey, ...modifier, altKey: true }],
+      ["cycleSelectedClipTransitionType", { key: cycleKey, ...modifier, altKey: true, shiftKey: true }],
     ] as const;
     const run = vi.fn();
     for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
