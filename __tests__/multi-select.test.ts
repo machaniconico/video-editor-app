@@ -11,7 +11,7 @@ import {
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
   batchCycleTrackSelectionTransitionType,
-  batchToggleTrackSelectionChromaKey,
+  batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
@@ -1295,6 +1295,75 @@ describe("batch blur intensity cycle", () => {
     const result = batchCycleTrackSelectionBlurIntensity(tracks, selection);
     expect(result).toStrictEqual({ tracks, count: 0, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
     expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch blur target toggle", () => {
+  it("toggles from off to mask, then to clip and back to mask", () => {
+    const original = clip("selected");
+    const rows = [row("video", original)];
+    const selection = new Map([["video", ids("selected")]]);
+    const mask = batchToggleTrackSelectionBlurTarget(rows, selection);
+    const whole = batchToggleTrackSelectionBlurTarget(mask.tracks, selection);
+    const maskAgain = batchToggleTrackSelectionBlurTarget(whole.tracks, selection);
+
+    expect(mask).toMatchObject({ count: 1, target: "mask", targetLabel: "マスク範囲", missingMaskCount: 1 });
+    expect(mask.tracks[0].clips[0].blur).toEqual({ ...DEFAULT_CLIP_BLUR, target: "mask" });
+    expect(whole).toMatchObject({ count: 1, target: "clip", targetLabel: "クリップ全体", missingMaskCount: 0 });
+    expect(whole.tracks[0].clips[0].blur).toEqual(DEFAULT_CLIP_BLUR);
+    expect(maskAgain).toMatchObject({ count: 1, target: "mask", missingMaskCount: 1 });
+    expect(maskAgain.tracks[0].clips[0].blur).toEqual({ ...DEFAULT_CLIP_BLUR, target: "mask" });
+    expect(original.blur).toBeUndefined();
+  });
+
+  it("uses track and clip order, preserves individual settings, and counts unchanged clips without a valid mask", () => {
+    const mask = { id: "rectangle", shape: "rectangle", x: 10, y: 10, width: 50, height: 50, feather: 0, inverted: false } as const;
+    const mosaic = { mode: "mosaic", intensity: 80, target: "clip" } as const;
+    const first = clip("first", 0, { blur: mosaic, masks: [mask] });
+    const invalid = clip("invalid", 1, { blur: { ...DEFAULT_CLIP_BLUR, intensity: 35 }, masks: [{ ...mask, width: NaN }] });
+    const alreadyMask = clip("existing", 2, { blur: { ...mosaic, target: "mask" }, masks: [] });
+    const untouched = clip("untouched");
+    const upper = { ...row("video", alreadyMask), id: "upper" };
+    const rows = [row("video", first, invalid, alreadyMask, untouched), upper];
+    const selection = new Map([["upper", ids("existing")], ["video", ids("existing", "invalid", "first")]]);
+
+    const region = batchToggleTrackSelectionBlurTarget(rows, selection);
+    expect(region).toMatchObject({ count: 2, target: "mask", missingMaskCount: 3 });
+    expect(region.tracks[0].clips[0].blur).toEqual({ ...mosaic, target: "mask" });
+    expect(region.tracks[0].clips[0].masks).toBe(first.masks);
+    expect(region.tracks[0].clips[1].blur).toEqual({ ...DEFAULT_CLIP_BLUR, intensity: 35, target: "mask" });
+    expect(region.tracks[0].clips[2]).toBe(alreadyMask);
+    expect(region.tracks[0].clips[3]).toBe(untouched);
+    expect(region.tracks[1]).toBe(upper);
+
+    const whole = batchToggleTrackSelectionBlurTarget(region.tracks, selection);
+    expect(whole).toMatchObject({ count: 4, target: "clip", missingMaskCount: 0 });
+    expect(whole.tracks[0].clips[0].blur).toEqual(mosaic);
+    expect(whole.tracks[0].clips[0].masks).toBe(first.masks);
+    expect(whole.tracks[0].clips[1].blur).toEqual({ ...DEFAULT_CLIP_BLUR, intensity: 35 });
+  });
+
+  it("counts all skipped clips without using their targets or changing their references", () => {
+    const blur = { ...DEFAULT_CLIP_BLUR, target: "mask" } as const;
+    const skipped = clip("skip", 0, { blur });
+    const compound = clip("skip", 0, { blur, compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      { ...row("video", compound), id: "locked", isLocked: true },
+      { ...row("audio", skipped), id: "locked-audio", isLocked: true },
+      row("audio", skipped), row("bgm", skipped), row("video", compound, clip("eligible")),
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids("skip", "stale")]));
+    const counts = { skippedLocked: 2, skippedCompound: 1, skippedNonVideo: 2 };
+
+    const blocked = batchToggleTrackSelectionBlurTarget(rows, selection);
+    expect(blocked).toStrictEqual({ tracks: rows, count: 0, missingMaskCount: 0, ...counts });
+    expect(blocked.tracks).toBe(rows);
+    selection.get("video")?.add("eligible");
+    const result = batchToggleTrackSelectionBlurTarget(rows, selection);
+    expect(result).toMatchObject({ count: 1, target: "mask", missingMaskCount: 1, ...counts });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    expect(result.tracks[4].clips[0]).toBe(compound);
+    expect(result.tracks[4].clips[1].blur).toEqual(blur);
   });
 });
 

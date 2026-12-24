@@ -14,7 +14,7 @@ import {
 } from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
 import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "./chroma-key";
-import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, patchClipBlur, sanitizeClipBlur } from "./blur-fx";
+import { BLUR_MODE_LABELS, BLUR_TARGET_LABELS, DEFAULT_CLIP_BLUR, hasBlurRegionMasks, patchClipBlur, sanitizeClipBlur } from "./blur-fx";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -605,6 +605,52 @@ export function batchCycleTrackSelectionBlurIntensity(
       return { ...clip, blur: nextBlur };
     }));
   return { ...result, intensity: nextIntensity, skippedLocked, skippedCompound, skippedNonVideo };
+}
+
+export function batchToggleTrackSelectionBlurTarget(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  target?: "clip" | "mask";
+  targetLabel?: string;
+  missingMaskCount: number;
+  skippedLocked: number;
+  skippedNonVideo: number;
+  skippedCompound: number;
+} {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedNonVideo = 0;
+  let skippedCompound = 0;
+  let missingMaskCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, missingMaskCount, skippedLocked, skippedNonVideo, skippedCompound };
+
+  const nextTarget = sanitizeClipBlur(firstClip.blur)?.target === "mask" ? "clip" : "mask";
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextTarget, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip)) return clip;
+      if (nextTarget === "mask" && !hasBlurRegionMasks(clip.masks)) missingMaskCount++;
+      const { blur } = clip;
+      const nextBlur = patchClipBlur(blur, { target: nextTarget })!;
+      if (blur && blur.mode === nextBlur.mode && blur.intensity === nextBlur.intensity && blur.target === nextBlur.target) return clip;
+      return { ...clip, blur: nextBlur };
+    }));
+  return { ...result, target: nextTarget, targetLabel: BLUR_TARGET_LABELS[nextTarget], missingMaskCount, skippedLocked, skippedNonVideo, skippedCompound };
 }
 
 export function batchCycleTrackSelectionNoiseReduction(

@@ -158,6 +158,7 @@ export interface EditorShortcutActions {
   cycleSelectedClipChromaKeyColor?: () => void;
   cycleSelectedClipBlur?: () => void;
   cycleSelectedClipBlurIntensity?: () => void;
+  toggleSelectedClipBlurTarget?: () => void;
   cycleSelectedClipNoiseReduction?: () => void;
   cycleSelectedClipAudioFinishingPreset?: () => void;
   nudgeClipVolumeUp?: () => void;
@@ -385,6 +386,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("cycleSelectedClipChromaKeyColor", "選択クリップのクロマキー色を切替", ["O"], false, true, true),
     binding("cycleSelectedClipBlur", "選択クリップのぼかし・モザイクを切替", ["J"], false, false, true),
     binding("cycleSelectedClipBlurIntensity", "選択クリップのぼかし・モザイク強度を切替", ["J"], false, true, true),
+    binding("toggleSelectedClipBlurTarget", "選択クリップのぼかし範囲（全体／マスク）を切替", ["J"], true, false, true),
     binding("cycleSelectedClipNoiseReduction", "選択クリップのノイズ除去強度を切替", ["P"], false, false, true),
     binding("cycleSelectedClipAudioFinishingPreset", "選択クリップの音声仕上げプリセットを切替", ["P"], false, true, true),
     binding("nudgeClipVolumeUp", "選択クリップの音量を5%上げる", ["="], false, false, true),
