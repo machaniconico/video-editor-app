@@ -14,7 +14,7 @@ import {
 } from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
 import { DEFAULT_CHROMA_KEY } from "./chroma-key";
-import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, sanitizeClipBlur } from "./blur-fx";
+import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, patchClipBlur, sanitizeClipBlur } from "./blur-fx";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -500,6 +500,49 @@ export function batchCycleTrackSelectionBlur(
       return { ...clip, blur: { ...(existing ?? DEFAULT_CLIP_BLUR), mode: nextMode } };
     }));
   return { ...result, blurLabel, skippedLocked, skippedCompound, skippedNonVideo };
+}
+
+const BLUR_INTENSITY_STEPS = [25, 50, 75, 100] as const;
+
+export function batchCycleTrackSelectionBlurIntensity(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): { tracks: TimelineTrack[]; count: number; intensity?: number; skippedLocked: number; skippedCompound: number; skippedNonVideo: number } {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedCompound, skippedNonVideo };
+
+  const existing = sanitizeClipBlur(firstClip.blur);
+  const nextIntensity = existing
+    ? BLUR_INTENSITY_STEPS.find(step => step > existing.intensity) ?? BLUR_INTENSITY_STEPS[0]
+    : BLUR_INTENSITY_STEPS[0];
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, nextIntensity, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip)) return clip;
+      const current = sanitizeClipBlur(clip.blur);
+      const nextBlur = patchClipBlur(clip.blur, { intensity: nextIntensity });
+      if (!nextBlur) return clip;
+      const { blur } = clip;
+      if (blur && current?.intensity === nextIntensity && blur.mode === nextBlur.mode &&
+          blur.intensity === nextBlur.intensity && blur.target === nextBlur.target) return clip;
+      return { ...clip, blur: nextBlur };
+    }));
+  return { ...result, intensity: nextIntensity, skippedLocked, skippedCompound, skippedNonVideo };
 }
 
 export function batchCycleTrackSelectionNoiseReduction(

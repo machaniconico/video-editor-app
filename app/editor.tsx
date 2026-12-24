@@ -31,6 +31,7 @@ import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
+  batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionTransitionType,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
@@ -2586,6 +2587,26 @@ export default function EditorScreen() {
       : `ぼかし・モザイク: ${result.blurLabel}`, "success");
   }
 
+  function handleCycleSelectedClipBlurIntensity() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionBlurIntensity(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップはぼかし・モザイクに対応していません");
+      else if (result.skippedNonVideo) showToast("ぼかし・モザイクは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionBlurIntensity(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `ぼかし・モザイク強度: ${result.intensity}% (${result.count}件)`
+      : `ぼかし・モザイク強度: ${result.intensity}%`, "success");
+  }
+
   function handleCycleSelectedClipNoiseReduction() {
     if (!activeSelection?.size) {
       showToast("クリップを選択してください");
@@ -3088,6 +3109,7 @@ export default function EditorScreen() {
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
     cycleSelectedClipBlur: isFullscreenPreview ? undefined : handleCycleSelectedClipBlur,
+    cycleSelectedClipBlurIntensity: isFullscreenPreview ? undefined : handleCycleSelectedClipBlurIntensity,
     cycleSelectedClipNoiseReduction: isFullscreenPreview ? undefined : handleCycleSelectedClipNoiseReduction,
     cycleSelectedClipAudioFinishingPreset: isFullscreenPreview ? undefined : handleCycleSelectedClipAudioFinishingPreset,
     captureStillFrame: handleCaptureStillFrame,
