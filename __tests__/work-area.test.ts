@@ -1,13 +1,62 @@
 import { describe, expect, it } from "vitest";
+import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
+import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
   MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, formatWorkAreaDuration, formatWorkAreaLabel,
-  moveWorkAreaToPlayhead, normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange,
+  moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange,
   shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime, workAreaSnapTimes,
 } from "../lib/work-area";
 
 const area = { inPoint: 2, outPoint: 8, loop: true };
+
+describe("resolvePlayRangeTarget", () => {
+  const earlier: TimelineClip = {
+    id: "earlier", name: "Earlier", sourceUri: "earlier.mp4", volume: 1,
+    timelineOffset: 4, trimStart: 1, trimEnd: 7, speed: 2, duration: 9,
+  };
+  const later: TimelineClip = { ...earlier, id: "later", timelineOffset: 8 };
+  const tracks: TimelineTrack[] = [{
+    id: "video", type: "video", label: "Video", clips: [later, earlier],
+    isMuted: false, isSolo: false, volume: 1, color: "#000000",
+  }];
+  const selectionRange = computeSelectionTimeRange(tracks, new Map([["video", new Set([later.id, earlier.id])]]));
+
+  it("prefers the normalized work area over the selection", () => {
+    expect(resolvePlayRangeTarget(area, selectionRange, 12)).toEqual({ startTime: 2, source: "work-area" });
+    expect(resolvePlayRangeTarget(area, selectionRange, 1)).toEqual({ startTime: 1 - frame, source: "work-area" });
+    expect(resolvePlayRangeTarget(area, undefined, 10)).toEqual({ startTime: 2, source: "work-area" });
+  });
+
+  it.each([undefined, null, { inPoint: 2 }, { ...area, outPoint: NaN }])(
+    "uses the earliest selected clip when the work area is missing or invalid (%j)", workArea => {
+      expect(resolvePlayRangeTarget(workArea, selectionRange, 12)).toEqual({ startTime: 4, source: "clip" });
+    },
+  );
+
+  it("uses the timeline offset of a single selected clip", () => {
+    const range = computeSelectionTimeRange(tracks, new Map([["video", new Set([later.id])]]));
+    expect(resolvePlayRangeTarget(undefined, range, 12)).toEqual({ startTime: 8, source: "clip" });
+  });
+
+  it.each([[-2, 0], [0, 0], [10, 10], [12, 10], [NaN, 0], [Infinity, 0]])(
+    "sanitizes and clamps a selection start of %s to %s", (selectionStart, startTime) => {
+      expect(resolvePlayRangeTarget(null, { startTime: selectionStart }, 10)).toEqual({ startTime, source: "clip" });
+    },
+  );
+
+  it("returns null when neither target is available", () => {
+    expect(resolvePlayRangeTarget(undefined, null, 10)).toBeNull();
+    expect(resolvePlayRangeTarget({ inPoint: 2 }, undefined, 10)).toBeNull();
+  });
+
+  it.each([0, -1, NaN, Infinity])("returns null for timeline duration %s", duration => {
+    expect(resolvePlayRangeTarget(area, selectionRange, duration)).toBeNull();
+    expect(resolvePlayRangeTarget(null, selectionRange, duration)).toBeNull();
+  });
+});
+
 describe("timeline work area", () => {
   it.each([0, -1, NaN, Infinity])("rejects invalid duration %s", duration => {
     expect(normalizeWorkArea(area, duration)).toBeUndefined();

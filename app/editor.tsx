@@ -128,8 +128,8 @@ import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/trac
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, setWorkAreaIn, setWorkAreaOut,
-  setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea, toggleWorkAreaLoop, workAreaPlaybackStartTime,
+  formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn,
+  setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea, toggleWorkAreaLoop, workAreaPlaybackStartTime,
   WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
 } from "@/lib/work-area";
 import { findAdjacentClip, findClipAtPlayhead, selectBoundaryClip } from "@/lib/playhead-select";
@@ -1876,6 +1876,22 @@ export default function EditorScreen() {
     if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     seekToTimelineTime(normalizedWorkArea.outPoint);
   };
+  const handlePlayWorkAreaOrSelection = () => {
+    const selectedMatch = selection?.size ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+    const effectiveSelection = selection?.size ? selection : selectedMatch
+      ? new Map([[selectedMatch.track.id, new Set([selectedMatch.clip.id])]]) : null;
+    const selectionRange = effectiveSelection ? computeSelectionTimeRange(tracks, effectiveSelection) : null;
+    const target = resolvePlayRangeTarget(normalizedWorkArea, selectionRange, timelineTotalDuration);
+    if (!target) {
+      showToast("イン／アウト範囲またはクリップを選択してください");
+      return;
+    }
+    seekToTimelineTime(target.startTime);
+    // Seeking preserves playback. Start the routed transport only if it is paused.
+    if (!isTransportPlaying()) toggleTransport();
+    void Haptics.selectionAsync();
+    showToast(target.source === "work-area" ? "イン／アウト範囲を再生" : "選択クリップを再生");
+  };
   const handleClearWorkArea = () => updateProject(undefined);
   const applyWorkAreaShift = (result: ShiftWorkAreaResult) => {
     if (!result.shifted || !result.workArea) {
@@ -2840,6 +2856,7 @@ export default function EditorScreen() {
     jumpSelectedClipStart: () => handleJumpSelectedClipEdge("start"),
     jumpSelectedClipEnd: () => handleJumpSelectedClipEdge("end"),
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
+    playWorkAreaOrSelection: handlePlayWorkAreaOrSelection,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
     shiftWorkAreaBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-WORK_AREA_SHIFT_STEP_SEC),
     shiftWorkAreaForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(WORK_AREA_SHIFT_STEP_SEC),

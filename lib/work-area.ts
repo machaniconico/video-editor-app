@@ -4,6 +4,8 @@ import { EDITOR_FPS } from "./editor-timing";
 export const MIN_WORK_AREA_SPAN = 1 / EDITOR_FPS;
 export const WORK_AREA_SHIFT_STEP_SEC = 1;
 
+export type PlayRangeTarget = { startTime: number; source: "work-area" | "clip" };
+
 export type ShiftWorkAreaResult = {
   workArea: TimelineWorkArea | undefined;
   shifted: boolean;
@@ -29,6 +31,18 @@ export function normalizeWorkArea(value: Partial<TimelineWorkArea> | null | unde
   const start = clamp(inPoint, duration - span);
   const end = Math.min(duration, outPoint >= start + span - 1e-9 ? outPoint : start + span);
   return end > start ? range(start, end, loop) : undefined;
+}
+
+export function resolvePlayRangeTarget(
+  workArea: Partial<TimelineWorkArea> | null | undefined,
+  selectionRange: { startTime: number } | null | undefined,
+  duration: number,
+): PlayRangeTarget | null {
+  const normalized = normalizeWorkArea(workArea, duration);
+  if (normalized) return { startTime: normalized.inPoint, source: "work-area" };
+  if (!selectionRange || !Number.isFinite(duration) || duration <= 0) return null;
+  const startTime = Number.isFinite(selectionRange.startTime) ? selectionRange.startTime : 0;
+  return { startTime: clamp(startTime, duration), source: "clip" };
 }
 
 export function shiftWorkArea(

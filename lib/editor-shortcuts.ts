@@ -28,6 +28,7 @@ export interface EditorShortcutActions {
   shiftWorkAreaForward?: () => void;
   moveWorkAreaToPlayhead?: () => void;
   toggleWorkAreaLoop?: () => void;
+  playWorkAreaOrSelection?: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -250,6 +251,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("shiftWorkAreaForward", "イン／アウト範囲を1秒右へ移動", ["End"], false, true, true),
     binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
+    binding("playWorkAreaOrSelection", "イン／アウトまたは選択クリップの先頭から再生", ["/"]),
   ] },
   { id: "editing", title: "編集・履歴", items: [
     binding("copySelectedClips", "選択クリップをコピー", ["C"], true),
@@ -492,7 +494,7 @@ export function suppressComposingEscapeKeyup(win: Window): () => void {
 
 const bindings = EDITOR_SHORTCUT_GROUPS.flatMap(group => group.items);
 // Keyboard layouts differ in whether typing these characters requires Shift.
-const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">"]);
+const shiftTolerantPunctuation = new Set(["?", "+", "{", "}", "<", ">", "/"]);
 const shiftedAltPunctuation = new Map([["{", "["], ["}", "]"], ["<", ","], [">", "."], ["+", "="], ["_", "-"], [")", "0"]]);
 
 const DIALOG_SELECTOR = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]';

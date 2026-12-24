@@ -571,6 +571,8 @@ const shortcuts = [
   ["shuttleStop", { key: "K" }],
   ["shuttleForward", { key: "l" }],
   ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
+  ["playWorkAreaOrSelection", { key: "/", code: "Slash" }],
+  ["playWorkAreaOrSelection", { key: "/", code: "Digit7", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
   ["toggleSelectedClipTransition", { key: "t", metaKey: true, altKey: true }],
   ["toggleSelectedClipTransition", { key: "†", metaKey: true, altKey: true }],
@@ -764,6 +766,26 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([["MacIntel", "metaKey"], ["Win32", "ctrlKey"]] as const)(
+    "keeps slash playback distinct from shortcut help and modified slash on %s", (platform, modifier) => {
+      const { press, actions } = setup({ platform });
+      const playWorkAreaOrSelection = vi.fn();
+      const toggleShortcutsHelp = vi.fn();
+      Object.assign(actions, { playWorkAreaOrSelection, toggleShortcutsHelp });
+
+      expect(press({ key: "/", code: "Slash" }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "/", code: "Digit7", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(toggleShortcutsHelp).not.toHaveBeenCalled();
+      expect(press({ key: "?", code: "Slash", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      for (const shiftKey of [false, true]) {
+        expect(press({ key: "/", shiftKey, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
+        expect(press({ key: "/", shiftKey, altKey: true }).preventDefault).not.toHaveBeenCalled();
+      }
+      expect(playWorkAreaOrSelection).toHaveBeenCalledTimes(2);
+      expect(toggleShortcutsHelp).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each([
     ["MacIntel", "metaKey"],
     ["Win32", "ctrlKey"],
