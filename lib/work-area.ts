@@ -45,6 +45,19 @@ export function resolvePlayRangeTarget(
   return { startTime: clamp(startTime, duration), source: "clip" };
 }
 
+export function computeRangeMidpoint(
+  range: { startTime: number; endTime: number } | null | undefined,
+  duration: number,
+): number | null {
+  if (!range || !Number.isFinite(duration) || duration <= 0 ||
+    !Number.isFinite(range.startTime) || !Number.isFinite(range.endTime) ||
+    range.endTime < range.startTime) return null;
+
+  const start = clamp(range.startTime, duration);
+  const end = clamp(range.endTime, duration);
+  return clamp((start + end) / 2, duration);
+}
+
 export function shiftWorkArea(
   current: TimelineWorkArea | undefined,
   deltaSec: number,

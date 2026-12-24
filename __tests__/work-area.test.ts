@@ -3,13 +3,44 @@ import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
 import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
-  MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, formatWorkAreaDuration, formatWorkAreaLabel,
+  MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, computeRangeMidpoint, formatWorkAreaDuration, formatWorkAreaLabel,
   moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange,
   shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime, workAreaSnapTimes,
 } from "../lib/work-area";
 
 const area = { inPoint: 2, outPoint: 8, loop: true };
+
+describe("computeRangeMidpoint", () => {
+  it.each([
+    [2, 7, 4.5],
+    [-4, 6, 3],
+    [2, 14, 6],
+    [-4, 16, 5],
+    [-5, -2, 0],
+    [12, 14, 10],
+    [3, 3, 3],
+  ])("returns %s to %s midpoint at %s on a 10-second timeline", (startTime, endTime, expected) => {
+    expect(computeRangeMidpoint({ startTime, endTime }, 10)).toBe(expected);
+  });
+
+  it("rejects an inverted range before clamping", () => {
+    expect(computeRangeMidpoint({ startTime: -1, endTime: -2 }, 10)).toBeNull();
+  });
+
+  it.each([NaN, Infinity, -Infinity])("rejects the non-finite endpoint %s", time => {
+    expect(computeRangeMidpoint({ startTime: time, endTime: 4 }, 10)).toBeNull();
+    expect(computeRangeMidpoint({ startTime: 2, endTime: time }, 10)).toBeNull();
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity])("rejects the invalid duration %s", duration => {
+    expect(computeRangeMidpoint({ startTime: 2, endTime: 4 }, duration)).toBeNull();
+  });
+
+  it.each([null, undefined])("returns null when the range is %s", range => {
+    expect(computeRangeMidpoint(range, 10)).toBeNull();
+  });
+});
 
 describe("resolvePlayRangeTarget", () => {
   const earlier: TimelineClip = {

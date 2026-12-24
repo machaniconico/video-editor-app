@@ -538,6 +538,7 @@ const shortcuts = [
   ["jumpSelectedClipStart", { key: "{", shiftKey: true }],
   ["jumpSelectedClipEnd", { key: "}" }],
   ["jumpSelectedClipEnd", { key: "}", shiftKey: true }],
+  ["jumpSelectedClipMidpoint", { key: "÷", code: "Slash", altKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["markSelection", { key: "X", shiftKey: true }],
   ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
@@ -775,12 +776,22 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
-  it.each([["MacIntel", "metaKey"], ["Win32", "ctrlKey"]] as const)(
-    "keeps slash playback distinct from shortcut help and modified slash on %s", (platform, modifier) => {
+  it.each([
+    ["MacIntel", "metaKey", "÷"],
+    ["Win32", "ctrlKey", "/"],
+    ["Linux", "ctrlKey", "/"],
+  ] as const)(
+    "keeps slash playback, midpoint seeking, and shortcut help distinct on %s", (platform, modifier, altSlash) => {
       const { press, actions } = setup({ platform });
       const playWorkAreaOrSelection = vi.fn();
+      const jumpSelectedClipMidpoint = vi.fn();
       const toggleShortcutsHelp = vi.fn();
-      Object.assign(actions, { playWorkAreaOrSelection, toggleShortcutsHelp });
+      Object.assign(actions, { playWorkAreaOrSelection, jumpSelectedClipMidpoint, toggleShortcutsHelp });
+
+      expect(press({ key: altSlash, code: "Slash", altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "/", code: "Digit7", shiftKey: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(jumpSelectedClipMidpoint).toHaveBeenCalledTimes(2);
+      expect(playWorkAreaOrSelection).not.toHaveBeenCalled();
 
       expect(press({ key: "/", code: "Slash" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "/", code: "Digit7", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
@@ -788,12 +799,25 @@ describe("extended editor shortcuts", () => {
       expect(press({ key: "?", code: "Slash", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       for (const shiftKey of [false, true]) {
         expect(press({ key: "/", shiftKey, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
-        expect(press({ key: "/", shiftKey, altKey: true }).preventDefault).not.toHaveBeenCalled();
       }
+      expect(jumpSelectedClipMidpoint).toHaveBeenCalledTimes(2);
       expect(playWorkAreaOrSelection).toHaveBeenCalledTimes(2);
       expect(toggleShortcutsHelp).toHaveBeenCalledOnce();
     },
   );
+
+  it("clears midpoint key ownership when Option is released before ÷ on macOS", () => {
+    const { actions, press, release } = setup({ platform: "MacIntel" });
+    const jumpSelectedClipMidpoint = vi.fn();
+    Object.assign(actions, { jumpSelectedClipMidpoint });
+    const chord = { key: "÷", code: "Slash", altKey: true };
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release("÷", "Slash").preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(jumpSelectedClipMidpoint).toHaveBeenCalledOnce();
+  });
 
   it.each([
     ["MacIntel", "metaKey"],
@@ -2874,7 +2898,7 @@ describe("extended editor shortcuts", () => {
       return group.items;
     });
     const chords = items.flatMap(item => item.keys.flatMap(key => {
-      const shifts = ["?", "+", "{", "}", ";", "'"].includes(key) ? [false, true] : [item.shift];
+      const shifts = ["?", "+", "{", "}", ";", "'", "/"].includes(key) ? [false, true] : [item.shift];
       return shifts.map(shift => JSON.stringify([key, item.modifier, shift, item.alt]));
     }));
     expect(new Set(chords).size).toBe(chords.length);
@@ -2975,5 +2999,12 @@ describe("extended editor shortcuts", () => {
   ])("lists %s in playback shortcuts with label %s", (id, key) => {
     const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
     expect(playback?.items.find(item => item.id === id)).toMatchObject({ keysApple: [key], keysOther: [key] });
+  });
+
+  it("lists the midpoint shortcut in playback with both platform labels", () => {
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
+    expect(playback?.items.find(item => item.id === "jumpSelectedClipMidpoint")).toMatchObject({
+      label: "選択クリップの中央へ移動", keysApple: ["⌥/"], keysOther: ["Alt+/"],
+    });
   });
 });

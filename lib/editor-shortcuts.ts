@@ -11,6 +11,7 @@ export interface EditorShortcutActions {
   jumpWorkAreaOut?: () => void;
   jumpSelectedClipStart?: () => void;
   jumpSelectedClipEnd?: () => void;
+  jumpSelectedClipMidpoint?: () => void;
   copySelectedClips?: () => void;
   cutSelectedClips?: () => void;
   pasteClipsAtPlayhead?: () => void;
@@ -249,6 +250,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("jumpWorkAreaOut", "アウト点へ移動", ["O"], false, true),
     binding("jumpSelectedClipStart", "選択クリップの先頭へ移動", ["{"]),
     binding("jumpSelectedClipEnd", "選択クリップの末尾へ移動", ["}"]),
+    binding("jumpSelectedClipMidpoint", "選択クリップの中央へ移動", ["/"], false, false, true),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
     binding("markSelection", "選択クリップ範囲をイン／アウトに設定", ["X"], false, true),
     binding("shiftWorkAreaBackward", "イン／アウト範囲を1秒左へ移動", ["Home"], false, true, true),
@@ -530,7 +532,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
-    "…": ";", "æ": "'",
+    "…": ";", "æ": "'", "÷": "/",
     "ø": "o", "∆": "j", "π": "p",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "‚": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",

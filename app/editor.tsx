@@ -131,7 +131,7 @@ import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/trac
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn,
+  computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn,
   setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea, toggleWorkAreaLoop, workAreaPlaybackStartTime,
   WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
 } from "@/lib/work-area";
@@ -1892,11 +1892,7 @@ export default function EditorScreen() {
     seekToTimelineTime(normalizedWorkArea.outPoint);
   };
   const handlePlayWorkAreaOrSelection = () => {
-    const selectedMatch = selection?.size ? null : resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
-    const effectiveSelection = selection?.size ? selection : selectedMatch
-      ? new Map([[selectedMatch.track.id, new Set([selectedMatch.clip.id])]]) : null;
-    const selectionRange = effectiveSelection ? computeSelectionTimeRange(tracks, effectiveSelection) : null;
-    const target = resolvePlayRangeTarget(normalizedWorkArea, selectionRange, timelineTotalDuration);
+    const target = resolvePlayRangeTarget(normalizedWorkArea, resolvePlaybackSelectionRange(), timelineTotalDuration);
     if (!target) {
       showToast("イン／アウト範囲またはクリップを選択してください");
       return;
@@ -2247,6 +2243,23 @@ export default function EditorScreen() {
   function handleJumpSelectedClipEdge(edge: "start" | "end") {
     if (!zoomToSelectionRange) return showToast("クリップを選択してください");
     seekToTimelineTime(edge === "start" ? zoomToSelectionRange.startTime : zoomToSelectionRange.endTime);
+  }
+
+  function resolvePlaybackSelectionRange() {
+    if (activeSelection) return zoomToSelectionRange;
+    // Fullscreen preview can hide the selected clip details without clearing the selection IDs.
+    const selectedMatch = resolveSelectedClip(tracks, selectedClipId, selectedTrackId);
+    if (!selectedMatch) return null;
+    return computeSelectionTimeRange(tracks, new Map([[selectedMatch.track.id, new Set([selectedMatch.clip.id])]]));
+  }
+
+  function handleJumpSelectedClipMidpoint() {
+    const midpoint = computeRangeMidpoint(resolvePlaybackSelectionRange(), timelineTotalDuration);
+    if (midpoint === null) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    seekToTimelineTime(midpoint);
   }
 
   function handleMarkSelection() {
@@ -2930,6 +2943,7 @@ export default function EditorScreen() {
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,
     jumpSelectedClipStart: () => handleJumpSelectedClipEdge("start"),
     jumpSelectedClipEnd: () => handleJumpSelectedClipEdge("end"),
+    jumpSelectedClipMidpoint: handleJumpSelectedClipMidpoint,
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     playWorkAreaOrSelection: handlePlayWorkAreaOrSelection,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
