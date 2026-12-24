@@ -19,7 +19,7 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithKeyframes, selectClipsWithTransitions,
+  hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithKeyframes, selectClipsWithTransitions, selectCompoundClips,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
@@ -277,6 +277,33 @@ describe("selectClipsWithKeyframes", () => {
     expect(selectClipsWithKeyframes([
       row("video", plain, beforeStart, invalidMask), row("audio", beyondTrim), locked,
     ])).toEqual(new Map());
+  });
+});
+
+describe("selectCompoundClips", () => {
+  const compound = (id: string) => clip(id, 0, { compound: { label: id, clips: [clip(`${id}-child`)] } });
+  const locked = { ...row("video", compound("locked-compound")), id: "locked", isLocked: true };
+
+  it("selects only compound clips on unlocked tracks", () => {
+    const rows = [
+      row("video", compound("first"), clip("plain"), compound("second")),
+      { ...row("video", compound("third")), id: "overlay", isLocked: false },
+      row("audio", clip("plain-audio")),
+      locked,
+    ];
+
+    expect(selectCompoundClips(rows)).toEqual(new Map([
+      ["video", ids("first", "second")],
+      ["overlay", ids("third")],
+    ]));
+  });
+
+  it("returns an empty map when no compound clips exist", () => {
+    expect(selectCompoundClips([row("video", clip("plain")), row("audio")])).toEqual(new Map());
+  });
+
+  it("returns an empty map when only locked tracks contain compound clips", () => {
+    expect(selectCompoundClips([row("video", clip("plain")), locked])).toEqual(new Map());
   });
 });
 

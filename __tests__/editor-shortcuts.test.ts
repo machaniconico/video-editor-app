@@ -707,6 +707,7 @@ const shortcuts = [
   ["selectSpeedModifiedClips", { key: "R", altKey: true, shiftKey: true, metaKey: true }],
   ["selectSpeedModifiedClips", { key: "‰", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithKeyframes", { key: "K", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectCompoundClips", { key: "G", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1847,6 +1848,15 @@ describe("extended editor shortcuts", () => {
     });
   });
 
+  it("lists compound clip selection right after keyframed clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const keyframeSelectionIndex = items.findIndex(item => item.id === "selectClipsWithKeyframes");
+    expect(items[keyframeSelectionIndex + 1]).toMatchObject({
+      id: "selectCompoundClips", label: "複合クリップを一括選択",
+      keysApple: ["⌘⌥⇧G"], keysOther: ["Ctrl+Alt+Shift+G"], modifier: true, shift: true, alt: true,
+    });
+  });
+
   it("lists enabling all clips in editing with both platform labels", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "enableAllClips")).toMatchObject({
@@ -1892,6 +1902,7 @@ describe("extended editor shortcuts", () => {
       Object.assign(actions, {
         nestSelectedClips: () => run("nest"),
         unnestSelectedClip: () => run("unnest"),
+        selectCompoundClips: () => run("select"),
         cyclePreviewGuide: () => run("guide"),
         goToTimecode: () => run("timecode"),
       });
@@ -1904,12 +1915,13 @@ describe("extended editor shortcuts", () => {
         expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
         expect(release(chord.key).preventDefault).not.toHaveBeenCalled();
         expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
-        expect(press({ ...chord, ...modifier }).preventDefault).not.toHaveBeenCalled();
       }
 
+      expect(press({ key: nestKey, altKey: true, ...modifier }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "g" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "g", ...modifier }).preventDefault).toHaveBeenCalledOnce();
-      expect(run.mock.calls).toEqual([["nest"], ["unnest"], ["guide"], ["timecode"]]);
+      expect(press({ key: unnestKey, altKey: true, shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["nest"], ["unnest"], ["guide"], ["timecode"], ["select"]]);
     },
   );
 

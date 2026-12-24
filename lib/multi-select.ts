@@ -126,6 +126,10 @@ export function selectClipsWithKeyframes(tracks: Tracks): Map<string, Set<string
   return collectSelection(tracks, hasActiveKeyframes);
 }
 
+export function selectCompoundClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, isCompoundClip);
+}
+
 export function hasActiveKeyframes(clip: TimelineClip): boolean {
   return collectClipKeyframeTimelineTimes(clip).length > 0;
 }
