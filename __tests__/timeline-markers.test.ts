@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
-import { MARKER_COLORS, type TimelineMarker } from "../lib/editor-context";
+import { editorReducer, MARKER_COLORS, type TimelineMarker, type VideoProject } from "../lib/editor-context";
 import {
   appendMarker,
   cycleMarkerColorAtPlayhead,
+  deleteMarkersInWorkArea,
   describeFlag,
   filterMarkersByColor,
   filterMarkersInRange,
@@ -508,6 +509,75 @@ describe("filterMarkersByColor", () => {
     expect(blue.map((view) => view.label)).toEqual(["a", "b"]);
     expect(blue[0]).toBe(views[1]);
     expect(filterMarkersByColor(views, "green")).toEqual([]);
+  });
+});
+
+describe("deleteMarkersInWorkArea", () => {
+  const area = { inPoint: 1, outPoint: 2 };
+
+  it("removes both endpoints and their epsilon margins, keeping the original order outside", () => {
+    const late = mk("late", 2 + 2e-6);
+    const early = mk("early", 1 - 2e-6);
+    const stored = frozen([
+      late, mk("start", 1), mk("end margin", 2 + 1e-6), early,
+      mk("middle", 1.5), mk("end", 2), mk("start margin", 1 - 1e-6),
+    ]);
+    const result = deleteMarkersInWorkArea(stored, area);
+    expect(result).toEqual({ markers: [late, early], removedCount: 5 });
+    expect(result.markers).not.toBe(stored);
+    expect(result.markers[0]).toBe(late);
+    expect(result.markers[1]).toBe(early);
+  });
+
+  it("counts repeated references and coincident markers, preserving malformed entries and outside IDs", () => {
+    const shared = mk("same", 1.5);
+    const kept = [mk("same", 3), null, { time: "1.5" }, mk("bad", NaN), mk("negative", -1)] as TimelineMarker[];
+    const stored = frozen([shared, ...kept, mk("other", 1.5), shared]);
+    const result = deleteMarkersInWorkArea(stored, area);
+    expect(result.removedCount).toBe(3);
+    expect(result.markers).toHaveLength(kept.length);
+    kept.forEach((marker, index) => expect(result.markers[index]).toBe(marker));
+  });
+
+  it.each([
+    null, undefined, { inPoint: 2, outPoint: 1 }, { inPoint: 1, outPoint: 1 },
+    { inPoint: -1, outPoint: 2 }, { inPoint: NaN, outPoint: 2 }, { inPoint: 1, outPoint: NaN },
+    { inPoint: -Infinity, outPoint: 2 }, { inPoint: 1, outPoint: Infinity },
+  ])("rejects invalid work area %j before checking markers", workArea => {
+    for (const markers of [frozen([mk("start", 1)]), frozen([])]) {
+      const result = deleteMarkersInWorkArea(markers, workArea);
+      expect(result).toMatchObject({ removedCount: 0, reason: "no-work-area" });
+      expect(result.markers).toBe(markers);
+    }
+  });
+
+  it("keeps the original reference for empty, unmatched or non-array marker data", () => {
+    for (const markers of [frozen([]), frozen([mk("before", 0), mk("after", 3)]), {} as TimelineMarker[]]) {
+      const result = deleteMarkersInWorkArea(markers, area);
+      expect(result).toMatchObject({ removedCount: 0, reason: "no-markers" });
+      expect(result.markers).toBe(markers);
+    }
+  });
+
+  it("restores all removed markers in one undo after a live edit", () => {
+    const markers = frozen([mk("start", 0), mk("middle", 1), mk("outside", 3)]);
+    const workArea = { inPoint: 0, outPoint: 2, loop: true };
+    const project: VideoProject = {
+      id: "project", title: "Project", videoUri: "file:///video.mp4", thumbnailUri: null,
+      duration: 30, createdAt: "", updatedAt: "", trimStart: 0, trimEnd: 30, speed: 1,
+      filter: null, textOverlay: null, textOverlays: [], bgmTrack: null, frameLayout: "single", frameSlots: [],
+      tracks: [], markers, workArea,
+    };
+    const start: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, past: [], future: [],
+      isLoading: false, activePanel: "none", historyRevision: 0, openRevision: 1, projectsRevision: 0, lastSyncAt: null,
+    };
+    const result = deleteMarkersInWorkArea(markers, workArea);
+    const edited = editorReducer(start, { type: "SYNC_CURRENT_PROJECT", payload: { markers: result.markers } });
+    expect(edited.currentProject?.markers).toEqual([markers[2]]);
+    expect(edited.currentProject?.workArea).toBe(workArea);
+    expect(edited.past).toHaveLength(1);
+    expect(editorReducer(edited, { type: "UNDO" }).currentProject).toBe(project);
   });
 });
 

@@ -147,6 +147,29 @@ export function removeMarkersByTargets(
   return { markers: removedCount === 0 ? current : markers, removedCount };
 }
 
+export type DeleteMarkersInWorkAreaResult = {
+  markers: TimelineMarker[];
+  removedCount: number;
+  reason?: "no-work-area" | "no-markers";
+};
+
+export function deleteMarkersInWorkArea(
+  markers: TimelineMarker[],
+  workArea: { inPoint: number; outPoint: number } | null | undefined,
+): DeleteMarkersInWorkAreaResult {
+  if (!workArea || !Number.isFinite(workArea.inPoint) || !Number.isFinite(workArea.outPoint) ||
+      workArea.inPoint < 0 || workArea.outPoint <= workArea.inPoint) {
+    return { markers, removedCount: 0, reason: "no-work-area" };
+  }
+  if (!Array.isArray(markers) || markers.length === 0) {
+    return { markers, removedCount: 0, reason: "no-markers" };
+  }
+  const targets = filterMarkersInRange(projectMarkers(markers), workArea.inPoint, workArea.outPoint);
+  const result = removeMarkersByTargets(markers, targets.map(view => view.source));
+  if (result.removedCount === 0) return { markers, removedCount: 0, reason: "no-markers" };
+  return result;
+}
+
 export function findMarkerAtPlayhead(markers: unknown, currentTime: number, epsilon = 0.05): MarkerView | null {
   if (!Number.isFinite(currentTime) || currentTime < 0) return null;
 

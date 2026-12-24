@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { appendMarker, cycleMarkerColorAtPlayhead, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { appendMarker, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -1585,6 +1585,18 @@ export default function EditorScreen() {
     showToast(`マーカー「${target.label}」を削除しました`, "success");
   };
 
+  const handleDeleteMarkersInWorkArea = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    const result = deleteMarkersInWorkArea(current.markers, normalizedWorkArea);
+    if (result.removedCount === 0) return showToast("イン／アウト範囲内にマーカーがありません");
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(`範囲内のマーカー${result.removedCount}件を削除しました`, "success");
+  };
+
   const handleCycleMarkerColorAtPlayhead = () => {
     const current = latestLocal.current;
     if (!current) return;
@@ -3001,6 +3013,7 @@ export default function EditorScreen() {
     } : undefined,
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
+    deleteMarkersInWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersInWorkArea,
     cycleMarkerColorAtPlayhead: isFullscreenPreview ? undefined : handleCycleMarkerColorAtPlayhead,
     nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),
     nudgeMarkerFrameForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(nudgeFrameStepSec),

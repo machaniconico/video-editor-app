@@ -668,6 +668,9 @@ const shortcuts = [
   ["addMarker", { key: "M" }],
   ["deleteMarkerAtPlayhead", { key: "M", metaKey: true, shiftKey: true }],
   ["deleteMarkerAtPlayhead", { key: "M", ctrlKey: true, shiftKey: true }],
+  ["deleteMarkersInWorkArea", { key: "Â", metaKey: true, altKey: true, shiftKey: true }],
+  ["deleteMarkersInWorkArea", { key: "M", metaKey: true, altKey: true, shiftKey: true }],
+  ["deleteMarkersInWorkArea", { key: "M", ctrlKey: true, altKey: true, shiftKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "h", altKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "˙", altKey: true }],
   ["nudgeMarkerFrameBackward", { key: "ArrowLeft", metaKey: true, altKey: true }],
@@ -2157,16 +2160,22 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === "deleteMarkerAtPlayhead")).toMatchObject({
       label: "再生位置のマーカーを削除", keysApple: ["⌘⇧M"], keysOther: ["Ctrl+Shift+M"],
     });
+    expect(editing?.items.find(item => item.id === "deleteMarkersInWorkArea")).toMatchObject({
+      label: "イン／アウト範囲内のマーカーを一括削除", keysApple: ["⌘⌥⇧M"], keysOther: ["Ctrl+Alt+Shift+M"],
+    });
   });
 
-  it.each([["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }]] as const)(
-    "keeps marker deletion distinct from other M shortcuts on %s",
-    (platform, modifier) => {
+  it.each([
+    ["MacIntel", "Â", { metaKey: true }], ["MacIntel", "M", { metaKey: true }],
+    ["Win32", "M", { ctrlKey: true }], ["Linux", "M", { ctrlKey: true }],
+  ] as const)(
+    "keeps marker deletion distinct from other M shortcuts on %s with %s",
+    (platform, rangeKey, modifier) => {
       const { actions, press, release } = setup({ platform });
       const calls: string[] = [];
       const ids = [
         "addMarker", "toggleClipMute", "unmuteAllTracks", "toggleSelectedTrackMute",
-        "toggleMuteOtherTracks", "deleteMarkerAtPlayhead",
+        "toggleMuteOtherTracks", "deleteMarkerAtPlayhead", "deleteMarkersInWorkArea",
       ];
       for (const id of ids) Object.assign(actions, { [id]: () => calls.push(id) });
       const optionKey = platform === "MacIntel" ? "µ" : "m";
@@ -2178,6 +2187,7 @@ describe("extended editor shortcuts", () => {
         { key: shiftedOptionKey, altKey: true, shiftKey: true },
         { key: optionKey, altKey: true, ...modifier },
         { key: "M", shiftKey: true, ...modifier },
+        { key: rangeKey, altKey: true, shiftKey: true, ...modifier },
       ];
       for (const chord of chords) {
         expect(press({ ...chord, code: "KeyM" }).preventDefault).toHaveBeenCalledOnce();
