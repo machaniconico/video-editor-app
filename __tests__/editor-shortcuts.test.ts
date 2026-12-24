@@ -552,6 +552,7 @@ const shortcuts = [
   ["cycleColorCompare", { key: "\\", shiftKey: true }],
   ["cycleColorCompare", { key: "¥" }],
   ["cycleProjectFilter", { key: "\\", altKey: true }],
+  ["resetProjectLook", { key: "\\", metaKey: true, altKey: true }],
   ["toggleFullscreenPreview", { key: "p" }],
   ["toggleFullscreenPreview", { key: "P" }],
   ["markIn", { key: "i" }],
@@ -828,26 +829,67 @@ describe("extended editor shortcuts", () => {
     expect(cycleColorCompare).not.toHaveBeenCalled();
   });
 
-  it("leaves Option+Y unhandled and keeps plain backslash for color comparison", () => {
-    const { actions, press } = setup({ platform: "MacIntel" });
+  it.each([
+    ["Win32", "\\", "Backslash"],
+    ["Linux", "\\", "Backslash"],
+    ["MacIntel", "\\", "Backslash"],
+    ["MacIntel", "«", "Backslash"],
+    ["Win32", "¥", "IntlYen"],
+    ["Win32", "¥", "IntlRo"],
+    ["Linux", "¥", "IntlYen"],
+    ["Linux", "¥", "IntlRo"],
+    ["MacIntel", "¥", "IntlYen"],
+    ["MacIntel", "¥", "IntlRo"],
+  ])("distinguishes reset, preset cycling and compare on %s with %s (%s)", (platform, key, code) => {
+    const { actions, press, release } = setup({ platform });
+    const resetProjectLook = vi.fn();
     const cycleProjectFilter = vi.fn();
     const cycleColorCompare = vi.fn();
-    Object.assign(actions, { cycleProjectFilter, cycleColorCompare });
+    Object.assign(actions, { resetProjectLook, cycleProjectFilter, cycleColorCompare });
+    const isApple = platform === "MacIntel";
+    const altChord = { key, code, altKey: true };
+    const resetChord = { ...altChord, metaKey: isApple, ctrlKey: !isApple };
 
-    expect(press({ key: "¥", code: "KeyY", altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(resetChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release(key, code);
+    expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(resetProjectLook).toHaveBeenCalledOnce();
     expect(cycleProjectFilter).not.toHaveBeenCalled();
     expect(cycleColorCompare).not.toHaveBeenCalled();
 
-    expect(press({ key: "\\", code: "Backslash" }).preventDefault).toHaveBeenCalledOnce();
-    expect(cycleProjectFilter).not.toHaveBeenCalled();
+    expect(press(altChord).preventDefault).toHaveBeenCalledOnce();
+    release(key, code);
+    expect(press({ key: key === "«" ? "\\" : key, code }).preventDefault).toHaveBeenCalledOnce();
+    expect(resetProjectLook).toHaveBeenCalledOnce();
+    expect(cycleProjectFilter).toHaveBeenCalledOnce();
     expect(cycleColorCompare).toHaveBeenCalledOnce();
   });
 
-  it("lists the project filter shortcut in navigation on both platforms", () => {
+  it("leaves Option+Y and Cmd+Option+Y unhandled", () => {
+    const { actions, press } = setup({ platform: "MacIntel" });
+    const resetProjectLook = vi.fn();
+    const cycleProjectFilter = vi.fn();
+    const cycleColorCompare = vi.fn();
+    Object.assign(actions, { resetProjectLook, cycleProjectFilter, cycleColorCompare });
+
+    for (const metaKey of [false, true]) {
+      expect(press({ key: "¥", code: "KeyY", altKey: true, metaKey }).preventDefault).not.toHaveBeenCalled();
+    }
+    expect(resetProjectLook).not.toHaveBeenCalled();
+    expect(cycleProjectFilter).not.toHaveBeenCalled();
+    expect(cycleColorCompare).not.toHaveBeenCalled();
+  });
+
+  it("lists the project filter and reset shortcuts in order in navigation on both platforms", () => {
     const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
-    expect(navigation?.items.find(item => item.id === "cycleProjectFilter")).toMatchObject({
-      label: "フィルタープリセットを切替", keysApple: ["⌥\\"], keysOther: ["Alt+\\"],
-    });
+    const items = navigation?.items ?? [];
+    const filterIndex = items.findIndex(item => item.id === "cycleProjectFilter");
+    expect(filterIndex).toBeGreaterThanOrEqual(0);
+    expect(items.slice(filterIndex, filterIndex + 2)).toMatchObject([
+      { id: "cycleProjectFilter", label: "フィルタープリセットを切替", keysApple: ["⌥\\"], keysOther: ["Alt+\\"] },
+      { id: "resetProjectLook", label: "フィルター・カラー調整をリセット", keysApple: ["⌘⌥\\"], keysOther: ["Ctrl+Alt+\\"], shift: false },
+    ]);
   });
 
   it.each([

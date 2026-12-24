@@ -69,7 +69,7 @@ import { useRealtimePreview, useRoutedTransport } from "@/hooks/use-realtime-pre
 import { previewRouting, REALTIME_PREVIEW_SETTINGS, type PreviewRouting } from "@/lib/preview/realtime-preview";
 import {
   COLOR_COMPARE_MODE_LABELS, DEFAULT_SPLIT_RATIO, buildBypassedLookProject, buildGradedPreviewProject,
-  clampSplitRatio, hasActiveLookAdjustments, nextCompareMode, nextFilterPreset, shouldExitSplitOnPlay,
+  clampSplitRatio, hasActiveLookAdjustments, hasResettableProjectLook, nextCompareMode, nextFilterPreset, planProjectLookReset, shouldExitSplitOnPlay,
   type ColorCompareMode,
 } from "@/lib/color-compare";
 import {
@@ -1116,6 +1116,49 @@ export default function EditorScreen() {
     });
     void Haptics.selectionAsync();
     showToast(`フィルター: ${next.name}`, "success");
+  }, [dispatch, showToast]);
+
+  const handleResetProjectLook = useCallback(() => {
+    const current = latestLocal.current;
+    const proj = latestProject.current;
+    if (!current || !proj) return;
+
+    if (!hasResettableProjectLook({
+      filterId: current.selectedFilter,
+      filterIntensity: current.filterIntensity,
+      customLutData: current.selectedCustomLutData,
+      colorAdjustments: current.colorAdj,
+    }, {
+      filterId: proj.filter?.id,
+      filterIntensity: proj.filter?.intensity,
+      customLutData: proj.filter?.customLutData,
+      colorAdjustments: proj.colorAdjustments,
+    })) {
+      showToast("リセットするフィルター・カラー調整がありません");
+      return;
+    }
+
+    const defaultColor = { ...DEFAULT_COLOR_ADJUSTMENTS };
+    const payloads = planProjectLookReset(current, proj, (id) => FILTERS.find((f) => f.id === id)?.name ?? "");
+    latestLocal.current = {
+      ...current,
+      selectedFilter: "original",
+      filterIntensity: 100,
+      selectedCustomLutData: undefined,
+      customLutName: undefined,
+      colorAdj: defaultColor,
+    };
+    setSelectedFilter("original");
+    setFilterIntensity(100);
+    setSelectedCustomLutData(undefined);
+    setCustomLutName(undefined);
+    setColorAdj(defaultColor);
+    setCompareMode("off");
+    for (const payload of payloads) {
+      dispatch({ type: "UPDATE_CURRENT_PROJECT", payload });
+    }
+    void Haptics.selectionAsync();
+    showToast("フィルター・カラー調整をリセットしました", "success");
   }, [dispatch, showToast]);
 
   // One-tap SNS template: a single UPDATE (= one undo step), then the local mirrors follow it.
@@ -3158,6 +3201,7 @@ export default function EditorScreen() {
     cyclePreviewGuide: handleCycleGuideMode,
     cycleColorCompare: handleCycleColorCompare,
     cycleProjectFilter: handleCycleProjectFilter,
+    resetProjectLook: handleResetProjectLook,
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),

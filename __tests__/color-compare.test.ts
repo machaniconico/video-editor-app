@@ -12,12 +12,15 @@ import {
   clampSplitRatio,
   computeSplitRatioFromDrag,
   hasActiveLookAdjustments,
+  hasResettableProjectLook,
   nextCompareMode,
   nextFilterPreset,
+  planProjectLookReset,
   shouldExitSplitOnPlay,
   type ColorCompareMode,
 } from "../lib/color-compare";
-import { DEFAULT_COLOR_ADJUSTMENTS, type AdjustmentLayer, type ColorAdjustments, type VideoProject } from "../lib/editor-context";
+import { DEFAULT_COLOR_ADJUSTMENTS, editorReducer, type AdjustmentLayer, type ColorAdjustments, type VideoProject } from "../lib/editor-context";
+import { deriveEditorState, type EditorLocalState } from "../lib/editor-sync";
 
 const layer = (patch: Partial<AdjustmentLayer> = {}): AdjustmentLayer => ({
   id: "adj_1",
@@ -196,6 +199,32 @@ describe("hasActiveLookAdjustments", () => {
   });
 });
 
+describe("hasResettableProjectLook", () => {
+  it("is false for missing, empty and default looks", () => {
+    const defaults = {
+      filterId: "original",
+      filterIntensity: 100,
+      colorAdjustments: adjustments({}),
+    };
+    expect(hasResettableProjectLook({})).toBe(false);
+    expect(hasResettableProjectLook({ filterId: "", colorAdjustments: null }, defaults)).toBe(false);
+    expect(hasResettableProjectLook(defaults, defaults)).toBe(false);
+  });
+
+  it.each([
+    ["active filter", { filterId: "warm", filterIntensity: 60 }],
+    ["filter at zero intensity", { filterId: "vivid", filterIntensity: 0 }],
+    ["custom LUT", { customLutData: "AAAA" }],
+    ["slider", { colorAdjustments: adjustments({ brightness: 10 }) }],
+    ["HSL", { colorAdjustments: adjustments({ hsl: { red: { hue: 10, saturation: 0, luminance: 0 } } }) }],
+    ["wheels", { colorAdjustments: adjustments({ colorWheels: { shadows: { hue: 200, strength: 30, luminance: 0 } } }) }],
+    ["curves", { colorAdjustments: adjustments({ toneCurves: { rgb: [{ x: 0, y: 0 }, { x: 0.5, y: 0.4 }, { x: 1, y: 1 }] } }) }],
+  ] as const)("can reset %s from either the staged or saved project look", (_label, look) => {
+    expect(hasResettableProjectLook(look)).toBe(true);
+    expect(hasResettableProjectLook({ filterId: "original", colorAdjustments: adjustments({}) }, look)).toBe(true);
+  });
+});
+
 describe("buildBypassedLookProject", () => {
   const project = (): VideoProject => ({
     id: "p1",
@@ -255,29 +284,91 @@ describe("buildBypassedLookProject", () => {
   });
 });
 
-describe("buildGradedPreviewProject", () => {
-  const base = (): VideoProject => ({
-    id: "p1",
-    title: "Saved",
-    videoUri: "file:///v.mp4",
-    thumbnailUri: null,
-    duration: 10,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-    trimStart: 0,
-    trimEnd: 10,
-    filter: null,
-    textOverlay: null,
-    textOverlays: [],
-    bgmTrack: null,
-    speed: 1,
-    frameLayout: "single",
-    frameSlots: [],
-    tracks: [],
-    colorAdjustments: { ...DEFAULT_COLOR_ADJUSTMENTS },
-    adjustmentLayers: [],
+const base = (): VideoProject => ({
+  id: "p1",
+  title: "Saved",
+  videoUri: "file:///v.mp4",
+  thumbnailUri: null,
+  duration: 10,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  trimStart: 0,
+  trimEnd: 10,
+  filter: null,
+  textOverlay: null,
+  textOverlays: [],
+  bgmTrack: null,
+  speed: 1,
+  frameLayout: "single",
+  frameSlots: [],
+  tracks: [],
+  colorAdjustments: adjustments({ brightness: 0 }),
+  adjustmentLayers: [],
+});
+
+describe("reset project look history", () => {
+  const resetPayload = { filter: null, colorAdjustments: adjustments({}) };
+  const filterName = (id: string) => FILTERS.find((f) => f.id === id)?.name ?? "";
+
+  function applyPlan(project: VideoProject, payloads: Partial<VideoProject>[]) {
+    let state: Parameters<typeof editorReducer>[0] = {
+      projects: [project], currentProject: project, isLoading: false, activePanel: "none",
+      past: [], future: [], historyRevision: 0, openRevision: 0, projectsRevision: 0, lastSyncAt: null,
+    };
+    for (const payload of payloads) {
+      state = editorReducer(state, { type: "UPDATE_CURRENT_PROJECT", payload });
+    }
+    return state;
+  }
+
+  it.each([
+    ["a staged panel reset", { colorAdj: adjustments({}) }, { colorAdjustments: adjustments({}) }],
+    ["original with stale intensity", { selectedFilter: "original", filterIntensity: 60 }, resetPayload],
+    ["only the persisted look", {}, resetPayload],
+  ] as const)("restores brightness in one undo with %s", (_label, edits, expected) => {
+    const project = { ...base(), colorAdjustments: adjustments({ brightness: 40 }) };
+    const local: EditorLocalState = { ...deriveEditorState(project), ...edits };
+    const payloads = planProjectLookReset(local, project, filterName);
+    expect(payloads).toEqual([expected]);
+    const reset = applyPlan(project, payloads);
+    expect(reset.past).toHaveLength(1);
+    expect(reset.currentProject).toMatchObject(resetPayload);
+    const undone = editorReducer(reset, { type: "UNDO" });
+    expect(undone.currentProject?.colorAdjustments?.brightness).toBe(40);
+    expect(undone.past).toHaveLength(0);
   });
 
+  it("treats missing adjustments as defaults", () => {
+    const project = { ...base(), colorAdjustments: undefined };
+    expect(planProjectLookReset(deriveEditorState(project), project, filterName)).toEqual([]);
+  });
+
+  it.each([
+    ["brightness alone", null],
+    ["brightness with a zero-intensity filter", { id: "vivid", name: "ビビッド", intensity: 0 }],
+    ["brightness with a custom LUT", { id: "lut-mine", name: "Mine", intensity: 60, customLutData: "AAAA" }],
+  ] as const)("restores staged %s in one undo after reset", (_label, filter) => {
+    const project = base();
+    const local = {
+      ...deriveEditorState({ ...project, filter }),
+      colorAdj: adjustments({ brightness: 40 }),
+    };
+    const payloads = planProjectLookReset(local, project, filterName);
+    expect(payloads).toEqual([{ colorAdjustments: local.colorAdj, ...(filter && { filter }) }, resetPayload]);
+    const reset = applyPlan(project, payloads);
+    expect(reset.past).toHaveLength(2);
+    expect(reset.currentProject).toMatchObject(resetPayload);
+
+    const undone = editorReducer(reset, { type: "UNDO" });
+    expect(undone.currentProject?.colorAdjustments?.brightness).toBe(40);
+    expect(undone.currentProject?.filter).toEqual(filter);
+    const restored = editorReducer(undone, { type: "UNDO" });
+    expect(restored.currentProject).toBe(project);
+    expect(restored.currentProject?.colorAdjustments?.brightness).toBe(0);
+  });
+});
+
+describe("buildGradedPreviewProject", () => {
   it("applies the staged filter, adjustments and layers before they are saved", () => {
     const stagedLayers = [layer({ colorAdjustments: adjustments({ exposure: 10 }) })];
     const staged = {

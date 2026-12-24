@@ -186,6 +186,7 @@ export interface EditorShortcutActions {
   cyclePreviewGuide?: () => void;
   cycleColorCompare?: () => void;
   cycleProjectFilter?: () => void;
+  resetProjectLook?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
@@ -413,6 +414,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("cycleColorCompare", "カラー比較（適用前／分割）を切替", ["\\"]),
     binding("cycleProjectFilter", "フィルタープリセットを切替", ["\\"], false, false, true),
+    binding("resetProjectLook", "フィルター・カラー調整をリセット", ["\\"], true, false, true),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
@@ -551,8 +553,12 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const isJisMinus = (event: KeyboardEvent) => !isApple && event.code === "Minus" && event.key === "=";
   const shortcutKey = (event: KeyboardEvent) => {
     // JIS may report a yen sign for backslash. On macOS, Option+Y also produces a yen sign.
-    if (event.key === "¥" && !event.ctrlKey && !event.metaKey &&
-      (!event.altKey || event.code === "IntlYen" || event.code === "IntlRo")) return "\\";
+    if (event.key === "¥") {
+      const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+      const jisAlt = event.altKey && (event.code === "IntlYen" || event.code === "IntlRo") &&
+        !(isApple ? event.ctrlKey : event.metaKey);
+      if (plain || jisAlt) return "\\";
+    }
     if (event.altKey && isJisMinus(event)) return "-";
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     // Shift+0 can report an unidentified key on JIS or a bound symbol on other layouts.

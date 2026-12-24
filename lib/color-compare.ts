@@ -1,5 +1,6 @@
 import type { AdjustmentLayer, ColorAdjustments, VideoFilter, VideoProject } from "./editor-context";
 import { DEFAULT_COLOR_ADJUSTMENTS } from "./editor-context";
+import { isSameValue, stagedEditsOverwrittenBy, type EditorLocalState } from "./editor-sync";
 import { sanitizeColorWheels, sanitizeHslAdjustments } from "./engine/hsl-color";
 import { sanitizeToneCurves } from "./engine/tone-curves";
 
@@ -97,6 +98,42 @@ export function hasActiveLookAdjustments(params: LookAdjustmentParams): boolean 
     const filterOn = !!filter && (Boolean(filter.customLutData) || (filter.id !== "original" && filter.intensity > 0));
     return filterOn || hasActiveColorAdjustments(layer.colorAdjustments);
   });
+}
+
+/** A selected preset can be reset even when its intensity is zero. */
+export function hasResettableProjectLook(
+  staged: Omit<LookAdjustmentParams, "adjustmentLayers">,
+  persisted?: Omit<LookAdjustmentParams, "adjustmentLayers">,
+): boolean {
+  const isResettable = (look: Omit<LookAdjustmentParams, "adjustmentLayers">) =>
+    hasActiveLookAdjustments(look) || Boolean(look.filterId && look.filterId !== "original");
+  return isResettable(staged) || (persisted !== undefined && isResettable(persisted));
+}
+
+/** Preserve staged edits for Undo, skipping any step that leaves the project look unchanged. */
+export function planProjectLookReset(
+  local: EditorLocalState,
+  project: VideoProject,
+  filterName: (id: string) => string,
+): Partial<VideoProject>[] {
+  const resetPayload = { filter: null, colorAdjustments: { ...DEFAULT_COLOR_ADJUSTMENTS } };
+  const stagedCommit = stagedEditsOverwrittenBy(local, project, resetPayload, filterName);
+  const payloads: Partial<VideoProject>[] = [];
+  let current: Pick<VideoProject, "filter" | "colorAdjustments"> = {
+    filter: project.filter,
+    colorAdjustments: project.colorAdjustments,
+  };
+  for (const payload of [stagedCommit, resetPayload]) {
+    if (!payload) continue;
+    const next = { ...current, ...payload };
+    if (isSameValue(current.filter ?? null, next.filter ?? null)
+      && isSameValue(current.colorAdjustments ?? DEFAULT_COLOR_ADJUSTMENTS, next.colorAdjustments ?? DEFAULT_COLOR_ADJUSTMENTS)) {
+      continue;
+    }
+    payloads.push(payload);
+    current = next;
+  }
+  return payloads;
 }
 
 /**
