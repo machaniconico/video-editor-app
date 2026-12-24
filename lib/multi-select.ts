@@ -150,6 +150,10 @@ export function selectClipsWithNotes(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, hasClipNote);
 }
 
+export function selectClipsWithTransform(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(track => track.type === "video"), hasActiveTransform);
+}
+
 export function hasActiveEffects(clip: TimelineClip): boolean {
   const { blur } = clip;
   return Boolean(sanitizeChromaKey(clip.chromaKey)) ||
@@ -165,6 +169,10 @@ export function hasActiveMasks(clip: TimelineClip): boolean {
 
 export function hasActiveAudioProcessing(clip: TimelineClip): boolean {
   return hasResettableAttribute(clip, "audio");
+}
+
+export function hasActiveTransform(clip: TimelineClip): boolean {
+  return hasResettableAttribute(clip, "transform");
 }
 
 export function hasActiveKeyframes(clip: TimelineClip): boolean {

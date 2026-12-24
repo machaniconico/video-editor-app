@@ -722,6 +722,9 @@ const shortcuts = [
   ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithNotes", { key: "Ò", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithTransform", { key: "Ô", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1906,6 +1909,15 @@ describe("extended editor shortcuts", () => {
     expect(items[audioSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithNotes", label: "メモ付きクリップを一括選択",
       keysApple: ["⌘⌥⇧L"], keysOther: ["Ctrl+Alt+Shift+L"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists clip selection by transform right after note selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const noteSelectionIndex = items.findIndex(item => item.id === "selectClipsWithNotes");
+    expect(items[noteSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithTransform", label: "変形・反転・クロップ付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧J"], keysOther: ["Ctrl+Alt+Shift+J"], modifier: true, shift: true, alt: true,
     });
   });
 

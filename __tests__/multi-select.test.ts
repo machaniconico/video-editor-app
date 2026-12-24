@@ -22,6 +22,7 @@ import {
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
+  hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
@@ -443,6 +444,46 @@ describe("selectClipsWithNotes", () => {
     ];
 
     expect(selectClipsWithNotes(rows)).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithTransform", () => {
+  const zeroCrop = { top: 0, right: 0, bottom: 0, left: 0 };
+  const horizontal = clip("horizontal", 0, { isFlippedH: true });
+  const vertical = clip("vertical", 0, { isFlippedV: true });
+  const cropped = clip("cropped", 0, { crop: { ...zeroCrop, right: 10 } });
+  const animated = clip("animated", 0, {
+    keyframes: [{ id: "scale", time: 0, property: "scale", value: 120, easing: "linear" }],
+  });
+  const inactive = [clip("plain"), clip("zero-crop", 0, { crop: zeroCrop }), clip("empty-keyframes", 0, { keyframes: [] })];
+  const excludedTracks = [
+    row("audio", horizontal),
+    row("bgm", vertical),
+    { ...row("video", cropped), id: "locked", isLocked: true },
+  ];
+
+  it("recognizes both flip axes, nonzero crops and transform keyframes", () => {
+    for (const candidate of [horizontal, vertical, cropped, animated]) {
+      expect(hasActiveTransform(candidate)).toBe(true);
+    }
+    for (const candidate of inactive) {
+      expect(hasActiveTransform(candidate)).toBe(false);
+    }
+  });
+
+  it("selects clips with active transforms across unlocked video tracks", () => {
+    expect(selectClipsWithTransform([
+      row("video", horizontal, vertical, ...inactive),
+      { ...row("video", cropped, animated), id: "overlay" },
+      ...excludedTracks,
+    ])).toEqual(new Map([
+      ["video", ids("horizontal", "vertical")],
+      ["overlay", ids("cropped", "animated")],
+    ]));
+  });
+
+  it("returns an empty map when unlocked video clips have no active transform", () => {
+    expect(selectClipsWithTransform([row("video", ...inactive), ...excludedTracks])).toEqual(new Map());
   });
 });
 

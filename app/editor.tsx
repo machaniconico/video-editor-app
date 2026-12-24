@@ -43,6 +43,7 @@ import {
   hasActiveMasks, selectClipsWithMasks,
   hasActiveAudioProcessing, selectClipsWithAudioProcessing,
   hasClipNote, selectClipsWithNotes,
+  hasActiveTransform, selectClipsWithTransform,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2316,6 +2317,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `メモ付きクリップ${count}件を選択しました`);
   }
 
+  function handleSelectClipsWithTransform() {
+    const next = selectClipsWithTransform(tracks);
+    const emptyMessage = "変形・反転・クロップ付きクリップはありません";
+    if (next.size === 0) {
+      const hasLockedTransformClips = tracks.some(track =>
+        track.type === "video" && isTrackLocked(track) && track.clips.some(hasActiveTransform));
+      showToast(hasLockedTransformClips ? "変形・反転・クロップ付きクリップはロック中トラックのみにあります" : emptyMessage, "info");
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `変形・反転・クロップ付きクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3336,6 +3349,7 @@ export default function EditorScreen() {
     selectClipsWithMasks: isFullscreenPreview ? undefined : handleSelectClipsWithMasks,
     selectClipsWithAudioProcessing: isFullscreenPreview ? undefined : handleSelectClipsWithAudioProcessing,
     selectClipsWithNotes: isFullscreenPreview ? undefined : handleSelectClipsWithNotes,
+    selectClipsWithTransform: isFullscreenPreview ? undefined : handleSelectClipsWithTransform,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
