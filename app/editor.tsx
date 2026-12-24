@@ -1495,7 +1495,12 @@ export default function EditorScreen() {
       showToast(result.skippedLockedTracks ? "ロック中のトラックのトランジションは解除できません" : "解除できるトランジションがありません");
       return;
     }
-    setTracks(result.tracks, "separate");
+    setTracks(prev => prev === tracks ? result.tracks : clearAllTransitions(prev).tracks, "separate");
+    if (selectedClipId) {
+      const transition = transitionPanelState(result.tracks, selectedClipId);
+      setSelectedTransition(transition.type);
+      setTransitionDuration(transition.duration);
+    }
     const note = result.skippedLockedTracks ? "（ロック中のトラックを除く）" : "";
     showToast(`${result.updatedCount}件のトランジションを解除しました${note}`, "success");
     if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -3225,6 +3230,7 @@ export default function EditorScreen() {
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
+    clearAllTransitions: isFullscreenPreview ? undefined : handleClearAllTransitions,
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
     cycleSelectedClipTransitionType: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionType,
     cycleSelectedClipTransitionDuration: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionDuration,

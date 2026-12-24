@@ -51,6 +51,8 @@ describe("filterShortcutGroups", () => {
     ["⌥⇧Backspace", true, ["deleteSelectedTrack"]],
     ["⌘+⌥+X", true, ["resetClipAttributes"]],
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
+    ["⌘⇧X", true, ["clearAllTransitions"]],
+    ["Ctrl+Shift+X", false, ["clearAllTransitions"]],
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
@@ -614,6 +616,8 @@ const shortcuts = [
   ["playWorkAreaOrSelection", { key: "/", code: "Slash" }],
   ["playWorkAreaOrSelection", { key: "/", code: "Digit7", shiftKey: true }],
   ["applyDefaultTransitionAll", { key: "T", shiftKey: true }],
+  ["clearAllTransitions", { key: "X", metaKey: true, shiftKey: true }],
+  ["clearAllTransitions", { key: "X", ctrlKey: true, shiftKey: true }],
   ["toggleSelectedClipTransition", { key: "t", metaKey: true, altKey: true }],
   ["toggleSelectedClipTransition", { key: "†", metaKey: true, altKey: true }],
   ["toggleSelectedClipTransition", { key: "t", ctrlKey: true, altKey: true }],
@@ -1486,15 +1490,19 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", { key: "x", metaKey: true }, "≈", "˛"],
     ["Win32", { key: "x", ctrlKey: true }, "x", "X"],
-  ] as const)("dispatches the six X shortcuts distinctly on %s", (platform, cutChord, altKey, transformKey) => {
+  ] as const)("dispatches the seven X shortcuts distinctly on %s", (platform, cutChord, altKey, transformKey) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
-    const ids = ["markSelection", "clearWorkArea", "cutSelectedClips", "moveWorkAreaToPlayhead", "resetClipAttributes", "resetClipTransform"];
+    const ids = [
+      "markSelection", "clearWorkArea", "cutSelectedClips", "moveWorkAreaToPlayhead",
+      "resetClipAttributes", "clearAllTransitions", "resetClipTransform",
+    ];
     for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
 
     for (const chord of [
       { key: "X", shiftKey: true }, { key: "x" }, cutChord,
       { key: altKey, altKey: true }, { ...cutChord, key: altKey, altKey: true },
+      { ...cutChord, key: "X", shiftKey: true },
     ]) {
       expect(press(chord).preventDefault).toHaveBeenCalledOnce();
     }

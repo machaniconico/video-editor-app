@@ -54,6 +54,7 @@ export interface EditorShortcutActions {
   jumpTimelineStart?: () => void;
   jumpTimelineEnd?: () => void;
   applyDefaultTransitionAll?: () => void;
+  clearAllTransitions?: () => void;
   toggleSelectedClipTransition?: () => void;
   cycleSelectedClipTransitionType?: () => void;
   cycleSelectedClipTransitionDuration?: () => void;
@@ -297,6 +298,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectDisabledClips", "無効化されたクリップを一括選択", ["D"], true, true, true),
     binding("selectMutedClips", "ミュートされたクリップを一括選択", ["A"], true, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
+    binding("clearAllTransitions", "全トランジションを一括解除", ["X"], true, true),
     binding("toggleSelectedClipTransition", "選択クリップの標準トランジションを切替", ["T"], true, false, true),
     binding("cycleSelectedClipTransitionType", "選択クリップのトランジション種類を切替", ["T"], true, true, true),
     binding("cycleSelectedClipTransitionDuration", "選択クリップのトランジション長を切替", ["D"], true, true),
