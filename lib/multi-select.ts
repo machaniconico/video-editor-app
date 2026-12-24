@@ -98,6 +98,10 @@ export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map
   return collectSelection(tracks, clip => sanitizeClipLabelColor(clip.labelColor)?.toLowerCase() === color);
 }
 
+export function selectDisabledClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, clip => isClipDisabled(clip));
+}
+
 export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {
   const ids = new Set<string>();
   for (const track of tracks) {

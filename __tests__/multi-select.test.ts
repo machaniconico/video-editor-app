@@ -18,7 +18,7 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  selectEditableClipsOnTracks,
+  selectDisabledClips, selectEditableClipsOnTracks,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -65,6 +65,45 @@ describe("clip selection", () => {
 
   it.each([[1, 1], [4, 2], [NaN, 3], [0, Infinity], [-Infinity, 1]])("rejects %s to %s", (a, b) => {
     expect(selectClipsInTimeRange(tracks, a, b)).toEqual(ids());
+  });
+});
+
+describe("disabled clip selection", () => {
+  const disabled = clip("shared", 0, { isDisabled: true });
+  const locked = { ...row("video", disabled), id: "locked", isLocked: true };
+
+  it("selects disabled clips across editable tracks, omitting enabled clips and locked tracks", () => {
+    const rows = [
+      row("video", disabled, clip("video-enabled")),
+      row("audio", clip("audio-disabled", 0, { isDisabled: true }), clip("shared")),
+      row("bgm", disabled, clip("bgm-enabled", 0, { isDisabled: false })),
+      locked,
+      { ...row("video"), id: "empty" },
+    ];
+
+    expect(selectDisabledClips(rows)).toEqual(new Map([
+      ["video", ids("shared")], ["audio", ids("audio-disabled")], ["bgm", ids("shared")],
+    ]));
+  });
+
+  it("returns an empty map without disabled clips", () => {
+    expect(selectDisabledClips([row("video", clip("enabled")), row("audio")])).toEqual(new Map());
+  });
+
+  it("returns an empty map when every disabled clip is on a locked track", () => {
+    expect(selectDisabledClips([locked, row("bgm", clip("shared"))])).toEqual(new Map());
+  });
+
+  it("re-enables just the selected disabled clips through the batch toggle", () => {
+    const enabled = clip("shared");
+    const rows = [row("video", disabled), row("audio", enabled), row("bgm", disabled), locked];
+    const result = batchToggleTrackSelectionDisabled(rows, selectDisabledClips(rows));
+
+    expect(result).toMatchObject({ count: 2, disabled: false });
+    expect(result.tracks[0].clips[0]).not.toHaveProperty("isDisabled");
+    expect(result.tracks[1]).toBe(rows[1]);
+    expect(result.tracks[2].clips[0]).not.toHaveProperty("isDisabled");
+    expect(result.tracks[3]).toBe(locked);
   });
 });
 

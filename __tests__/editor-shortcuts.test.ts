@@ -669,6 +669,9 @@ const shortcuts = [
   ["invertClipSelection", { key: "I", ctrlKey: true, shiftKey: true }],
   ["selectSameLabelColorClips", { key: "C", altKey: true, shiftKey: true }],
   ["selectSameLabelColorClips", { key: "Ç", altKey: true, shiftKey: true }],
+  ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectDisabledClips", { key: "Î", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1636,7 +1639,7 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", "metaKey", "ctrlKey", "∂", "Î"],
     ["Win32", "ctrlKey", "metaKey", "d", "D"],
-  ] as const)("keeps Alt+D distinct from the other D shortcuts on %s",
+  ] as const)("dispatches each D shortcut only for its own modifiers on %s",
     (platform, modifier, otherModifier, altKey, altShiftKey) => {
       const { actions, press } = setup({ platform });
       const run = vi.fn();
@@ -1646,6 +1649,7 @@ describe("extended editor shortcuts", () => {
         toggleClipDisabled: () => run("toggle disabled"),
         toggleClipAudioFade: () => run("toggle fade"),
         enableAllClips: () => run("enable all clips"),
+        selectDisabledClips: () => run("select disabled"),
       });
 
       expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
@@ -1653,15 +1657,26 @@ describe("extended editor shortcuts", () => {
       expect(press({ key: "D", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: altKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: altShiftKey, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: altShiftKey, [modifier]: true, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
 
       expect(press({ key: "D", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: altKey, [modifier]: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(run.mock.calls).toEqual([
         ["duplicate clip"], ["toggle disabled"], ["toggle fade"], ["enable all clips"], ["duplicate track"],
+        ["select disabled"],
       ]);
     },
   );
+
+  it("lists disabled clip selection right after same color label selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const colorSelectionIndex = items.findIndex(item => item.id === "selectSameLabelColorClips");
+    expect(items[colorSelectionIndex + 1]).toMatchObject({
+      id: "selectDisabledClips", label: "無効化されたクリップを一括選択",
+      keysApple: ["⌘⌥⇧D"], keysOther: ["Ctrl+Alt+Shift+D"], modifier: true, shift: true, alt: true,
+    });
+  });
 
   it("lists enabling all clips in editing with both platform labels", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");

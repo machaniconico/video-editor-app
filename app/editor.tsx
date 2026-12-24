@@ -34,7 +34,7 @@ import {
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionTransitionType,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
-  selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
+  selectAllEditableClips, selectClipsByLabelColor, selectDisabledClips, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionChromaKey,
@@ -2186,6 +2186,17 @@ export default function EditorScreen() {
       total => `同じ色ラベルの${total}件を選択しました`);
   }
 
+  function handleSelectDisabledClips() {
+    const next = selectDisabledClips(tracks);
+    const emptyMessage = "無効化されたクリップはありません";
+    if (next.size === 0) {
+      const hasLockedDisabledClips = tracks.some(track => isTrackLocked(track) && track.clips.some(isClipDisabled));
+      showToast(hasLockedDisabledClips ? "ロック中のトラックのクリップは選択できません" : emptyMessage);
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `無効化されたクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3067,6 +3078,7 @@ export default function EditorScreen() {
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
     selectSameLabelColorClips: isFullscreenPreview ? undefined : handleSelectSameLabelColorFromSelection,
+    selectDisabledClips: isFullscreenPreview ? undefined : handleSelectDisabledClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
@@ -3134,7 +3146,8 @@ export default function EditorScreen() {
     nudgeClipCoarseBackward: selected ? () => handleNudgeClip(-NUDGE_COARSE_SEC) : undefined,
     nudgeClipCoarseForward: selected ? () => handleNudgeClip(NUDGE_COARSE_SEC) : undefined,
     toggleClipMute: handleToggleClipMute,
-    toggleClipDisabled: selected ? handleToggleClipDisabled : undefined,
+    toggleClipDisabled: !isFullscreenPreview && selection?.size
+      ? handleToggleSelectionDisabled : selected ? handleToggleClipDisabled : undefined,
     toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
     toggleClipAutoDuck: !isFullscreenPreview && activeSelection?.size ? handleToggleClipAutoDuck : undefined,
     nudgeClipVolumeUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_FINE_STEP),
@@ -3286,6 +3299,13 @@ export default function EditorScreen() {
   function commitBatch(edit: Parameters<typeof applyTrackSelection>[2], action: string, selectionOverride = selection) {
     if (!selectionOverride) return;
     commitSelection(rows => ({ ...applyTrackSelection(rows, selectionOverride, edit), action }));
+  }
+  function handleToggleSelectionDisabled() {
+    if (!selection) return;
+    commitSelection(rows => {
+      const result = batchToggleTrackSelectionDisabled(rows, selection);
+      return { ...result, action: result.disabled ? "無効化" : "有効化" };
+    });
   }
   function commitSelection(apply: (rows: TimelineTrack[]) => { tracks: TimelineTrack[]; count: number; action: string }) {
     const result = apply(tracks);
@@ -3542,10 +3562,7 @@ export default function EditorScreen() {
         onSetLabelColor: color => commitBatch((rows, ids) => batchSetClipLabelColor(rows, ids, color),
           color ? "色ラベル変更" : "色ラベル解除"),
         onDuplicate: () => commitBatch(batchDuplicateClips, "複製"),
-        onToggleDisabled: () => commitSelection(rows => {
-          const result = batchToggleTrackSelectionDisabled(rows, selection);
-          return { ...result, action: result.disabled ? "無効化" : "有効化" };
-        }),
+        onToggleDisabled: handleToggleSelectionDisabled,
         onDelete: ripple => ripple ? handleRippleDelete(selection) : commitBatch(batchDeleteClips, "削除"),
         onRippleDelete: () => handleRippleDelete(selection),
         onShift: delta => commitBatch((rows, ids) => batchShiftClips(rows, ids, delta), "移動"),
