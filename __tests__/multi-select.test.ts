@@ -21,7 +21,7 @@ import {
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   selectClipsBySourceUri, selectClipsWithTransitions, selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
-  selectTrackClipsInTimeRange, toggleClipSelection,
+  selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
 import { clipEndTime, CUT_EPSILON_SECONDS, splitTimelineClip } from "../lib/timeline-seek";
 
@@ -203,6 +203,41 @@ describe("selectClipsWithTransitions", () => {
   it("returns an empty map when no unlocked video clip has an active transition", () => {
     expect(selectClipsWithTransitions([row("video", noTransition, none), row("audio", fade), locked]))
       .toEqual(new Map());
+  });
+});
+
+describe("selectSpeedModifiedClips", () => {
+  const locked = { ...row("video", clip("locked-fast", 0, { speed: 2 })), id: "locked", isLocked: true };
+
+  it("selects speed changes, curves, ramps, reverse playback and freeze frames across video and audio tracks", () => {
+    const rows = [
+      row("video",
+        clip("slow", 0, { speed: 0.5 }),
+        clip("curve", 4, { speedCurve: { name: "custom", points } }),
+        clip("frozen", 8, { freezeFrameAt: 0 }),
+        clip("normal")),
+      row("audio",
+        clip("fast", 0, { speed: 2 }),
+        clip("ramp", 4, { speedRamp: { preset: "custom", points } }),
+        clip("reversed", 8, { isReversed: true }),
+        clip("invalid-freeze", 12, { freezeFrameAt: NaN })),
+      locked,
+    ];
+
+    expect(selectSpeedModifiedClips(rows)).toEqual(new Map([
+      ["video", ids("slow", "curve", "frozen")],
+      ["audio", ids("fast", "ramp", "reversed")],
+    ]));
+  });
+
+  it("returns an empty map when all unlocked clips have standard speed and no valid freeze frame or reverse playback", () => {
+    const rows = [
+      row("video", clip("normal", 0, { isReversed: false }), clip("nan", 4, { freezeFrameAt: NaN })),
+      row("audio", clip("infinity", 0, { freezeFrameAt: Infinity })),
+      locked,
+    ];
+
+    expect(selectSpeedModifiedClips(rows)).toEqual(new Map());
   });
 });
 

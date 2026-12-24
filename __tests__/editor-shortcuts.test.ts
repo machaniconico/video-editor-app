@@ -703,6 +703,9 @@ const shortcuts = [
   ["selectClipsWithTransitions", { key: "F", altKey: true, shiftKey: true, ctrlKey: true }],
   ["selectClipsWithTransitions", { key: "F", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransitions", { key: "Ï", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectSpeedModifiedClips", { key: "R", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectSpeedModifiedClips", { key: "R", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectSpeedModifiedClips", { key: "‰", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1825,6 +1828,15 @@ describe("extended editor shortcuts", () => {
     });
   });
 
+  it("lists speed-modified clip selection right after transition clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const transitionSelectionIndex = items.findIndex(item => item.id === "selectClipsWithTransitions");
+    expect(items[transitionSelectionIndex + 1]).toMatchObject({
+      id: "selectSpeedModifiedClips", label: "速度変更・逆再生クリップを一括選択",
+      keysApple: ["⌘⌥⇧R"], keysOther: ["Ctrl+Alt+Shift+R"], modifier: true, shift: true, alt: true,
+    });
+  });
+
   it("lists enabling all clips in editing with both platform labels", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "enableAllClips")).toMatchObject({
@@ -2413,7 +2425,7 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", "metaKey", "˙", "®", "‰"],
     ["Win32", "ctrlKey", "h", "r", "R"],
-  ])("dispatches marker color and all-mixer reset separately from adjacent H and R shortcuts on %s",
+  ])("dispatches marker color and each R shortcut distinctly on %s",
     (platform, modifier, colorKey, resetKey, selectedResetKey) => {
       const { actions, press } = setup({ platform });
       const chords = [
@@ -2424,6 +2436,7 @@ describe("extended editor shortcuts", () => {
         ["toggleClipReverse", { key: "R", shiftKey: true }],
         ["resetClipSpeed", { key: resetKey, altKey: true }],
         ["resetSelectedTrackMixer", { key: selectedResetKey, altKey: true, shiftKey: true }],
+        ["selectSpeedModifiedClips", { key: selectedResetKey, altKey: true, shiftKey: true, [modifier]: true }],
       ] as const;
       const run = vi.fn();
       for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });

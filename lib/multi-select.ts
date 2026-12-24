@@ -7,6 +7,7 @@ import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline
 import { isClipDisabled } from "./clip-disable";
 import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
+import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { supportsAttribute } from "./clip-attributes";
 import {
@@ -115,6 +116,15 @@ export function selectMutedClips(tracks: Tracks): Map<string, Set<string>> {
 
 export function selectClipsWithTransitions(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveTransition);
+}
+
+export function selectSpeedModifiedClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, hasSpeedModification);
+}
+
+export function hasSpeedModification(clip: TimelineClip): boolean {
+  return hasResettableSpeed(clip) || clip.isReversed === true ||
+    (typeof clip.freezeFrameAt === "number" && Number.isFinite(clip.freezeFrameAt));
 }
 
 export function hasActiveTransition(clip: Pick<TimelineClip, "transition">): boolean {

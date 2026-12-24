@@ -37,6 +37,7 @@ import {
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   hasActiveTransition, invertTrackSelection, selectClipsWithTransitions, selectEditableClipsOnTracks,
+  hasSpeedModification, selectSpeedModifiedClips,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2226,6 +2227,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `トランジション付きクリップ${count}件を選択しました`);
   }
 
+  function handleSelectSpeedModifiedClips() {
+    const next = selectSpeedModifiedClips(tracks);
+    const emptyMessage = "速度変更・逆再生のクリップはありません";
+    if (next.size === 0) {
+      const hasLockedSpeedModifiedClips = tracks.some(track =>
+        isTrackLocked(track) && track.clips.some(hasSpeedModification));
+      showToast(hasLockedSpeedModifiedClips ? "ロック中のトラックのクリップは選択できません" : emptyMessage);
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `速度変更・逆再生クリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3239,6 +3252,7 @@ export default function EditorScreen() {
     selectDisabledClips: isFullscreenPreview ? undefined : handleSelectDisabledClips,
     selectMutedClips: isFullscreenPreview ? undefined : handleSelectMutedClips,
     selectClipsWithTransitions: isFullscreenPreview ? undefined : handleSelectClipsWithTransitions,
+    selectSpeedModifiedClips: isFullscreenPreview ? undefined : handleSelectSpeedModifiedClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,
