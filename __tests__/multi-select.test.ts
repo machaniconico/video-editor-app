@@ -19,7 +19,7 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
+  selectClipsBySourceUri, selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -42,6 +42,44 @@ const ids = (...values: string[]) => new Set(values);
 const points = [{ position: 0, speed: 2 }, { position: 1, speed: 2 }];
 const ramp = clip("a", 1, { speedRamp: { preset: "custom", points } });
 const tracks = [row("video", ramp, clip("b", 3)), row("audio", clip("c", 2)), row("bgm", clip("d", 7))];
+
+describe("selectClipsBySourceUri", () => {
+  const sourceUri = "file://common.mp4";
+
+  it("selects matching video and audio clips using trimmed source URIs", () => {
+    const rows = [
+      row("video", clip("a", 0, { sourceUri }), clip("b", 4, { sourceUri: `  ${sourceUri}\t` })),
+      row("audio", clip("c", 0, { sourceUri })),
+    ];
+
+    expect(selectClipsBySourceUri(rows, `\t${sourceUri} \n`)).toEqual(new Map([
+      ["video", ids("a", "b")],
+      ["audio", ids("c")],
+    ]));
+  });
+
+  it("omits locked tracks, compounds, and different or blank source URIs", () => {
+    const compound = clip("group", 0, {
+      sourceUri,
+      compound: { label: "group", clips: [clip("child", 0, { sourceUri })] },
+    });
+    const rows = [
+      { ...row("video", clip("locked", 0, { sourceUri })), isLocked: true },
+      row("audio", compound, clip("different"), clip("empty", 0, { sourceUri: "" }),
+        clip("blank", 0, { sourceUri: " \t" })),
+      row("bgm", clip("match", 0, { sourceUri })),
+    ];
+
+    expect(selectClipsBySourceUri(rows, sourceUri)).toEqual(new Map([["bgm", ids("match")]]));
+    expect(selectClipsBySourceUri(rows.slice(0, 2), sourceUri)).toEqual(new Map());
+  });
+
+  it.each(["", " \t\n"])("returns an empty map for a blank query %j", query => {
+    const rows = [row("video", clip("empty", 0, { sourceUri: "" }), clip("blank", 0, { sourceUri: " " }))];
+
+    expect(selectClipsBySourceUri(rows, query)).toEqual(new Map());
+  });
+});
 
 describe("clip selection", () => {
   it("toggles on a copy, selects one track and prunes missing IDs", () => {

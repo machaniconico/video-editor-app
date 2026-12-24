@@ -687,6 +687,9 @@ const shortcuts = [
   ["invertClipSelection", { key: "I", ctrlKey: true, shiftKey: true }],
   ["selectSameLabelColorClips", { key: "C", altKey: true, shiftKey: true }],
   ["selectSameLabelColorClips", { key: "Ç", altKey: true, shiftKey: true }],
+  ["selectSameSourceClips", { key: "S", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectSameSourceClips", { key: "S", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectSameSourceClips", { key: "Í", altKey: true, shiftKey: true, metaKey: true }],
   ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, ctrlKey: true }],
   ["selectDisabledClips", { key: "D", altKey: true, shiftKey: true, metaKey: true }],
   ["selectDisabledClips", { key: "Î", altKey: true, shiftKey: true, metaKey: true }],
@@ -1752,10 +1755,19 @@ describe("extended editor shortcuts", () => {
     },
   );
 
-  it("lists disabled clip selection right after same color label selection on both platforms", () => {
+  it("lists same-source clip selection right after same color label selection on both platforms", () => {
     const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
     const colorSelectionIndex = items.findIndex(item => item.id === "selectSameLabelColorClips");
     expect(items[colorSelectionIndex + 1]).toMatchObject({
+      id: "selectSameSourceClips", label: "同じ素材のクリップを一括選択",
+      keysApple: ["⌘⌥⇧S"], keysOther: ["Ctrl+Alt+Shift+S"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists disabled clip selection right after same-source clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const sourceSelectionIndex = items.findIndex(item => item.id === "selectSameSourceClips");
+    expect(items[sourceSelectionIndex + 1]).toMatchObject({
       id: "selectDisabledClips", label: "無効化されたクリップを一括選択",
       keysApple: ["⌘⌥⇧D"], keysOther: ["Ctrl+Alt+Shift+D"], modifier: true, shift: true, alt: true,
     });

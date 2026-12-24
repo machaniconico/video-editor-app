@@ -35,7 +35,7 @@ import {
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
-  selectAllEditableClips, selectClipsByLabelColor, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
+  selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
@@ -2292,6 +2292,34 @@ export default function EditorScreen() {
     handleSelectSameLabelColor(color);
   }
 
+  function handleSelectSameSourceClips() {
+    if (!activeSelection?.size) return showToast("クリップを選択してください");
+
+    const sources = new Set<string>();
+    for (const track of tracks) {
+      const selectedIds = activeSelection.get(track.id);
+      if (!selectedIds?.size) continue;
+      for (const clip of track.clips) {
+        if (!selectedIds.has(clip.id) || isCompoundClip(clip) || typeof clip.sourceUri !== "string") continue;
+        const sourceUri = clip.sourceUri.trim();
+        if (sourceUri) sources.add(sourceUri);
+      }
+    }
+
+    if (sources.size === 0) return showToast("選択クリップにメディア素材がありません");
+    if (sources.size > 1) return showToast("単一の素材を持つクリップを選択してください");
+
+    const [sourceUri] = sources;
+    const next = selectClipsBySourceUri(tracks, sourceUri);
+    const emptyMessage = "同じ素材のクリップがありません";
+    if (next.size === 0) {
+      const hasLockedMatch = tracks.some(track => isTrackLocked(track) && track.clips.some(clip =>
+        !isCompoundClip(clip) && typeof clip.sourceUri === "string" && clip.sourceUri.trim() === sourceUri));
+      return showToast(hasLockedMatch ? "ロック中のトラックのクリップは選択できません" : emptyMessage);
+    }
+    enterMultiSelection(next, emptyMessage, total => `同じ素材の${total}件を選択しました`);
+  }
+
   function handleAdjustClipVolume(delta: number) {
     if (!activeSelection) return showToast("クリップを選択してください");
     const apply = (rows: TimelineTrack[]) => batchAdjustTrackSelectionVolume(rows, activeSelection, delta);
@@ -3190,6 +3218,7 @@ export default function EditorScreen() {
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,
     selectSameLabelColorClips: isFullscreenPreview ? undefined : handleSelectSameLabelColorFromSelection,
+    selectSameSourceClips: isFullscreenPreview ? undefined : handleSelectSameSourceClips,
     selectDisabledClips: isFullscreenPreview ? undefined : handleSelectDisabledClips,
     selectMutedClips: isFullscreenPreview ? undefined : handleSelectMutedClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,

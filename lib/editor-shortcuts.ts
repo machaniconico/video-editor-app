@@ -109,6 +109,7 @@ export interface EditorShortcutActions {
   selectActiveTrackClips?: () => void;
   invertClipSelection?: () => void;
   selectSameLabelColorClips?: () => void;
+  selectSameSourceClips?: () => void;
   selectDisabledClips?: () => void;
   selectMutedClips?: () => void;
   rippleTrimStart?: () => void;
@@ -292,6 +293,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectActiveTrackClips", "選択中トラックのクリップを全選択", ["A"], true, true),
     binding("invertClipSelection", "クリップの選択を反転", ["I"], true, true),
     binding("selectSameLabelColorClips", "同じ色ラベルのクリップを一括選択", ["C"], false, true, true),
+    binding("selectSameSourceClips", "同じ素材のクリップを一括選択", ["S"], true, true, true),
     binding("selectDisabledClips", "無効化されたクリップを一括選択", ["D"], true, true, true),
     binding("selectMutedClips", "ミュートされたクリップを一括選択", ["A"], true, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),

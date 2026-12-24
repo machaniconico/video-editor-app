@@ -98,6 +98,13 @@ export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map
   return collectSelection(tracks, clip => sanitizeClipLabelColor(clip.labelColor)?.toLowerCase() === color);
 }
 
+export function selectClipsBySourceUri(tracks: Tracks, sourceUri: string): Map<string, Set<string>> {
+  const normalized = sourceUri.trim();
+  if (!normalized) return new Map();
+  return collectSelection(tracks, clip =>
+    !isCompoundClip(clip) && typeof clip.sourceUri === "string" && clip.sourceUri.trim() === normalized);
+}
+
 export function selectDisabledClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, clip => isClipDisabled(clip));
 }
