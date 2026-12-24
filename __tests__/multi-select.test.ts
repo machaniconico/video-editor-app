@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
 import { flattenCompoundClips } from "../lib/compound-clips";
-import { AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ } from "../lib/audio-pro";
+import { AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ, matchAudioFinishingPreset } from "../lib/audio-pro";
 import { DEFAULT_CLIP_BLUR } from "../lib/blur-fx";
 import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
-  batchCycleTrackSelectionBlur, batchCycleTrackSelectionNoiseReduction, batchToggleTrackSelectionChromaKey,
+  batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionNoiseReduction,
+  batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
@@ -1049,6 +1050,84 @@ describe("batch noise reduction cycle", () => {
     const result = batchCycleTrackSelectionNoiseReduction(tracks, selection);
     expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedCompound: 0 });
     expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch audio finishing preset cycle", () => {
+  it("cycles default settings through narration, BGM ducking, outdoor clean, reset and narration", () => {
+    const originals = [row("video", clip("selected"))];
+    const selection = new Map([["video", ids("selected")]]);
+    const expected = [
+      ["narration", "ナレーション"], ["bgm-duck", "BGMダッキング"], ["outdoor-clean", "環境音カット"],
+      ["reset", "リセット"], ["narration", "ナレーション"],
+    ];
+    expect(matchAudioFinishingPreset(originals[0].clips[0])).toBe("reset");
+
+    let rows = originals;
+    for (const [presetId, presetLabel] of expected) {
+      const result = batchCycleTrackSelectionAudioFinishingPreset(rows, selection);
+      expect(result).toMatchObject({ count: 1, presetId, presetLabel, skippedLocked: 0, skippedCompound: 0 });
+      expect(matchAudioFinishingPreset(result.tracks[0].clips[0])).toBe(presetId);
+      rows = result.tracks;
+    }
+    expect(originals[0].clips[0].audioEq).toBeUndefined();
+  });
+
+  it("starts with narration for custom settings even when the EQ matches narration", () => {
+    const custom = clip("custom", 0, { ...AUDIO_FINISHING_PRESETS[0].createPatch(), audioFadeOut: 2, volume: 0.7 });
+    expect(matchAudioFinishingPreset(custom)).toBeNull();
+    const result = batchCycleTrackSelectionAudioFinishingPreset([row("audio", custom)], new Map([["audio", ids("custom")]]));
+    expect(result).toMatchObject({ count: 1, presetId: "narration" });
+    expect(result.tracks[0].clips[0]).toEqual({ ...custom, ...AUDIO_FINISHING_PRESETS[0].createPatch() });
+  });
+
+  it("uses the first eligible clip in timeline order and gives every selected clip a fresh EQ object", () => {
+    const untouched = clip("untouched");
+    const [narration, ducking, outdoor] = AUDIO_FINISHING_PRESETS;
+    const rows = [
+      row("video", clip("first", 0, narration.createPatch()), untouched),
+      row("audio", clip("second", 0, outdoor.createPatch())),
+      row("bgm", clip("third")),
+    ];
+    const selection = new Map([["bgm", ids("third")], ["audio", ids("second")], ["video", ids("first")]]);
+    const result = batchCycleTrackSelectionAudioFinishingPreset(rows, selection);
+    expect(result).toMatchObject({ count: 3, presetId: "bgm-duck" });
+    expect(result.tracks[0].clips[1]).toBe(untouched);
+    expect(result.tracks.map(track => matchAudioFinishingPreset(track.clips[0]))).toEqual(Array(3).fill("bgm-duck"));
+
+    const [videoEq, audioEq, bgmEq] = result.tracks.map(track => track.clips[0].audioEq!);
+    expect(new Set([videoEq, audioEq, bgmEq]).size).toBe(3);
+    videoEq.lowDb = 11;
+    expect(audioEq).toEqual(ducking.createPatch().audioEq);
+    expect(bgmEq).toEqual(ducking.createPatch().audioEq);
+    expect(rows.map(track => track.clips[0].audioEq)).toEqual([
+      narration.createPatch().audioEq, outdoor.createPatch().audioEq, undefined,
+    ]);
+  });
+
+  it("counts locked mixer clips and compounds while ignoring text and adjustment tracks", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      { ...row("audio", clip("locked"), compound, clip("unselected")), isLocked: true },
+      { ...row("text" as TimelineTrack["type"], clip("text")), isLocked: true },
+      row("adjustment" as TimelineTrack["type"], clip("adjustment")),
+      row("video", compound, clip("eligible")),
+    ];
+    const selection = new Map([
+      ["audio", ids("locked", "group", "stale")], ["text", ids("text")],
+      ["adjustment", ids("adjustment")], ["video", ids("group")],
+    ]);
+    const skipped = { skippedLocked: 2, skippedCompound: 1 };
+    const blocked = batchCycleTrackSelectionAudioFinishingPreset(rows, selection);
+    expect(blocked).toEqual({ tracks: rows, count: 0, ...skipped });
+    expect(blocked.tracks).toBe(rows);
+
+    selection.set("video", ids("group", "eligible"));
+    const result = batchCycleTrackSelectionAudioFinishingPreset(rows, selection);
+    expect(result).toMatchObject({ count: 1, presetId: "narration", ...skipped });
+    rows.slice(0, 3).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    expect(result.tracks[3].clips[0]).toBe(compound);
+    expect(matchAudioFinishingPreset(result.tracks[3].clips[1])).toBe("narration");
   });
 });
 

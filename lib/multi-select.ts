@@ -8,7 +8,9 @@ import { findLinkedAudioClips, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { supportsAttribute } from "./clip-attributes";
-import { AUDIO_NOISE_REDUCTION_PROFILES, matchNoiseReductionProfile } from "./audio-pro";
+import {
+  AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, matchAudioFinishingPreset, matchNoiseReductionProfile,
+} from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
 import { DEFAULT_CHROMA_KEY } from "./chroma-key";
 import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, sanitizeClipBlur } from "./blur-fx";
@@ -481,6 +483,47 @@ export function batchCycleTrackSelectionNoiseReduction(
       return { ...clip, audioEq: { ...eq } };
     }));
   return { ...result, profileId: id, profileLabel: label, skippedLocked, skippedCompound };
+}
+
+export function batchCycleTrackSelectionAudioFinishingPreset(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  presetId?: (typeof AUDIO_FINISHING_PRESETS)[number]["id"];
+  presetLabel?: string;
+  skippedLocked: number;
+  skippedCompound: number;
+} {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+
+  for (const track of tracks) {
+    if (!isMixerTrack(track)) continue;
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedCompound };
+
+  const currentPreset = matchAudioFinishingPreset(firstClip);
+  const matchedIndex = AUDIO_FINISHING_PRESETS.findIndex(preset => preset.id === currentPreset);
+  const preset = AUDIO_FINISHING_PRESETS[(matchedIndex + 1) % AUDIO_FINISHING_PRESETS.length];
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, preset.id, (clip, track) => {
+      if (!isMixerTrack(track) || isCompoundClip(clip)) return clip;
+      const patch = preset.createPatch();
+      return { ...clip, ...patch };
+    }));
+  return { ...result, presetId: preset.id, presetLabel: preset.label, skippedLocked, skippedCompound };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

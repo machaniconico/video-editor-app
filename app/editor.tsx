@@ -31,7 +31,7 @@ import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
-  batchCycleTrackSelectionNoiseReduction,
+  batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
@@ -2487,6 +2487,25 @@ export default function EditorScreen() {
     showToast(`ノイズ除去: ${result.profileLabel}`, "success");
   }
 
+  function handleCycleSelectedClipAudioFinishingPreset() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionAudioFinishingPreset(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップは音声仕上げプリセットに対応していません");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionAudioFinishingPreset(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `音声仕上げ: ${result.presetLabel} (${result.count}件)`
+      : `音声仕上げ: ${result.presetLabel}`, "success");
+  }
+
   function handleToggleClipAutoDuck() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2938,6 +2957,7 @@ export default function EditorScreen() {
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
     cycleSelectedClipBlur: isFullscreenPreview ? undefined : handleCycleSelectedClipBlur,
     cycleSelectedClipNoiseReduction: isFullscreenPreview ? undefined : handleCycleSelectedClipNoiseReduction,
+    cycleSelectedClipAudioFinishingPreset: isFullscreenPreview ? undefined : handleCycleSelectedClipAudioFinishingPreset,
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,

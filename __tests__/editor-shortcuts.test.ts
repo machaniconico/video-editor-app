@@ -53,6 +53,7 @@ describe("filterShortcutGroups", () => {
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
+    ["音声仕上げプリセット", true, ["cycleSelectedClipAudioFinishingPreset"]],
     ["cTrL+z", false, ["undo"]],
     ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
     ["ｲﾝ点を設定", true, ["markIn"]],
@@ -81,6 +82,15 @@ describe("filterShortcutGroups", () => {
       "zoomTimelineIn", "zoomTimelineOut", "resetTimelineZoom", "zoomToSelection", "fitTimelineZoom", "zoomToWorkArea",
     ]);
     expect(matchingIds("ズーム")).toEqual(matchingIds("zoom"));
+  });
+
+  it("lists the audio finishing preset in editing with both platform chords", () => {
+    const editing = groups.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "cycleSelectedClipAudioFinishingPreset")).toMatchObject({
+      label: "選択クリップの音声仕上げプリセットを切替",
+      keysApple: ["⌥⇧P"],
+      keysOther: ["Alt+Shift+P"],
+    });
   });
 
   it("returns no groups when no item satisfies the query", () => {
@@ -662,6 +672,7 @@ const shortcuts = [
   ["cycleSelectedClipBlur", { key: "j", altKey: true }],
   ["cycleSelectedClipNoiseReduction", { key: "π", altKey: true }],
   ["cycleSelectedClipNoiseReduction", { key: "p", altKey: true }],
+  ["cycleSelectedClipAudioFinishingPreset", { key: "∏", altKey: true, shiftKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["nestSelectedClips", { key: "©", altKey: true }],
@@ -1213,16 +1224,17 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "ø", "π"],
-    ["MacIntel", "o", "p"],
-    ["Win32", "o", "p"],
-    ["Linux", "o", "p"],
-  ])("keeps clip processing and plain or shifted O/P independent on %s (%s/%s)", (platform, optionO, optionP) => {
+    ["MacIntel", "ø", "π", "∏"],
+    ["MacIntel", "o", "p", "P"],
+    ["Win32", "o", "p", "P"],
+    ["Linux", "o", "p", "P"],
+  ])("keeps clip processing and plain or shifted O/P independent on %s (%s/%s/%s)", (platform, optionO, optionP, optionShiftP) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
       toggleSelectedClipChromaKey: () => run("chroma"),
       cycleSelectedClipNoiseReduction: () => run("noise"),
+      cycleSelectedClipAudioFinishingPreset: () => run("finishing preset"),
       markOut: () => run("mark"),
       jumpWorkAreaOut: () => run("jump"),
       toggleFullscreenPreview: () => run("fullscreen"),
@@ -1231,12 +1243,13 @@ describe("extended editor shortcuts", () => {
 
     for (const event of [
       { key: optionO, altKey: true }, { key: optionP, altKey: true },
+      { key: optionShiftP, altKey: true, shiftKey: true },
       { key: "o" }, { key: "O", shiftKey: true }, { key: "p" }, { key: "P", shiftKey: true },
     ]) {
       expect(press(event).preventDefault).toHaveBeenCalledOnce();
       release(event.key);
     }
-    expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "mark", "jump", "fullscreen", "template"]);
+    expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "finishing preset", "mark", "jump", "fullscreen", "template"]);
   });
 
   it.each([
