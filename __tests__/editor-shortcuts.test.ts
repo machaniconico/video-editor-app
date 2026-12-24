@@ -769,6 +769,8 @@ const shortcuts = [
   ["deleteMarkersInWorkArea", { key: "Â", metaKey: true, altKey: true, shiftKey: true }],
   ["deleteMarkersInWorkArea", { key: "M", metaKey: true, altKey: true, shiftKey: true }],
   ["deleteMarkersInWorkArea", { key: "M", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["addMarkersAtSelectedClips", { key: "K", metaKey: true, shiftKey: true }],
+  ["addMarkersAtSelectedClips", { key: "K", ctrlKey: true, shiftKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "h", altKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "˙", altKey: true }],
   ["nudgeMarkerFrameBackward", { key: "ArrowLeft", metaKey: true, altKey: true }],
@@ -2081,6 +2083,7 @@ describe("extended editor shortcuts", () => {
       ["openExport", { key: "e", [modifier]: true }],
       ["shuttleStop", { key: "k" }],
       ["openTimelineIndex", { key: "k", [modifier]: true }],
+      ["addMarkersAtSelectedClips", { key: "K", shiftKey: true, [modifier]: true }],
       ["toggleTransformKeyframeAtPlayhead", { key: altK, altKey: true }],
       ["toggleVolumeKeyframeAtPlayhead", { key: altShiftK, altKey: true, shiftKey: true }],
       ["selectClipsWithKeyframes", { key: altShiftK, altKey: true, shiftKey: true, [modifier]: true }],
@@ -2633,6 +2636,16 @@ describe("extended editor shortcuts", () => {
     });
     expect(editing?.items.find(item => item.id === "deleteMarkersInWorkArea")).toMatchObject({
       label: "イン／アウト範囲内のマーカーを一括削除", keysApple: ["⌘⌥⇧M"], keysOther: ["Ctrl+Alt+Shift+M"],
+    });
+  });
+
+  it("lists adding markers at selected clips after work-area marker deletion", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const deleteIndex = editing?.items.findIndex(item => item.id === "deleteMarkersInWorkArea") ?? -1;
+    expect(deleteIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[deleteIndex + 1]).toMatchObject({
+      id: "addMarkersAtSelectedClips", label: "選択クリップの先頭にマーカーを追加",
+      keysApple: ["⌘⇧K"], keysOther: ["Ctrl+Shift+K"],
     });
   });
 
@@ -3331,7 +3344,7 @@ describe("extended editor shortcuts", () => {
     // Unavailable actions still belong to the browser.
     Object.assign(actions, {
       captureStillFrame: undefined, toggleClipMute: undefined, shuttleStop: undefined, rippleDeleteSelected: undefined,
-      toggleMarkersPanel: undefined, joinThroughEdit: undefined,
+      toggleMarkersPanel: undefined, joinThroughEdit: undefined, addMarkersAtSelectedClips: undefined,
     });
     expect(press({ key: "j", metaKey: true }).preventDefault).not.toHaveBeenCalled();
     for (const key of ["S", "M", "Delete", "Backspace", "k", "Home", "End"]) {

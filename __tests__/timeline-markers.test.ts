@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
-import { editorReducer, MARKER_COLORS, type TimelineMarker, type VideoProject } from "../lib/editor-context";
+import { editorReducer, MARKER_COLORS, type TimelineClip, type TimelineMarker, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import {
+  addMarkersAtSelectedClips,
   appendMarker,
   cycleMarkerColorAtPlayhead,
   deleteMarkersInWorkArea,
@@ -173,6 +174,93 @@ describe("appendMarker", () => {
     for (const bad of [undefined, null, 7, "abc", {}]) {
       expect(appendMarker(bad, added)).toEqual([added]);
     }
+  });
+});
+
+describe("addMarkersAtSelectedClips", () => {
+  const clip = (id: string, timelineOffset: number, name = id): TimelineClip => ({
+    id, name, timelineOffset, sourceUri: "file:///source.mp4", duration: 5,
+    trimStart: 1, trimEnd: 5, speed: 2, volume: 1,
+  });
+  const track = (id: string, clips: TimelineClip[], type: TimelineTrack["type"] = "video"): TimelineTrack => ({
+    id, clips, type, label: id, isMuted: false, isSolo: false, volume: 1, color: "#fff",
+  });
+
+  it("appends selected clip starts chronologically and breaks ties by track and clip order", () => {
+    const stored = frozen([mk("late-marker", 12), mk("early-marker", 1)]);
+    const tracks = [
+      track("video", [clip("later", 8), clip("z", 4, "First at tie"), clip("a", 4), clip("early", 2)]),
+      track("audio", [clip("z", 6), clip("across", 4)], "audio"),
+    ];
+    const selection = new Map([["audio", new Set(["across"])], ["video", new Set(["a", "early", "z", "later"])]]);
+    const result = addMarkersAtSelectedClips(stored, tracks, selection, { color: "#fff", makeId: i => `new-${i}` });
+
+    expect(result).toEqual({
+      markers: [
+        ...stored,
+        { id: "new-0", time: 2, label: "early", color: "#fff" },
+        { id: "new-1", time: 4, label: "First at tie", color: "#fff" },
+        { id: "new-2", time: 8, label: "later", color: "#fff" },
+      ],
+      addedCount: 3,
+      skippedExistingCount: 2,
+    });
+    expect(result.markers[0]).toBe(stored[0]);
+    expect(result.markers[1]).toBe(stored[1]);
+  });
+
+  it("skips every start within epsilon of a stored or newly added marker", () => {
+    const stored = frozen([mk("existing", 1.125)]);
+    const tracks = [track("video", [clip("later", 3.25), clip("start", 3), clip("near-existing", 1)]),
+      track("audio", [clip("near-new", 3.125), clip("near-existing", 1.25)], "audio")];
+    const selection = new Map(tracks.map(row => [row.id, new Set(row.clips.map(item => item.id))]));
+    const result = addMarkersAtSelectedClips(stored, tracks, selection, { epsilon: 0.125 });
+
+    expect(result.addedCount).toBe(2);
+    expect(result.skippedExistingCount).toBe(3);
+    expect(result.markers.map(marker => marker.time)).toEqual([1.125, 3, 3.25]);
+  });
+
+  it.each([undefined, -1, NaN, Infinity])("falls back to the default epsilon for %s", epsilon => {
+    const stored = frozen([mk("existing", 1)]);
+    const tracks = [track("video", [clip("near", 1.04)])];
+    const result = addMarkersAtSelectedClips(stored, tracks, new Map([["video", new Set(["near"])]]), { epsilon });
+
+    expect(result).toEqual({ markers: stored, addedCount: 0, skippedExistingCount: 1 });
+    expect(result.markers).toBe(stored);
+  });
+
+  it("cleans clip names and numbers unnamed markers by the valid stored count", () => {
+    const stored = frozen([null, mk("existing", 0), { time: -1 }] as TimelineMarker[]);
+    const tracks = [track("video", [clip("named", 2, "  Scene\u0000\n\u2028\u2029One\t"), clip("blank", 5, " \u2029\r ")])];
+    const selection = new Map([["video", new Set(["named", "blank"])]]);
+    const result = addMarkersAtSelectedClips(stored, tracks, selection, { color: "invalid" });
+
+    expect(result.markers.slice(0, stored.length)).toEqual(stored);
+    expect(result.markers.slice(stored.length)).toEqual([
+      { id: expect.stringMatching(/^mk_\d+_0$/), label: "Scene One", time: 2, color: "#FF3B30" },
+      { id: expect.stringMatching(/^mk_\d+_1$/), label: "マーカー 3", time: 5, color: "#FF3B30" },
+    ]);
+  });
+
+  it.each([null, undefined, new Map(), new Map([["video", new Set(["missing"])]])])(
+    "preserves the original array when selection is %j",
+    selection => {
+      const stored = frozen([mk("existing", 1)]);
+      const result = addMarkersAtSelectedClips(stored, [track("video", [clip("actual", 2)])], selection);
+      expect(result).toEqual({ markers: stored, addedCount: 0, skippedExistingCount: 0 });
+      expect(result.markers).toBe(stored);
+    },
+  );
+
+  it("starts a new array for malformed storage even when there are no additions", () => {
+    const tracks = [track("video", [clip("clip", 2)])];
+    const malformed = { time: 2 };
+    expect(addMarkersAtSelectedClips(malformed, tracks, null)).toEqual({
+      markers: [], addedCount: 0, skippedExistingCount: 0,
+    });
+    expect(addMarkersAtSelectedClips(malformed, tracks, new Map([["video", new Set(["clip"])]]), { makeId: () => "new" }))
+      .toEqual({ markers: [{ id: "new", label: "clip", time: 2, color: "#FF3B30" }], addedCount: 1, skippedExistingCount: 0 });
   });
 });
 

@@ -1,4 +1,5 @@
-import { MARKER_COLORS, type TimelineMarker } from "./editor-context";
+import { MARKER_COLORS, type TimelineMarker, type TimelineTrack } from "./editor-context";
+import { sanitizeClipTiming } from "./timeline-seek";
 
 /**
  * Display and editing rules for timeline markers (pure, so they are testable without rendering).
@@ -119,6 +120,66 @@ export function summaryTicks({ markers }: RulerFlag): PlacedMarker[] {
 /** Append a marker; unusable (non-array) stored data is replaced only by this explicit edit. */
 export function appendMarker(current: unknown, marker: TimelineMarker): TimelineMarker[] {
   return Array.isArray(current) ? [...current, marker] : [marker];
+}
+
+export type AddMarkersAtSelectedClipsResult = {
+  markers: TimelineMarker[];
+  addedCount: number;
+  skippedExistingCount: number;
+};
+
+export function addMarkersAtSelectedClips(
+  current: unknown,
+  tracks: readonly TimelineTrack[],
+  selection: ReadonlyMap<string, ReadonlySet<string>> | null | undefined,
+  options?: { color?: string; epsilon?: number; makeId?: (index: number) => string },
+): AddMarkersAtSelectedClipsResult {
+  const original: TimelineMarker[] = Array.isArray(current) ? current : [];
+  if (!selection?.size) return { markers: original, addedCount: 0, skippedExistingCount: 0 };
+
+  const starts: { time: number; name: string }[] = [];
+  for (const track of tracks) {
+    const selectedIds = selection.get(track.id);
+    if (!selectedIds?.size) continue;
+    for (const clip of track.clips) {
+      if (!selectedIds.has(clip.id)) continue;
+      const { timelineOffset: time } = sanitizeClipTiming(clip);
+      if (Number.isFinite(time) && time >= 0) starts.push({ time, name: clip.name });
+    }
+  }
+  // Stable sort preserves track and clip order for ties.
+  starts.sort((a, b) => a.time - b.time);
+
+  const { epsilon, color: requestedColor } = options ?? {};
+  const margin = typeof epsilon === "number" && Number.isFinite(epsilon) && epsilon >= 0 ? epsilon : 0.05;
+  const color = typeof requestedColor === "string" && COLOR_PATTERN.test(requestedColor) ? requestedColor : FALLBACK_COLOR;
+  const existing = projectMarkers(original);
+  const added: TimelineMarker[] = [];
+  let existingIndex = 0;
+  let skippedExistingCount = 0;
+  for (const { time, name } of starts) {
+    // Earlier stored markers already outside the margin cannot match later starts.
+    while (existingIndex < existing.length && time - existing[existingIndex].time > margin) {
+      existingIndex++;
+    }
+    const nextExisting = existing[existingIndex];
+    const lastAdded = added[added.length - 1];
+    if ((nextExisting && Math.abs(nextExisting.time - time) <= margin) ||
+        (lastAdded && Math.abs(lastAdded.time - time) <= margin)) {
+      skippedExistingCount++;
+      continue;
+    }
+
+    const index = added.length;
+    const label = typeof name === "string" ? name.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim() : "";
+    added.push({
+      id: options?.makeId?.(index) ?? `mk_${Date.now()}_${index}`,
+      time,
+      color,
+      label: label || `マーカー ${existing.length + index + 1}`,
+    });
+  }
+  return { markers: added.length ? [...original, ...added] : original, addedCount: added.length, skippedExistingCount };
 }
 
 /**

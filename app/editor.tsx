@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { appendMarker, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { addMarkersAtSelectedClips, appendMarker, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -2356,6 +2356,28 @@ export default function EditorScreen() {
   const activeSelection = useMemo(() => selection?.size ? selection : selected
     ? new Map([[selected.track.id, new Set([selected.clip.id])]]) : null, [selection, selected]);
 
+  const handleAddMarkersAtSelectedClips = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    if (!activeSelection?.size) return showToast("マーカーを追加するクリップを選択してください");
+
+    const result = addMarkersAtSelectedClips(current.markers, tracks, activeSelection, {
+      color: markerColor,
+      makeId: i => `mk_${Date.now()}_${i}`,
+    });
+    if (!result.addedCount) {
+      return result.skippedExistingCount
+        ? showToast("選択クリップの先頭にはすでにマーカーがあります", "info")
+        : showToast("マーカーを追加するクリップを選択してください");
+    }
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(result.skippedExistingCount
+      ? `${result.addedCount}件のマーカーを追加しました（既存${result.skippedExistingCount}件をスキップ）`
+      : `${result.addedCount}件のマーカーを追加しました`, "success");
+  };
+
   function handleCopySelectedClips() {
     const payload = copySelectedClips(tracks, activeSelection);
     if (!payload) {
@@ -3471,6 +3493,7 @@ export default function EditorScreen() {
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     deleteMarkersInWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersInWorkArea,
+    addMarkersAtSelectedClips: isFullscreenPreview ? undefined : handleAddMarkersAtSelectedClips,
     cycleMarkerColorAtPlayhead: isFullscreenPreview ? undefined : handleCycleMarkerColorAtPlayhead,
     nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),
     nudgeMarkerFrameForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(nudgeFrameStepSec),
