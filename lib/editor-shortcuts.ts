@@ -113,6 +113,7 @@ export interface EditorShortcutActions {
   selectSameSourceClips?: () => void;
   selectDisabledClips?: () => void;
   selectMutedClips?: () => void;
+  selectClipsWithTransitions?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   trimStartToPlayhead?: () => void;
@@ -297,6 +298,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectSameSourceClips", "同じ素材のクリップを一括選択", ["S"], true, true, true),
     binding("selectDisabledClips", "無効化されたクリップを一括選択", ["D"], true, true, true),
     binding("selectMutedClips", "ミュートされたクリップを一括選択", ["A"], true, true, true),
+    binding("selectClipsWithTransitions", "トランジション付きクリップを一括選択", ["F"], true, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("clearAllTransitions", "全トランジションを一括解除", ["X"], true, true),
     binding("toggleSelectedClipTransition", "選択クリップの標準トランジションを切替", ["T"], true, false, true),

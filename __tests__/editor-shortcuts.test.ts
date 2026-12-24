@@ -700,6 +700,9 @@ const shortcuts = [
   ["selectMutedClips", { key: "A", altKey: true, shiftKey: true, ctrlKey: true }],
   ["selectMutedClips", { key: "A", altKey: true, shiftKey: true, metaKey: true }],
   ["selectMutedClips", { key: "Å", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithTransitions", { key: "F", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectClipsWithTransitions", { key: "F", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithTransitions", { key: "Ï", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1658,6 +1661,29 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["MacIntel", { metaKey: true }, "ƒ", "Ï", "Ï"],
+    ["MacIntel", { metaKey: true }, "ƒ", "Ï", "F"],
+    ["Win32", { ctrlKey: true }, "f", "F", "F"],
+    ["Linux x86_64", { ctrlKey: true }, "f", "F", "F"],
+  ] as const)("distinguishes all F shortcuts on %s (%j, %s, %s, %s)", (platform, modifier, altKey, altShiftKey, selectionKey) => {
+    const { actions, press, release } = setup({ platform });
+    const chords = [
+      ["toggleFreezeFrame", { key: "f" }],
+      ["zoomToSelection", { key: "F", shiftKey: true }],
+      ["toggleFramePanel", { key: altKey, altKey: true }],
+      ["resetClipMasks", { key: altShiftKey, altKey: true, shiftKey: true }],
+      ["selectClipsWithTransitions", { key: selectionKey, ...modifier, altKey: true, shiftKey: true }],
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it.each([
     ["MacIntel", { metaKey: true }, "†", "ˇ", "ˇ"],
     ["MacIntel", { metaKey: true }, "†", "ˇ", "T"],
     ["Win32", { ctrlKey: true }, "t", "T", "T"],
@@ -1787,6 +1813,15 @@ describe("extended editor shortcuts", () => {
     expect(items[disabledSelectionIndex + 1]).toMatchObject({
       id: "selectMutedClips", label: "ミュートされたクリップを一括選択",
       keysApple: ["⌘⌥⇧A"], keysOther: ["Ctrl+Alt+Shift+A"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists transition clip selection right after muted clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const mutedSelectionIndex = items.findIndex(item => item.id === "selectMutedClips");
+    expect(items[mutedSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithTransitions", label: "トランジション付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧F"], keysOther: ["Ctrl+Alt+Shift+F"], modifier: true, shift: true, alt: true,
     });
   });
 

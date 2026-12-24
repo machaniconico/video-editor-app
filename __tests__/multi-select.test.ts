@@ -19,7 +19,7 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  selectClipsBySourceUri, selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
+  selectClipsBySourceUri, selectClipsWithTransitions, selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -175,6 +175,34 @@ describe("muted clip selection", () => {
 
   it("returns an empty map when every muted clip is on a locked track", () => {
     expect(selectMutedClips([locked, row("bgm", clip("audible"))])).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithTransitions", () => {
+  const fade = clip("fade", 0, { transition: { type: "fade", duration: 0.5 } });
+  const dissolve = clip("dissolve", 4, { transition: { type: "dissolve", duration: 1 } });
+  const wipe = clip("wipe", 0, { transition: { type: "wipe-left", duration: 0.5 } });
+  const noTransition = clip("no-transition");
+  const none = clip("none", 0, { transition: { type: "none", duration: 0.5 } });
+  const locked = { ...row("video", fade), id: "locked", isLocked: true };
+
+  it("selects active transitions across unlocked video tracks", () => {
+    const rows = [
+      row("video", fade, dissolve, noTransition, none),
+      { ...row("video", wipe), id: "overlay" },
+      row("audio", dissolve),
+      row("bgm", wipe),
+      locked,
+    ];
+
+    expect(selectClipsWithTransitions(rows)).toEqual(new Map([
+      ["video", ids("fade", "dissolve")], ["overlay", ids("wipe")],
+    ]));
+  });
+
+  it("returns an empty map when no unlocked video clip has an active transition", () => {
+    expect(selectClipsWithTransitions([row("video", noTransition, none), row("audio", fade), locked]))
+      .toEqual(new Map());
   });
 });
 

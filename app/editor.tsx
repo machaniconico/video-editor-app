@@ -36,7 +36,7 @@ import {
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
-  invertTrackSelection, selectEditableClipsOnTracks,
+  hasActiveTransition, invertTrackSelection, selectClipsWithTransitions, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2214,6 +2214,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `ミュートされたクリップ${count}件を選択しました`);
   }
 
+  function handleSelectClipsWithTransitions() {
+    const next = selectClipsWithTransitions(tracks);
+    const emptyMessage = "トランジション付きクリップはありません";
+    if (next.size === 0) {
+      const hasLockedTransitionClips = tracks.some(track =>
+        track.type === "video" && isTrackLocked(track) && track.clips.some(hasActiveTransition));
+      showToast(hasLockedTransitionClips ? "ロック中のトラックのクリップは選択できません" : emptyMessage);
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `トランジション付きクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3226,6 +3238,7 @@ export default function EditorScreen() {
     selectSameSourceClips: isFullscreenPreview ? undefined : handleSelectSameSourceClips,
     selectDisabledClips: isFullscreenPreview ? undefined : handleSelectDisabledClips,
     selectMutedClips: isFullscreenPreview ? undefined : handleSelectMutedClips,
+    selectClipsWithTransitions: isFullscreenPreview ? undefined : handleSelectClipsWithTransitions,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,

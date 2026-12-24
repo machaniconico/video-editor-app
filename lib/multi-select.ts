@@ -113,6 +113,14 @@ export function selectMutedClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(isMixerTrack), clip => isClipMuted(clip));
 }
 
+export function selectClipsWithTransitions(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(track => track.type === "video"), hasActiveTransition);
+}
+
+export function hasActiveTransition(clip: Pick<TimelineClip, "transition">): boolean {
+  return !!clip.transition && clip.transition.type !== "none";
+}
+
 export function pruneSelection(tracks: Tracks, selected: Selection): Set<string> {
   const ids = new Set<string>();
   for (const track of tracks) {
@@ -327,7 +335,6 @@ export function batchToggleTrackSelectionAutoDuck(
 export function batchToggleTrackSelectionDefaultTransition(
   tracks: TimelineTrack[], selection: TrackSelection, defaultTransition: { type: TransitionType; duration: number },
 ): { tracks: TimelineTrack[]; count: number; applied: boolean; skippedLocked: number; skippedNonVideo: number } {
-  const hasActiveTransition = (clip: TimelineClip) => !!clip.transition && clip.transition.type !== "none";
   let applied = false;
   let skippedLocked = 0;
   let skippedNonVideo = 0;
