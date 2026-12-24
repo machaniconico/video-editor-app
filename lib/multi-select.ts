@@ -8,6 +8,9 @@ import { findLinkedAudioClips, resolveLinkedAudioClip } from "./clip-mute";
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { supportsAttribute } from "./clip-attributes";
+import { AUDIO_NOISE_REDUCTION_PROFILES, matchNoiseReductionProfile } from "./audio-pro";
+import { isMixerTrack } from "./audio-mixer";
+import { DEFAULT_CHROMA_KEY } from "./chroma-key";
 
 type Tracks = readonly TimelineTrack[];
 type Selection = ReadonlySet<string>;
@@ -371,6 +374,72 @@ export function batchCycleTrackSelectionBlendMode(
       return { ...clip, blendMode };
     }));
   return { ...result, blendMode: mode, blendModeLabel: label, skippedLocked, skippedNonVideo, skippedCompound };
+}
+
+export function batchToggleTrackSelectionChromaKey(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): { tracks: TimelineTrack[]; count: number; enabled: boolean; skippedLocked: number; skippedCompound: number; skippedNonVideo: number } {
+  let enabled = false;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else if (clip.chromaKey?.enabled !== true) enabled = true;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, enabled, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip)) return clip;
+      const legacyColor = (clip.chromaKey as { color?: unknown } | undefined)?.color;
+      const fallbackColor = typeof legacyColor === "string" && legacyColor ? legacyColor : DEFAULT_CHROMA_KEY.keyColor;
+      const keyColor = clip.chromaKey?.keyColor ?? fallbackColor;
+      return { ...clip, chromaKey: { ...DEFAULT_CHROMA_KEY, ...clip.chromaKey, keyColor, enabled } };
+    }));
+  return { ...result, enabled, skippedLocked, skippedCompound, skippedNonVideo };
+}
+
+export function batchCycleTrackSelectionNoiseReduction(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): { tracks: TimelineTrack[]; count: number; profileId?: string; profileLabel?: string; skippedLocked: number; skippedCompound: number } {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+
+  for (const track of tracks) {
+    if (!isMixerTrack(track)) continue;
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedCompound };
+
+  const currentProfile = matchNoiseReductionProfile(firstClip.audioEq);
+  const profiles = AUDIO_NOISE_REDUCTION_PROFILES;
+  const matchedIndex = profiles.findIndex(profile => profile.id === currentProfile);
+  const { id, label, eq } = profiles[(matchedIndex >= 0 ? matchedIndex + 1 : 1) % profiles.length];
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, id, (clip, track) => {
+      if (!isMixerTrack(track) || isCompoundClip(clip)) return clip;
+      return { ...clip, audioEq: { ...eq } };
+    }));
+  return { ...result, profileId: id, profileLabel: label, skippedLocked, skippedCompound };
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {

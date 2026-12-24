@@ -30,10 +30,12 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
+  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionNoiseReduction,
+  batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectTrackClipsInTimeRange,
   invertTrackSelection, selectEditableClipsOnTracks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
+  batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
   selectClipsBeforePlayhead, selectClipsFromPlayhead, toggleClipSelection, type ClipFlipAxis, type TrackSelection,
 } from "@/lib/multi-select";
@@ -2402,6 +2404,43 @@ export default function EditorScreen() {
       : `合成モード: ${result.blendModeLabel}`, "success");
   }
 
+  function handleToggleSelectedClipChromaKey() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchToggleTrackSelectionChromaKey(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップはクロマキーに対応していません");
+      else if (result.skippedNonVideo) showToast("クロマキーは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchToggleTrackSelectionChromaKey(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.enabled ? "クロマキーをオンにしました" : "クロマキーをオフにしました", "success");
+  }
+
+  function handleCycleSelectedClipNoiseReduction() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionNoiseReduction(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップはノイズ除去に対応していません");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionNoiseReduction(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`ノイズ除去: ${result.profileLabel}`, "success");
+  }
+
   function handleToggleClipAutoDuck() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -2850,6 +2889,8 @@ export default function EditorScreen() {
     applyDefaultTransitionAll: () => handleApplyTransitionToAll(),
     toggleSelectedClipTransition: isFullscreenPreview ? undefined : handleToggleSelectedClipTransition,
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
+    toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
+    cycleSelectedClipNoiseReduction: isFullscreenPreview ? undefined : handleCycleSelectedClipNoiseReduction,
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,

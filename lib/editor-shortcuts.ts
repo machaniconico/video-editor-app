@@ -149,6 +149,8 @@ export interface EditorShortcutActions {
   toggleClipAudioFade?: () => void;
   toggleClipAutoDuck?: () => void;
   cycleSelectedClipBlendMode?: () => void;
+  toggleSelectedClipChromaKey?: () => void;
+  cycleSelectedClipNoiseReduction?: () => void;
   nudgeClipVolumeUp?: () => void;
   nudgeClipVolumeDown?: () => void;
   nudgeClipVolumeCoarseUp?: () => void;
@@ -362,6 +364,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleClipAudioFade", "選択クリップの音声フェードを切替", ["D"], false, true),
     binding("toggleClipAutoDuck", "選択クリップのオートダッキングを切替", ["B"], false, false, true),
     binding("cycleSelectedClipBlendMode", "選択クリップの合成モードを切替", ["B"], false, true, true),
+    binding("toggleSelectedClipChromaKey", "選択クリップのクロマキーを切替", ["O"], false, false, true),
+    binding("cycleSelectedClipNoiseReduction", "選択クリップのノイズ除去強度を切替", ["P"], false, false, true),
     binding("nudgeClipVolumeUp", "選択クリップの音量を5%上げる", ["="], false, false, true),
     binding("nudgeClipVolumeDown", "選択クリップの音量を5%下げる", ["-"], false, false, true),
     binding("nudgeClipVolumeCoarseUp", "選択クリップの音量を20%上げる", ["="], false, true, true),
@@ -523,6 +527,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "…": ";", "æ": "'",
+    "ø": "o", "π": "p",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "‚": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };

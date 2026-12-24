@@ -655,6 +655,10 @@ const shortcuts = [
   ["toggleClipAutoDuck", { key: "b", altKey: true }],
   ["cycleSelectedClipBlendMode", { key: "ı", altKey: true, shiftKey: true }],
   ["cycleSelectedClipBlendMode", { key: "B", altKey: true, shiftKey: true }],
+  ["toggleSelectedClipChromaKey", { key: "ø", altKey: true }],
+  ["toggleSelectedClipChromaKey", { key: "o", altKey: true }],
+  ["cycleSelectedClipNoiseReduction", { key: "π", altKey: true }],
+  ["cycleSelectedClipNoiseReduction", { key: "p", altKey: true }],
   ["duplicateSelected", { key: "d", metaKey: true }],
   ["duplicateSelected", { key: "d", ctrlKey: true }],
   ["nestSelectedClips", { key: "©", altKey: true }],
@@ -1177,6 +1181,33 @@ describe("extended editor shortcuts", () => {
     expect(press({ key, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(mark).toHaveBeenCalledOnce();
     expect(jump).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["MacIntel", "ø", "π"],
+    ["MacIntel", "o", "p"],
+    ["Win32", "o", "p"],
+    ["Linux", "o", "p"],
+  ])("keeps clip processing and plain or shifted O/P independent on %s (%s/%s)", (platform, optionO, optionP) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      toggleSelectedClipChromaKey: () => run("chroma"),
+      cycleSelectedClipNoiseReduction: () => run("noise"),
+      markOut: () => run("mark"),
+      jumpWorkAreaOut: () => run("jump"),
+      toggleFullscreenPreview: () => run("fullscreen"),
+      toggleTemplatePanel: () => run("template"),
+    });
+
+    for (const event of [
+      { key: optionO, altKey: true }, { key: optionP, altKey: true },
+      { key: "o" }, { key: "O", shiftKey: true }, { key: "p" }, { key: "P", shiftKey: true },
+    ]) {
+      expect(press(event).preventDefault).toHaveBeenCalledOnce();
+      release(event.key);
+    }
+    expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "mark", "jump", "fullscreen", "template"]);
   });
 
   it("ignores ≈ on Windows even with KeyX and keeps plain X for the work area", () => {

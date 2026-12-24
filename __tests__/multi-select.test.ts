@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
 import { flattenCompoundClips } from "../lib/compound-clips";
+import { AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ } from "../lib/audio-pro";
+import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
+  batchCycleTrackSelectionNoiseReduction, batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
@@ -819,6 +822,135 @@ describe("batch blend mode cycle", () => {
   it.each([new Map(), new Map([["video", ids("missing")]])])("preserves tracks for absent targets %s", selection => {
     const result = batchCycleTrackSelectionBlendMode(tracks, selection);
     expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedNonVideo: 0, skippedCompound: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch chroma key toggle", () => {
+  it("preserves the legacy chroma key color when enabling a mixed selection", () => {
+    const legacy = clip("a", 0, { chromaKey: { enabled: true, color: "#0047FF" } as never });
+    const { tracks } = batchToggleTrackSelectionChromaKey(
+      [row("video", legacy, clip("b"))], new Map([["video", ids("a", "b")]]),
+    );
+    expect(sanitizeChromaKey(tracks[0].clips[0].chromaKey)?.keyColor).toBe("#0047FF");
+  });
+
+  it("enables a mixed selection, then disables all selected clips while preserving tuned settings", () => {
+    const tuned = { enabled: true, keyColor: "#0047FF", similarity: 11, smoothness: 22, spillSuppression: 33 };
+    const original = clip("tuned", 0, { chromaKey: tuned });
+    const plain = clip("plain");
+    const otherPlain = clip("other-plain");
+    const untouched = clip("untouched");
+    const rows = [row("video", original, plain, untouched), { ...row("video", otherPlain), id: "upper" }];
+    const selection = new Map([["video", ids("tuned", "plain")], ["upper", ids("other-plain")]]);
+
+    const on = batchToggleTrackSelectionChromaKey(rows, selection);
+
+    expect(on).toMatchObject({ count: 3, enabled: true, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
+    const [tunedOn, plainOn] = on.tracks[0].clips;
+    expect(tunedOn.chromaKey).toEqual(tuned);
+    expect(tunedOn.chromaKey).not.toBe(tuned);
+    expect(plainOn.chromaKey).toEqual({ ...DEFAULT_CHROMA_KEY, enabled: true });
+    expect(plainOn.chromaKey).not.toBe(DEFAULT_CHROMA_KEY);
+    expect(plainOn.chromaKey).not.toBe(on.tracks[1].clips[0].chromaKey);
+    expect(on.tracks[0].clips[2]).toBe(untouched);
+
+    const off = batchToggleTrackSelectionChromaKey(on.tracks, selection);
+
+    expect(off).toMatchObject({ count: 3, enabled: false });
+    expect(off.tracks[0].clips[0].chromaKey).toEqual({ ...tuned, enabled: false });
+    expect(off.tracks[0].clips[0].chromaKey).not.toBe(tunedOn.chromaKey);
+    expect(off.tracks[0].clips[1].chromaKey).toEqual(DEFAULT_CHROMA_KEY);
+    expect(off.tracks[0].clips[1].chromaKey).not.toBe(off.tracks[1].clips[0].chromaKey);
+    expect(batchToggleTrackSelectionChromaKey(off.tracks, selection).tracks[0].clips[0].chromaKey).toEqual(tuned);
+    expect(rows[0].clips[0]).toBe(original);
+    expect(rows[0].clips[1]).toBe(plain);
+    expect(original.chromaKey).toBe(tuned);
+    expect(tuned.enabled).toBe(true);
+    expect(plain.chromaKey).toBeUndefined();
+    expect(otherPlain.chromaKey).toBeUndefined();
+  });
+
+  it("counts locked, non-video and compound clips without letting them decide the toggle", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const enabled = clip("enabled", 0, { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true } });
+    const rows = [
+      { ...row("video", compound), id: "locked", isLocked: true },
+      row("audio", compound), row("bgm", clip("group")), row("video", compound, enabled),
+    ];
+    const blocked = new Map(rows.map(track => [track.id, ids("group", "stale")]));
+
+    const skipped = batchToggleTrackSelectionChromaKey(rows, blocked);
+    expect(skipped).toEqual({ tracks: rows, count: 0, enabled: false, skippedLocked: 1, skippedCompound: 1, skippedNonVideo: 2 });
+    expect(skipped.tracks).toBe(rows);
+
+    const result = batchToggleTrackSelectionChromaKey(rows, new Map([...blocked, ["video", ids("group", "enabled")]]));
+    expect(result).toMatchObject({ count: 1, enabled: false, skippedLocked: 1, skippedCompound: 1, skippedNonVideo: 2 });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    expect(result.tracks[3].clips[0]).toBe(compound);
+    expect(result.tracks[3].clips[1].chromaKey?.enabled).toBe(false);
+  });
+
+  it.each([new Map(), new Map([["video", ids("stale")]])])("returns the original tracks for absent targets %s", selection => {
+    const result = batchToggleTrackSelectionChromaKey(tracks, selection);
+    expect(result).toEqual({ tracks, count: 0, enabled: false, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch noise reduction cycle", () => {
+  it("cycles none, light, medium, strong and back to none across video, audio and BGM", () => {
+    const untouched = clip("untouched");
+    const originals = [clip("selected"), clip("selected", 0, { audioEq: { lowDb: 2, midDb: -1, highDb: 3 } }), clip("selected")];
+    const rows = [row("video", untouched, originals[0]), row("audio", originals[1]), row("bgm", originals[2])];
+    const selection = new Map(rows.map(track => [track.id, ids("selected")]));
+    const [none, light, medium, strong] = AUDIO_NOISE_REDUCTION_PROFILES;
+
+    let state = rows;
+    for (const profile of [light, medium, strong, none]) {
+      const result = batchCycleTrackSelectionNoiseReduction(state, selection);
+      expect(result).toMatchObject({ count: 3, profileId: profile.id, profileLabel: profile.label, skippedLocked: 0, skippedCompound: 0 });
+      const eqs = [result.tracks[0].clips[1].audioEq, result.tracks[1].clips[0].audioEq, result.tracks[2].clips[0].audioEq];
+      expect(eqs).toEqual([profile.eq, profile.eq, profile.eq]);
+      expect(new Set([profile.eq, ...eqs]).size).toBe(4);
+      expect(result.tracks[0].clips[0]).toBe(untouched);
+      state = result.tracks;
+    }
+    expect(rows[0].clips[1]).toBe(originals[0]);
+    expect(rows[1].clips[0]).toBe(originals[1]);
+    expect(rows[2].clips[0]).toBe(originals[2]);
+    expect(originals.map(item => item.audioEq)).toEqual([undefined, { lowDb: 2, midDb: -1, highDb: 3 }, undefined]);
+  });
+
+  it.each([
+    [{ lowDb: 2, midDb: -1, highDb: 3 }, "light"],
+    [{ lowDb: -20, midDb: 3, highDb: -6 }, "none"],
+  ] as const)("cycles from the first eligible clip's effective EQ %o to %s", (audioEq, nextId) => {
+    const [, light, medium, strong] = AUDIO_NOISE_REDUCTION_PROFILES;
+    const compound = clip("group", 0, { audioEq: light.eq, compound: { label: "group", clips: [clip("child")] } });
+    const first = clip("first", 0, { audioEq });
+    const second = clip("second", 0, { audioEq: medium.eq });
+    const rows = [
+      { ...row("audio", clip("locked", 0, { audioEq: strong.eq })), id: "locked", isLocked: true },
+      row("video", compound, first, second), row("bgm", clip("bgm", 0, { audioEq: medium.eq })),
+    ];
+    const blocked = new Map([["locked", ids("locked", "stale")], ["video", ids("group")]]);
+    const skipped = batchCycleTrackSelectionNoiseReduction(rows, blocked);
+    expect(skipped).toEqual({ tracks: rows, count: 0, skippedLocked: 1, skippedCompound: 1 });
+    expect(skipped.tracks).toBe(rows);
+
+    const selection = new Map([["bgm", ids("bgm")], ...blocked, ["video", ids("second", "first", "group")]]);
+    const result = batchCycleTrackSelectionNoiseReduction(rows, selection);
+    expect(result).toMatchObject({ count: 3, profileId: nextId, skippedLocked: 1, skippedCompound: 1 });
+    expect(result.tracks[0]).toBe(rows[0]);
+    expect(result.tracks[1].clips[0]).toBe(compound);
+    expect(result.tracks[1].clips[1].audioEq).toEqual(nextId === "light" ? light.eq : DEFAULT_AUDIO_EQ);
+    expect(first.audioEq).toBe(audioEq);
+  });
+
+  it.each([new Map(), new Map([["video", ids("stale")]])])("returns the original tracks for absent targets %s", selection => {
+    const result = batchCycleTrackSelectionNoiseReduction(tracks, selection);
+    expect(result).toEqual({ tracks, count: 0, skippedLocked: 0, skippedCompound: 0 });
     expect(result.tracks).toBe(tracks);
   });
 });
