@@ -119,6 +119,7 @@ export interface EditorShortcutActions {
   selectCompoundClips?: () => void;
   selectClipsWithEffects?: () => void;
   selectClipsWithMasks?: () => void;
+  selectClipsWithAudioProcessing?: () => void;
   rippleTrimStart?: () => void;
   rippleTrimEnd?: () => void;
   trimStartToPlayhead?: () => void;
@@ -309,6 +310,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectCompoundClips", "複合クリップを一括選択", ["G"], true, true, true),
     binding("selectClipsWithEffects", "エフェクト・合成付きクリップを一括選択", ["B"], true, true, true),
     binding("selectClipsWithMasks", "マスク付きクリップを一括選択", ["O"], true, true, true),
+    binding("selectClipsWithAudioProcessing", "音声処理・音量変更付きクリップを一括選択", ["P"], true, true, true),
     binding("applyDefaultTransitionAll", "全カット点にトランジション適用", ["T"], false, true),
     binding("clearAllTransitions", "全トランジションを一括解除", ["X"], true, true),
     binding("toggleSelectedClipTransition", "選択クリップの標準トランジションを切替", ["T"], true, false, true),

@@ -9,7 +9,7 @@ import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./cli
 import { sanitizeClipLabelColor } from "./clip-meta";
 import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
-import { supportsAttribute } from "./clip-attributes";
+import { hasResettableAttribute, supportsAttribute } from "./clip-attributes";
 import {
   AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, matchAudioFinishingPreset, matchNoiseReductionProfile,
 } from "./audio-pro";
@@ -138,6 +138,10 @@ export function selectClipsWithMasks(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveMasks);
 }
 
+export function selectClipsWithAudioProcessing(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(isMixerTrack), hasActiveAudioProcessing);
+}
+
 export function hasActiveEffects(clip: TimelineClip): boolean {
   const { blur } = clip;
   return Boolean(sanitizeChromaKey(clip.chromaKey)) ||
@@ -149,6 +153,10 @@ export function hasActiveEffects(clip: TimelineClip): boolean {
 
 export function hasActiveMasks(clip: TimelineClip): boolean {
   return Array.isArray(clip.masks) && clip.masks.length > 0;
+}
+
+export function hasActiveAudioProcessing(clip: TimelineClip): boolean {
+  return hasResettableAttribute(clip, "audio");
 }
 
 export function hasActiveKeyframes(clip: TimelineClip): boolean {

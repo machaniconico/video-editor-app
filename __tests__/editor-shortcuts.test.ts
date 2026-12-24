@@ -716,6 +716,9 @@ const shortcuts = [
   ["selectClipsWithMasks", { key: "O", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithMasks", { key: "Ø", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithMasks", { key: "O", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectClipsWithAudioProcessing", { key: "P", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithAudioProcessing", { key: "∏", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithAudioProcessing", { key: "P", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1383,17 +1386,18 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "ø", "π", "∏"],
-    ["MacIntel", "o", "p", "P"],
-    ["Win32", "o", "p", "P"],
-    ["Linux", "o", "p", "P"],
-  ])("keeps clip processing and plain or shifted O/P independent on %s (%s/%s/%s)", (platform, optionO, optionP, optionShiftP) => {
+    ["MacIntel", "ø", "π", "∏", { metaKey: true }],
+    ["MacIntel", "o", "p", "P", { metaKey: true }],
+    ["Win32", "o", "p", "P", { ctrlKey: true }],
+    ["Linux", "o", "p", "P", { ctrlKey: true }],
+  ] as const)("keeps clip processing, audio selection and plain or shifted O/P independent on %s (%s/%s/%s)", (platform, optionO, optionP, optionShiftP, modifier) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
       toggleSelectedClipChromaKey: () => run("chroma"),
       cycleSelectedClipNoiseReduction: () => run("noise"),
       cycleSelectedClipAudioFinishingPreset: () => run("finishing preset"),
+      selectClipsWithAudioProcessing: () => run("audio selection"),
       markOut: () => run("mark"),
       jumpWorkAreaOut: () => run("jump"),
       toggleFullscreenPreview: () => run("fullscreen"),
@@ -1403,12 +1407,13 @@ describe("extended editor shortcuts", () => {
     for (const event of [
       { key: optionO, altKey: true }, { key: optionP, altKey: true },
       { key: optionShiftP, altKey: true, shiftKey: true },
+      { key: optionShiftP, altKey: true, shiftKey: true, ...modifier },
       { key: "o" }, { key: "O", shiftKey: true }, { key: "p" }, { key: "P", shiftKey: true },
     ]) {
       expect(press(event).preventDefault).toHaveBeenCalledOnce();
       release(event.key);
     }
-    expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "finishing preset", "mark", "jump", "fullscreen", "template"]);
+    expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "finishing preset", "audio selection", "mark", "jump", "fullscreen", "template"]);
   });
 
   it.each([
@@ -1880,6 +1885,15 @@ describe("extended editor shortcuts", () => {
     expect(items[effectSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithMasks", label: "マスク付きクリップを一括選択",
       keysApple: ["⌘⌥⇧O"], keysOther: ["Ctrl+Alt+Shift+O"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists audio processing clip selection right after masked clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const maskSelectionIndex = items.findIndex(item => item.id === "selectClipsWithMasks");
+    expect(items[maskSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithAudioProcessing", label: "音声処理・音量変更付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧P"], keysOther: ["Ctrl+Alt+Shift+P"], modifier: true, shift: true, alt: true,
     });
   });
 

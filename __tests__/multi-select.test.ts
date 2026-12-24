@@ -19,7 +19,8 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithEffects,
+  hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
+  selectClipsWithAudioProcessing, selectClipsWithEffects,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
@@ -379,6 +380,37 @@ describe("selectClipsWithMasks", () => {
 
   it("returns an empty map when no unlocked video clip has a mask", () => {
     expect(selectClipsWithMasks([row("video", empty, plain), audio, bgm, locked])).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithAudioProcessing", () => {
+  const changedVolume = clip("volume", 0, { volume: 0.5 });
+  const defaultVolume = clip("default");
+  const flatEq = clip("flat-eq", 0, { audioEq: { lowDb: 0, midDb: 0, highDb: 0 } });
+  const locked = { ...row("audio", changedVolume), id: "locked", isLocked: true };
+  const adjustment = row("adjustment" as TimelineTrack["type"], changedVolume);
+
+  it("selects each audio change across unlocked mixer tracks", () => {
+    const rows = [
+      row("video", changedVolume, clip("eq", 0, { audioEq: { lowDb: 0, midDb: -3, highDb: 0 } }), defaultVolume),
+      row("audio", clip("duck", 0, { autoDuck: true }), clip("fade-in", 0, { audioFadeIn: 0.5 }), flatEq),
+      row("bgm", clip("fade-out", 0, { audioFadeOut: 0.5 }),
+        clip("keyframes", 0, { volumeKeyframes: [{ time: 1, volume: 0.5, easing: "linear" }] })),
+      locked,
+      adjustment,
+    ];
+
+    expect(selectClipsWithAudioProcessing(rows)).toEqual(new Map([
+      ["video", ids("volume", "eq")],
+      ["audio", ids("duck", "fade-in")],
+      ["bgm", ids("fade-out", "keyframes")],
+    ]));
+  });
+
+  it("returns an empty map when editable mixer clips use default audio settings", () => {
+    expect(hasActiveAudioProcessing(defaultVolume)).toBe(false);
+    expect(hasActiveAudioProcessing(flatEq)).toBe(false);
+    expect(selectClipsWithAudioProcessing([row("video", defaultVolume, flatEq), locked, adjustment])).toEqual(new Map());
   });
 });
 
