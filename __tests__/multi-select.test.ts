@@ -9,7 +9,7 @@ import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
-  batchCycleTrackSelectionNoiseReduction,
+  batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
   batchCycleTrackSelectionTransitionType,
   batchToggleTrackSelectionChromaKey,
   batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
@@ -1037,6 +1037,92 @@ describe("batch chroma key toggle", () => {
     const result = batchToggleTrackSelectionChromaKey(tracks, selection);
     expect(result).toEqual({ tracks, count: 0, enabled: false, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
     expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("batch chroma key color cycle", () => {
+  it("enables selected clips at green and cycles through all presets while preserving per-clip settings", () => {
+    const tuned = { enabled: false, keyColor: "#FFFFFF", similarity: 11, smoothness: 22, spillSuppression: 33 };
+    const original = clip("tuned", 0, { chromaKey: tuned });
+    const untouched = clip("untouched");
+    let rows = [row("video", original, untouched), { ...row("video", clip("plain")), id: "upper" }];
+    const selection = new Map([["upper", ids("plain")], ["video", ids("tuned")]]);
+
+    for (const [keyColor, colorLabel] of [
+      ["#00FF00", "グリーン"], ["#0047FF", "ブルー"], ["#FF00FF", "マゼンタ"],
+      ["#FFFFFF", "ホワイト"], ["#00FF00", "グリーン"],
+    ]) {
+      const result = batchCycleTrackSelectionChromaKeyColor(rows, selection);
+      expect(result).toMatchObject({ count: 2, keyColor, colorLabel, skippedLocked: 0, skippedCompound: 0, skippedNonVideo: 0 });
+      expect(result.tracks[0].clips[0].chromaKey).toEqual({ ...tuned, enabled: true, keyColor });
+      expect(result.tracks[0].clips[1]).toBe(untouched);
+      expect(result.tracks[1].clips[0].chromaKey).toEqual({ ...DEFAULT_CHROMA_KEY, enabled: true, keyColor });
+      rows = result.tracks;
+    }
+    expect(original.chromaKey).toBe(tuned);
+    expect(tuned.enabled).toBe(false);
+  });
+
+  it.each([
+    [{ enabled: true }, "#0047FF", "ブルー"],
+    [{ enabled: true, keyColor: "", color: "#0047FF" }, "#FF00FF", "マゼンタ"],
+    [{ enabled: true, color: "#0047ff" }, "#FF00FF", "マゼンタ"],
+    [{ enabled: true, keyColor: "#0047ff", color: "#FFFFFF" }, "#FF00FF", "マゼンタ"],
+    [{ enabled: true, keyColor: "#123456" }, "#00FF00", "グリーン"],
+  ] as const)("cycles from %j to %s", (chromaKey, keyColor, colorLabel) => {
+    const rows = [row("video", clip("selected", 0, { chromaKey: chromaKey as TimelineClip["chromaKey"] }))];
+    const result = batchCycleTrackSelectionChromaKeyColor(rows, new Map([["video", ids("selected")]]));
+    expect(result).toMatchObject({ count: 1, keyColor, colorLabel });
+    expect(result.tracks[0].clips[0].chromaKey).toMatchObject({
+      ...DEFAULT_CHROMA_KEY, enabled: true, keyColor,
+    });
+  });
+
+  it("uses the first eligible clip and preserves clips already at the next preset", () => {
+    const green = clip("green", 0, { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true } });
+    const blue = clip("blue", 0, { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true, keyColor: "#0047ff" } });
+    const rows = [row("video", green, blue)];
+    const result = batchCycleTrackSelectionChromaKeyColor(rows, new Map([["video", ids("blue", "green")]]));
+    expect(result).toMatchObject({ count: 1, keyColor: "#0047FF", colorLabel: "ブルー" });
+    expect(result.tracks[0].clips[0].chromaKey?.keyColor).toBe("#0047FF");
+    expect(result.tracks[0].clips[1]).toBe(blue);
+  });
+
+  it("repairs missing and non-finite settings on a clip already at the next color", () => {
+    const green = clip("green", 0, { chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true } });
+    const incomplete = { enabled: true, keyColor: "#0047FF", similarity: NaN, smoothness: Infinity };
+    const blue = clip("blue", 0, { chromaKey: incomplete as TimelineClip["chromaKey"] });
+    const rows = [row("video", green, blue)];
+    const result = batchCycleTrackSelectionChromaKeyColor(rows, new Map([["video", ids("green", "blue")]]));
+
+    expect(result.count).toBe(2);
+    expect(result.tracks[0].clips[1].chromaKey).toEqual({
+      ...DEFAULT_CHROMA_KEY, enabled: true, keyColor: "#0047FF",
+    });
+  });
+
+  it("counts and preserves locked, non-video and compound selections", () => {
+    const chromaKey = { ...DEFAULT_CHROMA_KEY, enabled: true };
+    const skipped = clip("skip", 0, { chromaKey });
+    const compound = clip("skip", 0, { chromaKey, compound: { label: "group", clips: [clip("child")] } });
+    const rows = [
+      { ...row("video", compound), id: "locked", isLocked: true },
+      { ...row("audio", skipped), id: "locked-audio", isLocked: true },
+      row("audio", compound), row("bgm", skipped), row("video", compound, clip("eligible")),
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids("skip", "stale")]));
+    const counts = { skippedLocked: 2, skippedCompound: 1, skippedNonVideo: 2 };
+
+    const blocked = batchCycleTrackSelectionChromaKeyColor(rows, selection);
+    expect(blocked).toStrictEqual({ tracks: rows, count: 0, ...counts });
+    expect(blocked.tracks).toBe(rows);
+
+    selection.get("video")?.add("eligible");
+    const result = batchCycleTrackSelectionChromaKeyColor(rows, selection);
+    expect(result).toMatchObject({ count: 1, keyColor: "#00FF00", colorLabel: "グリーン", ...counts });
+    rows.slice(0, -1).forEach((track, index) => expect(result.tracks[index]).toBe(track));
+    expect(result.tracks[4].clips[0]).toBe(compound);
+    expect(result.tracks[4].clips[1].chromaKey).toEqual(chromaKey);
   });
 });
 

@@ -31,7 +31,7 @@ import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
-  batchCycleTrackSelectionBlurIntensity,
+  batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionTransitionType,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
@@ -2567,6 +2567,26 @@ export default function EditorScreen() {
     showToast(result.enabled ? "クロマキーをオンにしました" : "クロマキーをオフにしました", "success");
   }
 
+  function handleCycleSelectedClipChromaKeyColor() {
+    if (!activeSelection?.size) {
+      showToast("クリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionChromaKeyColor(tracks, activeSelection);
+    if (!result.count) {
+      if (result.skippedLocked) showToast("ロック中のトラックのクリップは変更できません");
+      else if (result.skippedCompound) showToast("複合クリップはクロマキーに対応していません");
+      else if (result.skippedNonVideo) showToast("クロマキーは映像クリップのみ対応しています");
+      else showToast("変更できるクリップがありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionChromaKeyColor(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(result.count > 1 ? `クロマキー色: ${result.colorLabel} (${result.count}件)`
+      : `クロマキー色: ${result.colorLabel}`, "success");
+  }
+
   function handleCycleSelectedClipBlur() {
     if (!activeSelection?.size) {
       showToast("クリップを選択してください");
@@ -3108,6 +3128,7 @@ export default function EditorScreen() {
     cycleSelectedClipTransitionType: isFullscreenPreview ? undefined : handleCycleSelectedClipTransitionType,
     cycleSelectedClipBlendMode: isFullscreenPreview ? undefined : handleCycleSelectedClipBlendMode,
     toggleSelectedClipChromaKey: isFullscreenPreview ? undefined : handleToggleSelectedClipChromaKey,
+    cycleSelectedClipChromaKeyColor: isFullscreenPreview ? undefined : handleCycleSelectedClipChromaKeyColor,
     cycleSelectedClipBlur: isFullscreenPreview ? undefined : handleCycleSelectedClipBlur,
     cycleSelectedClipBlurIntensity: isFullscreenPreview ? undefined : handleCycleSelectedClipBlurIntensity,
     cycleSelectedClipNoiseReduction: isFullscreenPreview ? undefined : handleCycleSelectedClipNoiseReduction,

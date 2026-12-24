@@ -13,7 +13,7 @@ import {
   AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, matchAudioFinishingPreset, matchNoiseReductionProfile,
 } from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
-import { DEFAULT_CHROMA_KEY } from "./chroma-key";
+import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "./chroma-key";
 import { BLUR_MODE_LABELS, DEFAULT_CLIP_BLUR, patchClipBlur, sanitizeClipBlur } from "./blur-fx";
 
 type Tracks = readonly TimelineTrack[];
@@ -460,6 +460,68 @@ export function batchToggleTrackSelectionChromaKey(
       return { ...clip, chromaKey: { ...DEFAULT_CHROMA_KEY, ...clip.chromaKey, keyColor, enabled } };
     }));
   return { ...result, enabled, skippedLocked, skippedCompound, skippedNonVideo };
+}
+
+export function batchCycleTrackSelectionChromaKeyColor(
+  tracks: TimelineTrack[], selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  keyColor?: string;
+  colorLabel?: string;
+  skippedLocked: number;
+  skippedCompound: number;
+  skippedNonVideo: number;
+} {
+  let firstClip: TimelineClip | undefined;
+  let skippedLocked = 0;
+  let skippedCompound = 0;
+  let skippedNonVideo = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLocked++;
+      else if (track.type !== "video") skippedNonVideo++;
+      else if (isCompoundClip(clip)) skippedCompound++;
+      else firstClip ??= clip;
+    }
+  }
+
+  if (!firstClip) return { tracks, count: 0, skippedLocked, skippedCompound, skippedNonVideo };
+
+  const currentColor = sanitizeChromaKey(firstClip.chromaKey)?.keyColor;
+  const currentIndex = currentColor
+    ? CHROMA_KEY_COLOR_PRESETS.findIndex(preset => preset.color === currentColor)
+    : -1;
+  const { color: keyColor, label: colorLabel } =
+    CHROMA_KEY_COLOR_PRESETS[(currentIndex + 1) % CHROMA_KEY_COLOR_PRESETS.length];
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, keyColor, (clip, track) => {
+      if (track.type !== "video" || isCompoundClip(clip)) return clip;
+      const { chromaKey } = clip;
+      const { similarity, smoothness, spillSuppression } = chromaKey ?? DEFAULT_CHROMA_KEY;
+      const hasSimilarity = Number.isFinite(similarity);
+      const hasSmoothness = Number.isFinite(smoothness);
+      const hasSpillSuppression = Number.isFinite(spillSuppression);
+      if (chromaKey?.enabled === true && typeof chromaKey.keyColor === "string" &&
+          chromaKey.keyColor.toUpperCase() === keyColor && hasSimilarity && hasSmoothness && hasSpillSuppression) return clip;
+      return {
+        ...clip,
+        chromaKey: {
+          ...chromaKey,
+          enabled: true,
+          keyColor,
+          similarity: hasSimilarity ? similarity : DEFAULT_CHROMA_KEY.similarity,
+          smoothness: hasSmoothness ? smoothness : DEFAULT_CHROMA_KEY.smoothness,
+          spillSuppression: hasSpillSuppression ? spillSuppression : DEFAULT_CHROMA_KEY.spillSuppression,
+        },
+      };
+    }));
+  return { ...result, keyColor, colorLabel, skippedLocked, skippedCompound, skippedNonVideo };
 }
 
 export function batchCycleTrackSelectionBlur(

@@ -54,6 +54,8 @@ describe("filterShortcutGroups", () => {
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
+    ["⌥⇧O", true, ["cycleSelectedClipChromaKeyColor"]],
+    ["Alt+Shift+O", false, ["cycleSelectedClipChromaKeyColor"]],
     ["音声仕上げプリセット", true, ["cycleSelectedClipAudioFinishingPreset"]],
     ["cTrL+z", false, ["undo"]],
     ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
@@ -691,6 +693,8 @@ const shortcuts = [
   ["cycleSelectedClipBlendMode", { key: "B", altKey: true, shiftKey: true }],
   ["toggleSelectedClipChromaKey", { key: "ø", altKey: true }],
   ["toggleSelectedClipChromaKey", { key: "o", altKey: true }],
+  ["cycleSelectedClipChromaKeyColor", { key: "Ø", altKey: true, shiftKey: true }],
+  ["cycleSelectedClipChromaKeyColor", { key: "O", altKey: true, shiftKey: true }],
   ["cycleSelectedClipBlur", { key: "∆", altKey: true }],
   ["cycleSelectedClipBlur", { key: "j", altKey: true }],
   ["cycleSelectedClipBlurIntensity", { key: "Ô", altKey: true, shiftKey: true }],
@@ -1360,6 +1364,34 @@ describe("extended editor shortcuts", () => {
       release(event.key);
     }
     expect(run.mock.calls.flat()).toEqual(["chroma", "noise", "finishing preset", "mark", "jump", "fullscreen", "template"]);
+  });
+
+  it.each([
+    ["MacIntel", "ø", "Ø"],
+    ["Win32", "o", "O"],
+    ["Linux", "o", "O"],
+  ])("cycles chroma key color independently of the other O actions on %s", (platform, optionO, optionShiftO) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      markOut: () => run("mark"),
+      jumpWorkAreaOut: () => run("jump"),
+      toggleSelectedClipChromaKey: () => run("toggle"),
+      cycleSelectedClipChromaKeyColor: () => run("cycle"),
+    });
+
+    for (const event of [{ key: "o" }, { key: "O", shiftKey: true }, { key: optionO, altKey: true }]) {
+      expect(press(event).preventDefault).toHaveBeenCalledOnce();
+      release(event.key);
+    }
+    const chord = { key: optionShiftO, altKey: true, shiftKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release(optionShiftO);
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    release(optionShiftO);
+    expect(run.mock.calls.flat()).toEqual(["mark", "jump", "toggle", "cycle", "cycle"]);
   });
 
   it.each([
