@@ -39,6 +39,16 @@ export function nextCompareMode(current: ColorCompareMode): ColorCompareMode {
   return index < 0 ? "before" : COMPARE_MODES[(index + 1) % COMPARE_MODES.length];
 }
 
+export function nextFilterPreset<T extends { id: string }>(
+  presets: readonly T[],
+  currentFilterId: string | null | undefined,
+): T | null {
+  if (!presets.length) return null;
+  if (!currentFilterId) return presets[1] ?? presets[0];
+  const index = presets.findIndex((preset) => preset.id === currentFilterId);
+  return index < 0 ? presets[0] : presets[(index + 1) % presets.length];
+}
+
 /**
  * The split compare is a paused-frame view: while playing both sides would show the same ungraded
  * video. True only on a real play start (paused → playing) inside the split, so entering the split

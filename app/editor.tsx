@@ -69,7 +69,7 @@ import { useRealtimePreview, useRoutedTransport } from "@/hooks/use-realtime-pre
 import { previewRouting, REALTIME_PREVIEW_SETTINGS, type PreviewRouting } from "@/lib/preview/realtime-preview";
 import {
   COLOR_COMPARE_MODE_LABELS, DEFAULT_SPLIT_RATIO, buildBypassedLookProject, buildGradedPreviewProject,
-  clampSplitRatio, hasActiveLookAdjustments, nextCompareMode, shouldExitSplitOnPlay,
+  clampSplitRatio, hasActiveLookAdjustments, nextCompareMode, nextFilterPreset, shouldExitSplitOnPlay,
   type ColorCompareMode,
 } from "@/lib/color-compare";
 import {
@@ -1090,6 +1090,33 @@ export default function EditorScreen() {
     panelOpacity.value = withTiming(0, { duration: 150 });
     panelHeight.value = withTiming(0, { duration: 250 });
   }, [project, dispatch, panelOpacity, panelHeight]);
+
+  const handleCycleProjectFilter = useCallback(() => {
+    const current = latestLocal.current;
+    if (!latestProject.current || !current) return;
+    const { selectedFilter, filterIntensity } = current;
+    const next = nextFilterPreset(FILTERS, selectedFilter);
+    if (!next) return;
+
+    const effectiveIntensity = next.id !== "original" && filterIntensity <= 0 ? 100 : filterIntensity;
+    latestLocal.current = {
+      ...current,
+      selectedFilter: next.id,
+      filterIntensity: effectiveIntensity,
+      selectedCustomLutData: undefined,
+      customLutName: undefined,
+    };
+    setSelectedFilter(next.id);
+    setFilterIntensity(effectiveIntensity);
+    setSelectedCustomLutData(undefined);
+    setCustomLutName(undefined);
+    dispatch({
+      type: "UPDATE_CURRENT_PROJECT",
+      payload: { filter: next.id === "original" ? null : { id: next.id, name: next.name, intensity: effectiveIntensity } },
+    });
+    void Haptics.selectionAsync();
+    showToast(`フィルター: ${next.name}`, "success");
+  }, [dispatch, showToast]);
 
   // One-tap SNS template: a single UPDATE (= one undo step), then the local mirrors follow it.
   // Staged look / loudness edits it would replace get their own preceding UPDATE, so undo restores them.
@@ -3130,6 +3157,7 @@ export default function EditorScreen() {
     toggleTemplatePanel: isFullscreenPreview ? undefined : () => openPanel("template"),
     cyclePreviewGuide: handleCycleGuideMode,
     cycleColorCompare: handleCycleColorCompare,
+    cycleProjectFilter: handleCycleProjectFilter,
     toggleFullscreenPreview: () => setIsFullscreenPreview((prev) => !prev),
     zoomTimelineIn: isFullscreenPreview ? undefined : () => setZoomInTrigger(count => count + 1),
     zoomTimelineOut: isFullscreenPreview ? undefined : () => setZoomOutTrigger(count => count + 1),

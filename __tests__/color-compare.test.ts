@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FILTERS } from "../components/editor/editor-options";
 import {
   COLOR_COMPARE_MODE_LABELS,
   DEFAULT_SPLIT_RATIO,
@@ -12,6 +13,7 @@ import {
   computeSplitRatioFromDrag,
   hasActiveLookAdjustments,
   nextCompareMode,
+  nextFilterPreset,
   shouldExitSplitOnPlay,
   type ColorCompareMode,
 } from "../lib/color-compare";
@@ -29,6 +31,34 @@ const layer = (patch: Partial<AdjustmentLayer> = {}): AdjustmentLayer => ({
 });
 
 const adjustments = (patch: Partial<ColorAdjustments>): ColorAdjustments => ({ ...DEFAULT_COLOR_ADJUSTMENTS, ...patch });
+
+describe("nextFilterPreset", () => {
+  it("cycles through the built-in presets and returns to original", () => {
+    let currentId = "original";
+    for (const expected of ["vivid", "mono", "sepia", "warm", "cool", "dramatic", "fade", "original"]) {
+      const next = nextFilterPreset(FILTERS, currentId);
+      expect(next?.id).toBe(expected);
+      currentId = expected;
+    }
+  });
+
+  it.each([null, undefined, ""])("advances from original when the current id is %j", (currentId) => {
+    expect(nextFilterPreset(FILTERS, currentId)).toBe(FILTERS[1]);
+  });
+
+  it.each(["lut-imported-1", "unknown"])("returns to original from %s", (currentId) => {
+    expect(nextFilterPreset(FILTERS, currentId)).toBe(FILTERS[0]);
+  });
+
+  it("returns null when there are no presets", () => {
+    expect(nextFilterPreset([], "original")).toBeNull();
+  });
+
+  it.each(["original", "unknown", undefined])("returns the only preset when the current id is %j", (currentId) => {
+    const onlyPreset = { id: "original", name: "Original" };
+    expect(nextFilterPreset([onlyPreset], currentId)).toBe(onlyPreset);
+  });
+});
 
 describe("clampSplitRatio", () => {
   it("keeps in-range values", () => {

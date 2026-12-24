@@ -185,6 +185,7 @@ export interface EditorShortcutActions {
   toggleTemplatePanel?: () => void;
   cyclePreviewGuide?: () => void;
   cycleColorCompare?: () => void;
+  cycleProjectFilter?: () => void;
   toggleFullscreenPreview?: () => void;
   zoomTimelineIn?: () => void;
   zoomTimelineOut?: () => void;
@@ -411,6 +412,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleTemplatePanel", "テンプレートパネルを開閉", ["P"], false, true),
     binding("cyclePreviewGuide", "プレビューガイドを切替", ["G"]),
     binding("cycleColorCompare", "カラー比較（適用前／分割）を切替", ["\\"]),
+    binding("cycleProjectFilter", "フィルタープリセットを切替", ["\\"], false, false, true),
     binding("toggleFullscreenPreview", "プレビュー全画面を切替", ["P"]),
     binding("zoomTimelineIn", "タイムラインを拡大", ["=", "+"]),
     binding("zoomTimelineOut", "タイムラインを縮小", ["-"]),
@@ -540,7 +542,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
-    "…": ";", "æ": "'", "÷": "/",
+    "…": ";", "æ": "'", "÷": "/", "«": "\\",
     "ø": "o", "∆": "j", "π": "p", "∏": "p",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "‚": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
@@ -549,7 +551,8 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   const isJisMinus = (event: KeyboardEvent) => !isApple && event.code === "Minus" && event.key === "=";
   const shortcutKey = (event: KeyboardEvent) => {
     // JIS may report a yen sign for backslash. On macOS, Option+Y also produces a yen sign.
-    if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === "¥") return "\\";
+    if (event.key === "¥" && !event.ctrlKey && !event.metaKey &&
+      (!event.altKey || event.code === "IntlYen" || event.code === "IntlRo")) return "\\";
     if (event.altKey && isJisMinus(event)) return "-";
     if (isApple && event.altKey && event.key in appleAltKeyMap) return appleAltKeyMap[event.key];
     // Shift+0 can report an unidentified key on JIS or a bound symbol on other layouts.

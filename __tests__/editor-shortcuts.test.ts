@@ -551,6 +551,7 @@ const shortcuts = [
   ["cycleColorCompare", { key: "\\" }],
   ["cycleColorCompare", { key: "\\", shiftKey: true }],
   ["cycleColorCompare", { key: "¥" }],
+  ["cycleProjectFilter", { key: "\\", altKey: true }],
   ["toggleFullscreenPreview", { key: "p" }],
   ["toggleFullscreenPreview", { key: "P" }],
   ["markIn", { key: "i" }],
@@ -805,6 +806,50 @@ const shortcuts = [
 ] as const;
 
 describe("extended editor shortcuts", () => {
+  it.each([
+    ["Win32", "\\", "Backslash"],
+    ["Linux", "\\", "Backslash"],
+    ["MacIntel", "«", "Backslash"],
+    ["Win32", "¥", "IntlYen"],
+    ["MacIntel", "¥", "IntlRo"],
+  ])("cycles the project filter once per press on %s with %s (%s)", (platform, key, code) => {
+    const { actions, press, release } = setup({ platform });
+    const cycleProjectFilter = vi.fn();
+    const cycleColorCompare = vi.fn();
+    Object.assign(actions, { cycleProjectFilter, cycleColorCompare });
+    const chord = { key, code, altKey: true };
+    const repeat = { ...chord, repeat: true };
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    release(key, code);
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(cycleProjectFilter).toHaveBeenCalledOnce();
+    expect(cycleColorCompare).not.toHaveBeenCalled();
+  });
+
+  it("leaves Option+Y unhandled and keeps plain backslash for color comparison", () => {
+    const { actions, press } = setup({ platform: "MacIntel" });
+    const cycleProjectFilter = vi.fn();
+    const cycleColorCompare = vi.fn();
+    Object.assign(actions, { cycleProjectFilter, cycleColorCompare });
+
+    expect(press({ key: "¥", code: "KeyY", altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(cycleProjectFilter).not.toHaveBeenCalled();
+    expect(cycleColorCompare).not.toHaveBeenCalled();
+
+    expect(press({ key: "\\", code: "Backslash" }).preventDefault).toHaveBeenCalledOnce();
+    expect(cycleProjectFilter).not.toHaveBeenCalled();
+    expect(cycleColorCompare).toHaveBeenCalledOnce();
+  });
+
+  it("lists the project filter shortcut in navigation on both platforms", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    expect(navigation?.items.find(item => item.id === "cycleProjectFilter")).toMatchObject({
+      label: "フィルタープリセットを切替", keysApple: ["⌥\\"], keysOther: ["Alt+\\"],
+    });
+  });
+
   it.each([
     ["MacIntel", "metaKey", "÷"],
     ["Win32", "ctrlKey", "/"],
