@@ -44,6 +44,7 @@ import {
   hasActiveAudioProcessing, selectClipsWithAudioProcessing,
   hasClipNote, selectClipsWithNotes,
   hasActiveTransform, selectClipsWithTransform,
+  hasClipLabelColor, selectLabeledClips,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2317,6 +2318,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `メモ付きクリップ${count}件を選択しました`);
   }
 
+  function handleSelectLabeledClips() {
+    const next = selectLabeledClips(tracks);
+    const emptyMessage = "色ラベル付きクリップはありません";
+    if (next.size === 0) {
+      const hasLockedLabeledClips = tracks.some(track =>
+        isTrackLocked(track) && track.clips.some(hasClipLabelColor));
+      showToast(hasLockedLabeledClips ? "色ラベル付きクリップはロック中トラックのみにあります" : emptyMessage, "info");
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `色ラベル付きクリップ${count}件を選択しました`);
+  }
+
   function handleSelectClipsWithTransform() {
     const next = selectClipsWithTransform(tracks);
     const emptyMessage = "変形・反転・クロップ付きクリップはありません";
@@ -3350,6 +3363,7 @@ export default function EditorScreen() {
     selectClipsWithAudioProcessing: isFullscreenPreview ? undefined : handleSelectClipsWithAudioProcessing,
     selectClipsWithNotes: isFullscreenPreview ? undefined : handleSelectClipsWithNotes,
     selectClipsWithTransform: isFullscreenPreview ? undefined : handleSelectClipsWithTransform,
+    selectLabeledClips: isFullscreenPreview ? undefined : handleSelectLabeledClips,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,

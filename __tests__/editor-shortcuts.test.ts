@@ -725,6 +725,9 @@ const shortcuts = [
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "Ô", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectLabeledClips", { key: "C", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectLabeledClips", { key: "Ç", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectLabeledClips", { key: "C", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1253,9 +1256,10 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["MacIntel", "metaKey", "C"],
     ["MacIntel", "metaKey", "Ç"],
     ["Win32", "ctrlKey", "C"],
-  ] as const)("selects same color label clips once per press without other C actions on %s",
+  ] as const)("keeps the two color label selection shortcuts and other C actions distinct on %s (%s, %s)",
     (platform, modifier, key) => {
       const { press, release, actions } = setup({ platform });
       const run = vi.fn();
@@ -1264,6 +1268,7 @@ describe("extended editor shortcuts", () => {
         toggleFilterPanel: () => run("filter"),
         copyClipAttributes: () => run("copy"),
         selectSameLabelColorClips: () => run("select"),
+        selectLabeledClips: () => run("selectLabeled"),
       });
 
       expect(press({ key: "c" }).preventDefault).toHaveBeenCalledOnce();
@@ -1276,7 +1281,10 @@ describe("extended editor shortcuts", () => {
       expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
       expect(release(key).preventDefault).not.toHaveBeenCalled();
       expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
-      expect(run.mock.calls).toEqual([["center"], ["filter"], ["copy"], ["select"]]);
+      const labeledChord = { ...chord, [modifier]: true };
+      expect(press(labeledChord).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ ...labeledChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([["center"], ["filter"], ["copy"], ["select"], ["selectLabeled"]]);
     },
   );
 
@@ -1918,6 +1926,15 @@ describe("extended editor shortcuts", () => {
     expect(items[noteSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithTransform", label: "変形・反転・クロップ付きクリップを一括選択",
       keysApple: ["⌘⌥⇧J"], keysOther: ["Ctrl+Alt+Shift+J"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists color-labeled clip selection right after transform selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const transformSelectionIndex = items.findIndex(item => item.id === "selectClipsWithTransform");
+    expect(items[transformSelectionIndex + 1]).toMatchObject({
+      id: "selectLabeledClips", label: "色ラベル付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧C"], keysOther: ["Ctrl+Alt+Shift+C"], modifier: true, shift: true, alt: true,
     });
   });
 

@@ -99,6 +99,14 @@ export function selectClipsByLabelColor(tracks: Tracks, labelColor: string): Map
   return collectSelection(tracks, clip => sanitizeClipLabelColor(clip.labelColor)?.toLowerCase() === color);
 }
 
+export function hasClipLabelColor(clip: Pick<TimelineClip, "labelColor">): boolean {
+  return Boolean(sanitizeClipLabelColor(clip.labelColor));
+}
+
+export function selectLabeledClips(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, hasClipLabelColor);
+}
+
 export function selectClipsBySourceUri(tracks: Tracks, sourceUri: string): Map<string, Set<string>> {
   const normalized = sourceUri.trim();
   if (!normalized) return new Map();

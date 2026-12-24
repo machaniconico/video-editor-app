@@ -6,6 +6,7 @@ import { AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_
 import { DEFAULT_CLIP_BLUR } from "../lib/blur-fx";
 import { DEFAULT_BATCH_TRANSITION_DURATION } from "../lib/batch-transitions";
 import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
+import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
   applyTrackSelection, batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
@@ -18,7 +19,7 @@ import {
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
-  batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
+  batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
@@ -46,6 +47,40 @@ const ids = (...values: string[]) => new Set(values);
 const points = [{ position: 0, speed: 2 }, { position: 1, speed: 2 }];
 const ramp = clip("a", 1, { speedRamp: { preset: "custom", points } });
 const tracks = [row("video", ramp, clip("b", 3)), row("audio", clip("c", 2)), row("bgm", clip("d", 7))];
+
+describe("selectLabeledClips", () => {
+  const paletteColor = TRACK_COLOR_PALETTE[0].color;
+  const locked = {
+    ...row("video", clip("locked-clip", 0, { labelColor: paletteColor })),
+    id: "locked",
+    isLocked: true,
+  };
+
+  it("selects clips with palette and custom hex labels across unlocked tracks", () => {
+    const rows = [
+      row("video", clip("palette", 0, { labelColor: paletteColor })),
+      row("audio", clip("custom", 0, { labelColor: "#012AbC" })),
+      row("bgm", clip("bgm", 0, { labelColor: TRACK_COLOR_PALETTE[3].color }), clip("unlabeled")),
+      locked,
+    ];
+
+    expect(selectLabeledClips(rows)).toEqual(new Map([
+      ["video", ids("palette")],
+      ["audio", ids("custom")],
+      ["bgm", ids("bgm")],
+    ]));
+  });
+
+  it("returns an empty map when editable clips have invalid, empty, or missing labels", () => {
+    const rows = [
+      row("video", clip("invalid", 0, { labelColor: "red" }), clip("empty", 0, { labelColor: "" })),
+      row("audio", clip("unlabeled")),
+      locked,
+    ];
+
+    expect(selectLabeledClips(rows)).toEqual(new Map());
+  });
+});
 
 describe("selectClipsBySourceUri", () => {
   const sourceUri = "file://common.mp4";
