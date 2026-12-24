@@ -19,7 +19,8 @@ import {
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
-  selectClipsBySourceUri, selectClipsWithTransitions, selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
+  hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithKeyframes, selectClipsWithTransitions,
+  selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
 } from "../lib/multi-select";
@@ -238,6 +239,44 @@ describe("selectSpeedModifiedClips", () => {
     ];
 
     expect(selectSpeedModifiedClips(rows)).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithKeyframes", () => {
+  const transformKeyframe = { id: "transform", time: 0, property: "scale", value: 100, easing: "linear" } as const;
+  const volumeKeyframe = { time: 4, volume: 0.5, easing: "linear" } as const;
+  const bounds = { x: 0, y: 0, width: 50, height: 50 };
+  const mask = { id: "mask", shape: "rectangle", inverted: false, feather: 0, ...bounds } as const;
+  const maskKeyframe = { id: "geometry", time: 1, ...bounds, rotation: 0, easing: "linear" } as const;
+  const transform = clip("transform", 8, { keyframes: [transformKeyframe] });
+  const locked = { ...row("video", transform), id: "locked", isLocked: true };
+
+  it("selects transform, mask and volume keyframes across unlocked video and audio tracks", () => {
+    const rows = [
+      row("video", transform, clip("masked", 12, { masks: [{ ...mask, keyframes: [maskKeyframe] }] })),
+      row("audio", clip("volume", 6, { volumeKeyframes: [volumeKeyframe] })),
+      locked,
+    ];
+
+    expect(hasActiveKeyframes(transform)).toBe(true);
+    expect(selectClipsWithKeyframes(rows)).toEqual(new Map([
+      ["video", ids("transform", "masked")],
+      ["audio", ids("volume")],
+    ]));
+  });
+
+  it("excludes clips with no keyframes, invalid keyframe times or locked tracks", () => {
+    const plain = clip("plain");
+    const beyondTrim = clip("beyond-trim", 0, { speed: 2, volumeKeyframes: [volumeKeyframe] });
+    const beforeStart = clip("before-start", 5, { keyframes: [{ ...transformKeyframe, time: -1 }] });
+    const invalidMask = clip("invalid-mask", 6, { masks: [{ ...mask, keyframes: [{ ...maskKeyframe, time: NaN }] }] });
+
+    for (const candidate of [plain, beyondTrim, beforeStart, invalidMask]) {
+      expect(hasActiveKeyframes(candidate)).toBe(false);
+    }
+    expect(selectClipsWithKeyframes([
+      row("video", plain, beforeStart, invalidMask), row("audio", beyondTrim), locked,
+    ])).toEqual(new Map());
   });
 });
 

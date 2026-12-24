@@ -706,6 +706,7 @@ const shortcuts = [
   ["selectSpeedModifiedClips", { key: "R", altKey: true, shiftKey: true, ctrlKey: true }],
   ["selectSpeedModifiedClips", { key: "R", altKey: true, shiftKey: true, metaKey: true }],
   ["selectSpeedModifiedClips", { key: "‰", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithKeyframes", { key: "K", altKey: true, shiftKey: true, metaKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1837,6 +1838,15 @@ describe("extended editor shortcuts", () => {
     });
   });
 
+  it("lists keyframed clip selection right after speed-modified clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const speedSelectionIndex = items.findIndex(item => item.id === "selectSpeedModifiedClips");
+    expect(items[speedSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithKeyframes", label: "キーフレーム付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧K"], keysOther: ["Ctrl+Alt+Shift+K"], modifier: true, shift: true, alt: true,
+    });
+  });
+
   it("lists enabling all clips in editing with both platform labels", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "enableAllClips")).toMatchObject({
@@ -1980,6 +1990,7 @@ describe("extended editor shortcuts", () => {
       ["openTimelineIndex", { key: "k", [modifier]: true }],
       ["toggleTransformKeyframeAtPlayhead", { key: altK, altKey: true }],
       ["toggleVolumeKeyframeAtPlayhead", { key: altShiftK, altKey: true, shiftKey: true }],
+      ["selectClipsWithKeyframes", { key: altShiftK, altKey: true, shiftKey: true, [modifier]: true }],
     ] as const;
     const chords = [...panelChords, ...existingChords];
     for (const [id] of chords) {

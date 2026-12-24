@@ -2,7 +2,7 @@ import { isTrackLocked } from "./track-lock";
 import { BLEND_MODE_LABELS, TRANSITION_PRESETS, type BlendMode, type TimelineClip, type TimelineTrack, type TransitionType } from "./editor-context";
 import { DEFAULT_BATCH_TRANSITION_DURATION, DEFAULT_BATCH_TRANSITION_TYPE, sanitizeTransitionDuration } from "./batch-transitions";
 import { compoundSpeedRange, isCompoundClip } from "./compound-clips";
-import { clipTimelineDuration } from "./direct-keyframe-edit";
+import { clipTimelineDuration, collectClipKeyframeTimelineTimes } from "./direct-keyframe-edit";
 import { clipEndTime, CUT_EPSILON_SECONDS, sanitizeClipTiming } from "./timeline-seek";
 import { isClipDisabled } from "./clip-disable";
 import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./clip-mute";
@@ -120,6 +120,14 @@ export function selectClipsWithTransitions(tracks: Tracks): Map<string, Set<stri
 
 export function selectSpeedModifiedClips(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, hasSpeedModification);
+}
+
+export function selectClipsWithKeyframes(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks, hasActiveKeyframes);
+}
+
+export function hasActiveKeyframes(clip: TimelineClip): boolean {
+  return collectClipKeyframeTimelineTimes(clip).length > 0;
 }
 
 export function hasSpeedModification(clip: TimelineClip): boolean {
