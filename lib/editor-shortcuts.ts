@@ -24,6 +24,9 @@ export interface EditorShortcutActions {
   resetClipMasks?: () => void;
   clearWorkArea?: () => void;
   markSelection?: () => void;
+  shiftWorkAreaBackward?: () => void;
+  shiftWorkAreaForward?: () => void;
+  moveWorkAreaToPlayhead?: () => void;
   toggleWorkAreaLoop?: () => void;
   undo: () => void;
   redo: () => void;
@@ -243,6 +246,9 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("jumpSelectedClipEnd", "選択クリップの末尾へ移動", ["}"]),
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
     binding("markSelection", "選択クリップ範囲をイン／アウトに設定", ["X"], false, true),
+    binding("shiftWorkAreaBackward", "イン／アウト範囲を1秒左へ移動", ["Home"], false, true, true),
+    binding("shiftWorkAreaForward", "イン／アウト範囲を1秒右へ移動", ["End"], false, true, true),
+    binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
   ] },
   { id: "editing", title: "編集・履歴", items: [

@@ -128,8 +128,9 @@ import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/trac
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
-  toggleWorkAreaLoop, workAreaPlaybackStartTime,
+  formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, setWorkAreaIn, setWorkAreaOut,
+  setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea, toggleWorkAreaLoop, workAreaPlaybackStartTime,
+  WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
 } from "@/lib/work-area";
 import { findAdjacentClip, findClipAtPlayhead, selectBoundaryClip } from "@/lib/playhead-select";
 import { computeSelectionTimeRange, rulerTimelineDuration } from "@/lib/timeline-ruler";
@@ -1876,6 +1877,23 @@ export default function EditorScreen() {
     seekToTimelineTime(normalizedWorkArea.outPoint);
   };
   const handleClearWorkArea = () => updateProject(undefined);
+  const applyWorkAreaShift = (result: ShiftWorkAreaResult) => {
+    if (!result.shifted || !result.workArea) {
+      showToast(result.reason === "boundary"
+        ? "これ以上イン／アウト範囲を移動できません"
+        : "イン／アウト範囲が設定されていません");
+      return;
+    }
+    updateProject(result.workArea);
+    void Haptics.selectionAsync();
+    showToast(`イン／アウト移動: ${formatWorkAreaLabel(result.workArea)}`, "success");
+  };
+  const handleShiftWorkArea = (deltaSec: number) => {
+    applyWorkAreaShift(shiftWorkArea(normalizedWorkArea, deltaSec, timelineTotalDuration));
+  };
+  const handleMoveWorkAreaToPlayhead = () => {
+    applyWorkAreaShift(moveWorkAreaToPlayhead(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration));
+  };
   const editWorkArea = (edit: typeof liftWorkAreaRange) => {
     if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     const result = edit(tracks, normalizedWorkArea);
@@ -2823,6 +2841,9 @@ export default function EditorScreen() {
     jumpSelectedClipEnd: () => handleJumpSelectedClipEdge("end"),
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
+    shiftWorkAreaBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-WORK_AREA_SHIFT_STEP_SEC),
+    shiftWorkAreaForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(WORK_AREA_SHIFT_STEP_SEC),
+    moveWorkAreaToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaToPlayhead,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,
     stepBackward: () => seekBy(-1),

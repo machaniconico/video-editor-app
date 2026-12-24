@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
-  MIN_WORK_AREA_SPAN as frame, formatWorkAreaDuration, formatWorkAreaLabel,
-  normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shouldLoopWorkArea,
+  MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, formatWorkAreaDuration, formatWorkAreaLabel,
+  moveWorkAreaToPlayhead, normalizeWorkArea, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange,
+  shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime, workAreaSnapTimes,
 } from "../lib/work-area";
 
@@ -93,4 +95,147 @@ describe("timeline work area", () => {
     expect(formatWorkAreaDuration(area)).toBe("6.0秒");
     expect(formatWorkAreaLabel(area)).toBe("IN 0:02 – OUT 0:08 (6.0秒)");
   });
+});
+
+describe("shiftWorkArea", () => {
+  it("preserves the exact shifted one-frame out point during normalization", () => {
+    const { workArea } = shiftWorkArea({ inPoint: 1 / 30, outPoint: 2 / 30 }, 1, 10);
+    const normalized = normalizeWorkArea(workArea, 10);
+    expect(normalized?.outPoint).toBe(32 / 30);
+  });
+
+  function compoundAtOutPoint() {
+    const child = {
+      id: "child", name: "child", sourceUri: "file:///video.mp4", duration: 1, volume: 1,
+      timelineOffset: 0, trimStart: 0, trimEnd: 1, speed: 1,
+    };
+    return {
+      ...child, id: "group", timelineOffset: 32 / 30, compound: { label: "group", clips: [child] },
+    };
+  }
+
+  it("extracts a normalized one-frame range without cutting the adjacent compound", () => {
+    const { workArea } = shiftWorkArea({ inPoint: 1 / 30, outPoint: 2 / 30 }, 1, 10);
+    const normalized = normalizeWorkArea(workArea, 10);
+    const group = compoundAtOutPoint();
+    const inside = { ...group.compound.clips[0], id: "inside", timelineOffset: 31 / 30, trimEnd: 32 / 30 - 31 / 30 };
+    const result = extractWorkAreaRange([{
+      id: "v", type: "video", label: "V", clips: [inside, group], volume: 1, isMuted: false, isSolo: false, color: "#fff",
+    }], normalized);
+
+    expect(result.modifiedCount).toBe(1);
+    expect(result.removedCount).toBe(1);
+    expect(result.tracks[0].clips).toEqual([{ ...group, timelineOffset: 31 / 30 }]);
+  });
+
+  it("extracts up to a compound clip starting exactly at the shifted out frame", () => {
+    const { workArea } = shiftWorkArea({ inPoint: 0, outPoint: 2 / 30 }, 1, 10);
+    const group = compoundAtOutPoint();
+    const result = extractWorkAreaRange([{
+      id: "v", type: "video", label: "V", clips: [group], volume: 1, isMuted: false, isSolo: false, color: "#fff",
+    }], workArea);
+
+    expect(result.modifiedCount).toBe(1);
+    expect(result.tracks[0].clips).toEqual([{ ...group, timelineOffset: 1 }]);
+    expect(workArea).toEqual({ inPoint: 1, outPoint: 32 / 30 });
+  });
+
+  it("keeps a one-frame range editable after two one-second shifts", () => {
+    const first = shiftWorkArea({ inPoint: 0, outPoint: frame }, 1, 10);
+    const second = shiftWorkArea(first.workArea, 1, 10);
+
+    expect(first).toMatchObject({ shifted: true, workArea: { inPoint: 1 } });
+    expect(isEditableWorkArea(normalizeWorkArea(first.workArea, 10))).toBe(true);
+    expect(second).toMatchObject({ shifted: true, workArea: { inPoint: 2 } });
+    expect(isEditableWorkArea(normalizeWorkArea(second.workArea, 10))).toBe(true);
+  });
+
+  it("shifts one second in either direction and preserves the span and loop state", () => {
+    const current = Object.freeze({ inPoint: 2.25, outPoint: 7.75, loop: true });
+    expect(WORK_AREA_SHIFT_STEP_SEC).toBe(1);
+    expect(shiftWorkArea(current, WORK_AREA_SHIFT_STEP_SEC, 10)).toStrictEqual({
+      workArea: { inPoint: 3.25, outPoint: 8.75, loop: true }, shifted: true,
+    });
+    expect(shiftWorkArea(current, -WORK_AREA_SHIFT_STEP_SEC, 10)).toStrictEqual({
+      workArea: { inPoint: 1.25, outPoint: 6.75, loop: true }, shifted: true,
+    });
+    expect(shiftWorkArea({ ...current, loop: false }, 1, 10)).toStrictEqual({
+      workArea: { inPoint: 3.25, outPoint: 8.75 }, shifted: true,
+    });
+    expect(current).toStrictEqual({ inPoint: 2.25, outPoint: 7.75, loop: true });
+  });
+
+  it.each([
+    [-10, { ...area, inPoint: 0, outPoint: 6 }],
+    [10, { ...area, inPoint: 4, outPoint: 10 }],
+  ] as const)("clamps a shift of %s seconds and reports a boundary on the next shift", (delta, clamped) => {
+    expect(shiftWorkArea(area, delta, 10)).toStrictEqual({ workArea: clamped, shifted: true });
+    expect(shiftWorkArea(clamped, delta, 10)).toStrictEqual({
+      workArea: clamped, shifted: false, reason: "boundary",
+    });
+  });
+
+  it("keeps the out point within a fractional timeline duration", () => {
+    const duration = 62 / 30;
+    const result = shiftWorkArea({ inPoint: 0, outPoint: 1, loop: true }, 3, duration);
+    expect(result).toStrictEqual({
+      workArea: { inPoint: 32 / 30, outPoint: duration, loop: true }, shifted: true,
+    });
+  });
+
+  it.each([-1, 1])("keeps a full-duration work area at the boundary for delta %s", delta => {
+    const fullArea = { inPoint: 0, outPoint: 62 / 30 };
+    expect(shiftWorkArea(fullArea, delta, fullArea.outPoint)).toStrictEqual({
+      workArea: fullArea, shifted: false, reason: "boundary",
+    });
+  });
+
+  it.each([0, NaN, Infinity, -Infinity])("rejects a shift of %s", delta => {
+    const result = shiftWorkArea(area, delta, 10);
+    expect(result).toMatchObject({ shifted: false, reason: "no-work-area" });
+    expect(result.workArea).toBe(area);
+  });
+});
+
+describe("moveWorkAreaToPlayhead", () => {
+  it("preserves a one-frame range and keeps it editable at the playhead", () => {
+    const moved = moveWorkAreaToPlayhead({ inPoint: 0, outPoint: 1 / 30 }, 3, 10);
+
+    expect(moved.shifted).toBe(true);
+    expect(isEditableWorkArea(normalizeWorkArea(moved.workArea, 10))).toBe(true);
+    expect(moved.workArea).toEqual({ inPoint: 3, outPoint: 91 / 30 });
+  });
+
+  it.each([
+    [1.25, 1.25, 7.25], [3.5, 3.5, 9.5], [-1, 0, 6], [9, 4, 10],
+  ])("moves to playhead %s within the timeline while preserving the span and loop", (playhead, inPoint, outPoint) => {
+    const current = Object.freeze({ ...area });
+    expect(moveWorkAreaToPlayhead(current, playhead, 10)).toStrictEqual({
+      workArea: { inPoint, outPoint, loop: true }, shifted: true,
+    });
+    expect(current).toStrictEqual(area);
+  });
+
+  it.each([2, 2 + 0.5e-6])("reports a boundary when the playhead %s is at the in point", playhead => {
+    expect(moveWorkAreaToPlayhead(area, playhead, 10)).toStrictEqual({
+      workArea: area, shifted: false, reason: "boundary",
+    });
+  });
+
+  it.each([NaN, Infinity, -Infinity])("rejects playhead %s", playhead => {
+    const result = moveWorkAreaToPlayhead(area, playhead, 10);
+    expect(result).toMatchObject({ shifted: false, reason: "no-work-area" });
+    expect(result.workArea).toBe(area);
+  });
+});
+
+it("rejects a work area with a genuinely undersized span", () => {
+  expect(isEditableWorkArea({ inPoint: 0, outPoint: 0.01 })).toBe(false);
+});
+
+it.each([shiftWorkArea, moveWorkAreaToPlayhead])("%s rejects missing or invalid work areas", move => {
+  const invalid = { inPoint: NaN, outPoint: 8 };
+  expect(move(undefined, 1, 10)).toStrictEqual({ workArea: undefined, shifted: false, reason: "no-work-area" });
+  expect(move(invalid, 1, 10)).toStrictEqual({ workArea: invalid, shifted: false, reason: "no-work-area" });
+  expect(move(area, 1, Infinity)).toStrictEqual({ workArea: area, shifted: false, reason: "no-work-area" });
 });

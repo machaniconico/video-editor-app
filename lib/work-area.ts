@@ -2,8 +2,20 @@ import type { TimelineWorkArea } from "./editor-context";
 import { EDITOR_FPS } from "./editor-timing";
 
 export const MIN_WORK_AREA_SPAN = 1 / EDITOR_FPS;
+export const WORK_AREA_SHIFT_STEP_SEC = 1;
+
+export type ShiftWorkAreaResult = {
+  workArea: TimelineWorkArea | undefined;
+  shifted: boolean;
+  reason?: "no-work-area" | "boundary";
+};
 
 const clamp = (time: number, duration: number) => Math.max(0, Math.min(time, duration));
+
+function snapFrameBoundary(time: number, max: number) {
+  const snapped = Math.round(time * EDITOR_FPS) / EDITOR_FPS;
+  return clamp(Math.abs(snapped - time) <= 1e-6 ? snapped : time, max);
+}
 
 function range(inPoint: number, outPoint: number, loop?: boolean): TimelineWorkArea {
   return loop === true ? { inPoint, outPoint, loop } : { inPoint, outPoint };
@@ -15,8 +27,44 @@ export function normalizeWorkArea(value: Partial<TimelineWorkArea> | null | unde
   if (inPoint === undefined || outPoint === undefined || !Number.isFinite(inPoint) || !Number.isFinite(outPoint)) return undefined;
   const span = Math.min(duration, MIN_WORK_AREA_SPAN);
   const start = clamp(inPoint, duration - span);
-  const end = Math.min(duration, Math.max(start + span, outPoint));
+  const end = Math.min(duration, outPoint >= start + span - 1e-9 ? outPoint : start + span);
   return end > start ? range(start, end, loop) : undefined;
+}
+
+export function shiftWorkArea(
+  current: TimelineWorkArea | undefined,
+  deltaSec: number,
+  duration: number,
+): ShiftWorkAreaResult {
+  const area = normalizeWorkArea(current, duration);
+  if (!area || !Number.isFinite(deltaSec) || deltaSec === 0) {
+    return { workArea: current, shifted: false, reason: "no-work-area" };
+  }
+
+  const span = area.outPoint - area.inPoint;
+  const maxIn = Math.max(0, duration - span);
+  const rawIn = clamp(area.inPoint + deltaSec, maxIn);
+  const nextIn = snapFrameBoundary(rawIn, maxIn);
+  const nextOut = snapFrameBoundary(nextIn + span, duration);
+  if (Math.abs(nextIn - area.inPoint) <= 1e-6) {
+    return { workArea: area, shifted: false, reason: "boundary" };
+  }
+  return { workArea: range(nextIn, nextOut, area.loop), shifted: true };
+}
+
+export function moveWorkAreaToPlayhead(
+  current: TimelineWorkArea | undefined,
+  playheadTime: number,
+  duration: number,
+): ShiftWorkAreaResult {
+  const area = normalizeWorkArea(current, duration);
+  if (!area || !Number.isFinite(playheadTime)) {
+    return { workArea: current, shifted: false, reason: "no-work-area" };
+  }
+  if (Math.abs(playheadTime - area.inPoint) <= 1e-6) {
+    return { workArea: area, shifted: false, reason: "boundary" };
+  }
+  return shiftWorkArea(area, playheadTime - area.inPoint, duration);
 }
 
 export function setWorkAreaRange(

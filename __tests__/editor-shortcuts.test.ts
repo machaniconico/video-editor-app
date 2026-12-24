@@ -540,6 +540,10 @@ const shortcuts = [
   ["jumpSelectedClipEnd", { key: "}", shiftKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["markSelection", { key: "X", shiftKey: true }],
+  ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
+  ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
+  ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
+  ["moveWorkAreaToPlayhead", { key: "≈", altKey: true }],
   ["copySelectedClips", { key: "c", metaKey: true }],
   ["copySelectedClips", { key: "c", ctrlKey: true }],
   ["cutSelectedClips", { key: "x", metaKey: true }],
@@ -1157,25 +1161,31 @@ describe("extended editor shortcuts", () => {
     const { press, actions } = setup({ platform: "Win32" });
     const resetClipAttributes = vi.fn();
     const clearWorkArea = vi.fn();
-    Object.assign(actions, { resetClipAttributes, clearWorkArea });
+    const moveWorkAreaToPlayhead = vi.fn();
+    Object.assign(actions, { resetClipAttributes, clearWorkArea, moveWorkAreaToPlayhead });
     expect(press({ key: "≈", code: "KeyX", ctrlKey: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: "≈", code: "KeyX", altKey: true }).preventDefault).not.toHaveBeenCalled();
     press({ key: "x" });
     expect(clearWorkArea).toHaveBeenCalledOnce();
     expect(resetClipAttributes).not.toHaveBeenCalled();
+    expect(moveWorkAreaToPlayhead).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["MacIntel", { key: "≈", metaKey: true, altKey: true }, "˛"],
-    ["Win32", { key: "x", ctrlKey: true, altKey: true }, "X"],
-  ] as const)("dispatches the four X shortcuts distinctly on %s", (platform, resetChord, transformKey) => {
+    ["MacIntel", { key: "x", metaKey: true }, "≈", "˛"],
+    ["Win32", { key: "x", ctrlKey: true }, "x", "X"],
+  ] as const)("dispatches the six X shortcuts distinctly on %s", (platform, cutChord, altKey, transformKey) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
-    const ids = ["markSelection", "clearWorkArea", "resetClipAttributes", "resetClipTransform"];
+    const ids = ["markSelection", "clearWorkArea", "cutSelectedClips", "moveWorkAreaToPlayhead", "resetClipAttributes", "resetClipTransform"];
     for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
 
-    press({ key: "X", shiftKey: true });
-    press({ key: "x" });
-    press(resetChord);
+    for (const chord of [
+      { key: "X", shiftKey: true }, { key: "x" }, cutChord,
+      { key: altKey, altKey: true }, { ...cutChord, key: altKey, altKey: true },
+    ]) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    }
     const transformChord = { key: transformKey, altKey: true, shiftKey: true };
     if (platform === "Win32") {
       expect(press({ ...transformChord, key: "˛", code: "KeyX" }).preventDefault).not.toHaveBeenCalled();
@@ -1185,6 +1195,31 @@ describe("extended editor shortcuts", () => {
     expect(release(transformKey).preventDefault).not.toHaveBeenCalled();
     expect(press({ ...transformChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
     expect(run.mock.calls).toEqual(ids.map(id => [id]));
+  });
+
+  it.each(["MacIntel", "Win32"])("keeps shifts distinct from Home and End navigation on %s", platform => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const chords = [
+      ["jumpTimelineStart", { key: "Home" }],
+      ["jumpTimelineEnd", { key: "End" }],
+      ["selectFirstClip", { key: "Home", altKey: true }],
+      ["selectLastClip", { key: "End", altKey: true }],
+      ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
+      ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
+    ] as const;
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it.each([
+    ["shiftWorkAreaBackward", "⌥⇧Home", "Alt+Shift+Home"],
+    ["shiftWorkAreaForward", "⌥⇧End", "Alt+Shift+End"],
+    ["moveWorkAreaToPlayhead", "⌥X", "Alt+X"],
+  ])("lists %s in playback on both platforms", (id, apple, other) => {
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
+    expect(playback?.items.find(item => item.id === id)).toMatchObject({ keysApple: [apple], keysOther: [other] });
   });
 
   it("shows all tracks on Windows Alt+V and leaves Option's √ unhandled", () => {

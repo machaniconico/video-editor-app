@@ -12,10 +12,11 @@ export interface WorkAreaEditResult {
 
 type NewClipId = (baseId: string, index: number) => string;
 const EPS = 1e-6;
+const WORK_AREA_SPAN_EPS = 1e-9;
 
 export function isEditableWorkArea(area: TimelineWorkArea | null | undefined): area is TimelineWorkArea {
   return !!area && Number.isFinite(area.inPoint) && Number.isFinite(area.outPoint)
-    && Number.isFinite(area.outPoint - area.inPoint) && area.outPoint - area.inPoint >= MIN_WORK_AREA_SPAN;
+    && Number.isFinite(area.outPoint - area.inPoint) && area.outPoint - area.inPoint >= MIN_WORK_AREA_SPAN - WORK_AREA_SPAN_EPS;
 }
 
 function hasClipOverlap(clips: TimelineClip[]): boolean {
