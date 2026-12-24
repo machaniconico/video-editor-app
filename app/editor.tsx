@@ -114,7 +114,7 @@ import {
   type SlipCommand,
 } from "@/lib/timeline-slip";
 import { sanitizeClipLabelColor, TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
-import { isClipMuted, rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
+import { isClipMuted, rememberClipVolumes, toggleClipMute, unmuteAllClips } from "@/lib/clip-mute";
 import { enableAllClips, filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
@@ -2832,6 +2832,19 @@ export default function EditorScreen() {
     showToast(`${result.count}件のクリップを有効に戻しました${note}`, "success");
   }
 
+  function handleUnmuteAllClips() {
+    const remembered = mutedClipVolumesRef.current;
+    const result = unmuteAllClips(tracks, remembered);
+    if (result.count === 0) {
+      showToast(result.skippedLocked > 0 ? "ロック中のトラックのクリップは変更できません" : "ミュートされたクリップはありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : unmuteAllClips(prev, remembered).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLocked ? `（ロック中${result.skippedLocked}件をスキップ）` : "";
+    showToast(`${result.count}件のクリップのミュートを解除しました${note}`, "success");
+  }
+
   function handleAddTrack(type: "video" | "audio") {
     const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
     const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
@@ -3120,6 +3133,7 @@ export default function EditorScreen() {
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
     enableAllClips: isFullscreenPreview ? undefined : handleEnableAllClips,
+    unmuteAllClips: isFullscreenPreview ? undefined : handleUnmuteAllClips,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,

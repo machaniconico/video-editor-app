@@ -626,6 +626,8 @@ const shortcuts = [
   ["showAllTracks", { key: "v", altKey: true }],
   ["enableAllClips", { key: "d", altKey: true }],
   ["enableAllClips", { key: "∂", altKey: true }],
+  ["unmuteAllClips", { key: "U", metaKey: true, shiftKey: true }],
+  ["unmuteAllClips", { key: "U", ctrlKey: true, shiftKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -3100,20 +3102,25 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", "metaKey"],
     ["Win32", "ctrlKey"],
-  ])("distinguishes Shift+U and Shift+P from plain and browser shortcuts on %s", (platform, modifier) => {
+  ])("distinguishes plain, shifted, and modifier shortcuts for U and P on %s", (platform, modifier) => {
     const { press, actions } = setup({ platform });
     const toggleClipStabilize = vi.fn();
     const toggleTemplatePanel = vi.fn();
     const toggleAudioToolsPanel = vi.fn();
     const toggleFullscreenPreview = vi.fn();
+    const unmuteAllClips = vi.fn();
     for (const [id] of shortcuts) Object.assign(actions, { [id]: vi.fn() });
-    Object.assign(actions, { toggleClipStabilize, toggleTemplatePanel, toggleAudioToolsPanel, toggleFullscreenPreview });
+    Object.assign(actions, {
+      toggleClipStabilize, toggleTemplatePanel, toggleAudioToolsPanel, toggleFullscreenPreview, unmuteAllClips,
+    });
 
     for (const key of ["u", "p"]) {
       expect(press({ key, [modifier]: true }).preventDefault).not.toHaveBeenCalled();
-      expect(press({ key: key.toUpperCase(), [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key }).preventDefault).toHaveBeenCalledOnce();
     }
+    expect(press({ key: "P", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(unmuteAllClips).not.toHaveBeenCalled();
+    expect(press({ key: "U", [modifier]: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(toggleClipStabilize).not.toHaveBeenCalled();
     expect(toggleTemplatePanel).not.toHaveBeenCalled();
 
@@ -3123,6 +3130,7 @@ describe("extended editor shortcuts", () => {
     expect(toggleTemplatePanel).toHaveBeenCalledOnce();
     expect(toggleAudioToolsPanel).toHaveBeenCalledOnce();
     expect(toggleFullscreenPreview).toHaveBeenCalledOnce();
+    expect(unmuteAllClips).toHaveBeenCalledOnce();
   });
 
   it("leaves unrelated modifier combinations to the browser", () => {
@@ -3181,6 +3189,13 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "toggleClipStabilize")).toMatchObject({
       label: "選択クリップの手ブレ補正を切替", keysApple: ["⇧U"], keysOther: ["Shift+U"],
+    });
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const enableAllClipsIndex = editing?.items.findIndex(item => item.id === "enableAllClips") ?? -1;
+    expect(enableAllClipsIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[enableAllClipsIndex + 1]).toMatchObject({
+      id: "unmuteAllClips", label: "ミュートした全クリップのミュートを解除",
+      keysApple: ["⌘⇧U"], keysOther: ["Ctrl+Shift+U"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

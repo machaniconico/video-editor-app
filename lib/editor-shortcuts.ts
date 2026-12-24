@@ -78,6 +78,7 @@ export interface EditorShortcutActions {
   unlockAllTracks?: () => void;
   showAllTracks?: () => void;
   enableAllClips?: () => void;
+  unmuteAllClips?: () => void;
   addVideoTrack?: () => void;
   addAudioTrack?: () => void;
   duplicateSelectedTrack?: () => void;
@@ -317,6 +318,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("unlockAllTracks", "全トラックのロックを解除", ["L"], false, false, true),
     binding("showAllTracks", "非表示トラックを全表示に戻す", ["V"], false, false, true),
     binding("enableAllClips", "無効化した全クリップを有効に戻す", ["D"], false, false, true),
+    binding("unmuteAllClips", "ミュートした全クリップのミュートを解除", ["U"], true, true),
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),

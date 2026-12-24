@@ -1,3 +1,4 @@
+import { isMixerTrack } from "./audio-mixer";
 import { isCompoundClip } from "./compound-clips";
 import { clipTimelineDuration } from "./direct-keyframe-edit";
 import type { TimelineClip, TimelineTrack } from "./editor-context";
@@ -24,6 +25,59 @@ export type ToggleClipMuteResult = {
 
 export function clipMuteKey(trackId: string, clipId: string): string {
   return `${trackId}:${clipId}`;
+}
+
+function restoredClipVolume(saved: number | undefined): number {
+  return saved !== undefined && Number.isFinite(saved) && saved > 0 && saved <= 2
+    ? saved : DEFAULT_RESTORED_CLIP_VOLUME;
+}
+
+export interface UnmuteAllClipsResult {
+  tracks: TimelineTrack[];
+  count: number;
+  skippedLocked: number;
+}
+
+function countMutedClips(clip: TimelineClip): number {
+  const selfCount = isClipMuted(clip) ? 1 : 0;
+  const children = clip.compound?.clips;
+  return Array.isArray(children)
+    ? children.reduce((total, child) => total + countMutedClips(child), selfCount)
+    : selfCount;
+}
+
+export function unmuteAllClips(
+  tracks: TimelineTrack[], rememberedVolumes?: ReadonlyMap<string, number>,
+): UnmuteAllClipsResult {
+  let count = 0;
+  let skippedLocked = 0;
+
+  function unmuteClip(clip: TimelineClip, savedVolume?: number): TimelineClip {
+    let next = clip;
+    if (isClipMuted(clip)) {
+      count++;
+      next = { ...clip, volume: restoredClipVolume(savedVolume) };
+    }
+
+    const compound = clip.compound;
+    if (!compound || !Array.isArray(compound.clips)) return next;
+    const countBeforeChildren = count;
+    const clips = compound.clips.map(child => unmuteClip(child));
+    return count === countBeforeChildren ? next : { ...next, compound: { ...compound, clips } };
+  }
+
+  const nextTracks = tracks.map(track => {
+    if (!isMixerTrack(track)) return track;
+    if (isTrackLocked(track)) {
+      for (const clip of track.clips) skippedLocked += countMutedClips(clip);
+      return track;
+    }
+
+    const countBeforeTrack = count;
+    const clips = track.clips.map(clip => unmuteClip(clip, rememberedVolumes?.get(clipMuteKey(track.id, clip.id))));
+    return count === countBeforeTrack ? track : { ...track, clips };
+  });
+  return { tracks: count === 0 ? tracks : nextTracks, count, skippedLocked };
 }
 
 // Undo can bring back a muted clip after unmute. Keep its last audible level.
@@ -129,10 +183,8 @@ export function toggleClipMute(
     const key = clipMuteKey(track.id, clip.id);
     if (muted && !isClipMuted(clip)) rememberedEntries.push([key, clip.volume]);
     const saved = typeof rememberedVolumes === "number" ? rememberedVolumes : rememberedVolumes?.get(key);
-    const restored = saved !== undefined && Number.isFinite(saved) && saved > 0 && saved <= 2
-      ? saved : DEFAULT_RESTORED_CLIP_VOLUME;
     const volumes = updates.get(track) ?? new Map<TimelineClip, number>();
-    volumes.set(clip, muted ? 0 : restored);
+    volumes.set(clip, muted ? 0 : restoredClipVolume(saved));
     updates.set(track, volumes);
   }
   const nextTracks = tracks.map(track => {

@@ -3,7 +3,10 @@ import { interchangeTracks, type ClipAudioEffects, type InterchangeClip } from "
 import { evaluatePreviewAudioVolume } from "../lib/preview/preview-audio-volume";
 import { buildRenderPlan } from "../lib/render-plan/build";
 import { splitAllTracksAtPlayhead } from "../lib/split-all-tracks";
-import { resolveClipMuteTargets, clipMuteKey, isClipAudioMuted, isClipMuted, rememberClipVolumes, toggleClipMute } from "../lib/clip-mute";
+import {
+  clipMuteKey, DEFAULT_RESTORED_CLIP_VOLUME, isClipAudioMuted, isClipMuted, rememberClipVolumes,
+  resolveClipMuteTargets, toggleClipMute, unmuteAllClips,
+} from "../lib/clip-mute";
 import { createDefaultTracks, editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -17,12 +20,111 @@ function track(volume = 0.65, overrides: Partial<TimelineClip> = {}): TimelineTr
   };
 }
 
+function nonMixerTrack(type: "text" | "adjustment"): TimelineTrack {
+  return { ...track(0), id: type, type: type as TimelineTrack["type"] };
+}
+
 function project(tracks: TimelineTrack[]): VideoProject {
   return { id: "p", title: "test", videoUri: "file:///v.mp4", thumbnailUri: null, duration: 5,
       createdAt: "", updatedAt: "", trimStart: 0, trimEnd: 5, filter: null, textOverlay: null,
       textOverlays: [], bgmTrack: null, speed: 1, frameLayout: "single", frameSlots: [], tracks };
 }
 
+
+describe("unmuteAllClips", () => {
+  it("unmutes zero, negative, and NaN volumes on mixer tracks only", () => {
+    const video = track(0);
+    const audible = { ...video.clips[0], id: "audible", volume: 0.65 };
+    video.clips.push(audible);
+    const audio: TimelineTrack = { ...track(-0.5), id: "audio", type: "audio" };
+    audio.clips.push(track(NaN, { id: "invalid-audio" }).clips[0]);
+    const bgm: TimelineTrack = { ...track(0), id: "bgm", type: "bgm" };
+    const text = nonMixerTrack("text");
+    const adjustment = { ...nonMixerTrack("adjustment"), isLocked: true };
+    const tracks = [video, audio, bgm, text, adjustment];
+
+    const result = unmuteAllClips(tracks);
+
+    expect(result).toMatchObject({ count: 4, skippedLocked: 0 });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks.slice(0, 3).flatMap(row => row.clips.map(clip => clip.volume))).toEqual([1, 0.65, 1, 1, 1]);
+    expect(result.tracks[0].clips[1]).toBe(audible);
+    expect(result.tracks[3]).toBe(text);
+    expect(result.tracks[4]).toBe(adjustment);
+    expect(tracks.flatMap(row => row.clips.map(clip => clip.volume))).toEqual([0, 0.65, -0.5, NaN, 0, 0, 0]);
+  });
+
+  it.each([
+    [undefined, DEFAULT_RESTORED_CLIP_VOLUME],
+    [0, DEFAULT_RESTORED_CLIP_VOLUME],
+    [-1, DEFAULT_RESTORED_CLIP_VOLUME],
+    [NaN, DEFAULT_RESTORED_CLIP_VOLUME],
+    [Infinity, DEFAULT_RESTORED_CLIP_VOLUME],
+    [2.01, DEFAULT_RESTORED_CLIP_VOLUME],
+    [0.35, 0.35],
+    [2, 2],
+  ])("restores remembered volume %s to %s", (saved, expected) => {
+    const video = track(0);
+    const key = clipMuteKey(video.id, video.clips[0].id);
+    const remembered = new Map<string, number>([[clipMuteKey("other", video.clips[0].id), 0.25]]);
+    if (saved !== undefined) remembered.set(key, saved);
+
+    expect(unmuteAllClips([video], remembered).tracks[0].clips[0].volume).toBe(expected);
+  });
+
+  it("unmutes the compound and muted descendants while preserving audible clips", () => {
+    const leaf = track(NaN, { id: "leaf" }).clips[0];
+    const inner = track(0.6, { id: "inner", compound: { label: "Inner", clips: [leaf] } }).clips[0];
+    const mutedChild = track(-1, { id: "muted-child" }).clips[0];
+    const audible = track(0.8, { id: "audible" }).clips[0];
+    const video = track(0, { compound: { label: "Outer", clips: [inner, mutedChild, audible] } });
+    const remembered = new Map([
+      [clipMuteKey(video.id, "v"), 1.5],
+      [clipMuteKey(video.id, leaf.id), 0.25],
+      [clipMuteKey(video.id, mutedChild.id), 0.25],
+    ]);
+
+    const result = unmuteAllClips([video], remembered);
+    const outer = result.tracks[0].clips[0];
+
+    expect(result).toMatchObject({ count: 3, skippedLocked: 0 });
+    expect(outer.volume).toBe(1.5);
+    expect(outer.compound?.label).toBe("Outer");
+    expect(outer.compound?.clips.map(clip => clip.volume)).toEqual([0.6, 1, 0.8]);
+    expect(outer.compound?.clips[0].compound?.clips[0].volume).toBe(DEFAULT_RESTORED_CLIP_VOLUME);
+    expect(outer.compound?.clips[2]).toBe(audible);
+    expect(leaf.volume).toBeNaN();
+  });
+
+  it("counts muted locked clips at every depth without modifying the locked track", () => {
+    const leaf = track(-1, { id: "leaf" }).clips[0];
+    const inner = track(0, { id: "inner", compound: { label: "Inner", clips: [leaf] } }).clips[0];
+    const audible = track(0.8, { id: "audible" }).clips[0];
+    const locked = {
+      ...track(NaN, { compound: { label: "Outer", clips: [inner, audible] } }), isLocked: true,
+    };
+    const unlocked = { ...track(0), id: "unlocked" };
+    const tracks = [locked];
+
+    const skipped = unmuteAllClips(tracks);
+    expect(skipped).toMatchObject({ count: 0, skippedLocked: 3 });
+    expect(skipped.tracks).toBe(tracks);
+
+    const updated = unmuteAllClips([locked, unlocked]);
+    expect(updated).toMatchObject({ count: 1, skippedLocked: 3 });
+    expect(updated.tracks[0]).toBe(locked);
+  });
+
+  it("preserves the tracks array when there are no muted mixer clips", () => {
+    const child = track(0.5).clips[0];
+    const audible = track(0.65, { compound: { label: "Outer", clips: [child] } });
+    const tracks = [audible, nonMixerTrack("text")];
+
+    expect(unmuteAllClips(tracks)).toStrictEqual({ tracks, count: 0, skippedLocked: 0 });
+    expect(unmuteAllClips(tracks).tracks).toBe(tracks);
+    expect(unmuteAllClips([audible, { ...track(0), id: "muted" }]).tracks[0]).toBe(audible);
+  });
+});
 
 describe("selected clip audio", () => {
   it.each([0, -0.1, NaN, Infinity, 0.5, 1])("classifies volume %s", volume => {
