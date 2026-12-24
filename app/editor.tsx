@@ -40,6 +40,7 @@ import {
   hasSpeedModification, selectSpeedModifiedClips,
   hasActiveKeyframes, selectClipsWithKeyframes, selectCompoundClips,
   hasActiveEffects, selectClipsWithEffects,
+  hasActiveMasks, selectClipsWithMasks,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionStabilize, pruneSelection,
@@ -2277,6 +2278,18 @@ export default function EditorScreen() {
     enterMultiSelection(next, emptyMessage, count => `エフェクト・合成付きクリップ${count}件を選択しました`);
   }
 
+  function handleSelectClipsWithMasks() {
+    const next = selectClipsWithMasks(tracks);
+    const emptyMessage = "マスク付きクリップはありません";
+    if (next.size === 0) {
+      const hasLockedMaskedClips = tracks.some(track =>
+        track.type === "video" && isTrackLocked(track) && track.clips.some(hasActiveMasks));
+      showToast(hasLockedMaskedClips ? "マスク付きクリップはロック中トラックのみにあります" : emptyMessage, "info");
+      return;
+    }
+    enterMultiSelection(next, emptyMessage, count => `マスク付きクリップ${count}件を選択しました`);
+  }
+
   const handleToggleFreezeFrame = () => {
     if (!selected) return showToast("クリップを選択してください");
     const { track, clip } = selected;
@@ -3294,6 +3307,7 @@ export default function EditorScreen() {
     selectClipsWithKeyframes: isFullscreenPreview ? undefined : handleSelectClipsWithKeyframes,
     selectCompoundClips: isFullscreenPreview ? undefined : handleSelectCompoundClips,
     selectClipsWithEffects: isFullscreenPreview ? undefined : handleSelectClipsWithEffects,
+    selectClipsWithMasks: isFullscreenPreview ? undefined : handleSelectClipsWithMasks,
     selectForwardFromPlayhead: handleSelectForwardFromPlayhead,
     selectBackwardFromPlayhead: isFullscreenPreview ? undefined : handleSelectBackwardFromPlayhead,
     selectClipsInWorkArea: isFullscreenPreview ? undefined : handleSelectClipsInWorkArea,

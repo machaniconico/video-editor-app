@@ -134,6 +134,10 @@ export function selectClipsWithEffects(tracks: Tracks): Map<string, Set<string>>
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveEffects);
 }
 
+export function selectClipsWithMasks(tracks: Tracks): Map<string, Set<string>> {
+  return collectSelection(tracks.filter(track => track.type === "video"), hasActiveMasks);
+}
+
 export function hasActiveEffects(clip: TimelineClip): boolean {
   const { blur } = clip;
   return Boolean(sanitizeChromaKey(clip.chromaKey)) ||
@@ -141,6 +145,10 @@ export function hasActiveEffects(clip: TimelineClip): boolean {
     clip.isStabilized === true ||
     (blur != null && (blur.mode === "gaussian" || blur.mode === "mosaic") &&
       Number.isFinite(blur.intensity) && blur.intensity > 0);
+}
+
+export function hasActiveMasks(clip: TimelineClip): boolean {
+  return Array.isArray(clip.masks) && clip.masks.length > 0;
 }
 
 export function hasActiveKeyframes(clip: TimelineClip): boolean {

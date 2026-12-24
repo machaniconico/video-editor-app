@@ -20,7 +20,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor,
   hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri, selectClipsWithEffects,
-  selectClipsWithKeyframes, selectClipsWithTransitions, selectCompoundClips,
+  hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
@@ -351,6 +351,34 @@ describe("selectClipsWithEffects", () => {
 
   it("returns an empty map when no unlocked video clip has an effect", () => {
     expect(selectClipsWithEffects([row("video", clip("plain")), audio, bgm, locked])).toEqual(new Map());
+  });
+});
+
+describe("selectClipsWithMasks", () => {
+  const mask = { id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false } as const;
+  const masked = clip("masked", 0, { masks: [mask] });
+  const empty = clip("empty", 0, { masks: [] });
+  const plain = clip("plain");
+  const audio = row("audio", masked);
+  const bgm = row("bgm", masked);
+  const locked = { ...row("video", masked), id: "locked", isLocked: true };
+
+  it("recognizes a nonempty mask array and excludes empty or absent masks", () => {
+    expect(hasActiveMasks(masked)).toBe(true);
+    expect(hasActiveMasks(empty)).toBe(false);
+    expect(hasActiveMasks(plain)).toBe(false);
+  });
+
+  it("selects masked clips across unlocked video tracks", () => {
+    const overlay = { ...row("video", { ...masked, id: "overlay-mask" }), id: "overlay" };
+    expect(selectClipsWithMasks([row("video", masked, empty, plain), overlay, audio, bgm, locked])).toEqual(new Map([
+      ["video", ids("masked")],
+      ["overlay", ids("overlay-mask")],
+    ]));
+  });
+
+  it("returns an empty map when no unlocked video clip has a mask", () => {
+    expect(selectClipsWithMasks([row("video", empty, plain), audio, bgm, locked])).toEqual(new Map());
   });
 });
 

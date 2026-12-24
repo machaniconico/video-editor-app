@@ -56,8 +56,10 @@ describe("filterShortcutGroups", () => {
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
-    ["⌥⇧O", true, ["cycleSelectedClipChromaKeyColor"]],
-    ["Alt+Shift+O", false, ["cycleSelectedClipChromaKeyColor"]],
+    ["⌥⇧O", true, ["selectClipsWithMasks", "cycleSelectedClipChromaKeyColor"]],
+    ["Alt+Shift+O", false, ["selectClipsWithMasks", "cycleSelectedClipChromaKeyColor"]],
+    ["⌘⌥⇧O", true, ["selectClipsWithMasks"]],
+    ["Ctrl+Alt+Shift+O", false, ["selectClipsWithMasks"]],
     ["音声仕上げプリセット", true, ["cycleSelectedClipAudioFinishingPreset"]],
     ["cTrL+z", false, ["undo"]],
     ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
@@ -711,6 +713,9 @@ const shortcuts = [
   ["selectClipsWithEffects", { key: "B", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithEffects", { key: "ı", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithEffects", { key: "B", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["selectClipsWithMasks", { key: "O", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithMasks", { key: "Ø", altKey: true, shiftKey: true, metaKey: true }],
+  ["selectClipsWithMasks", { key: "O", altKey: true, shiftKey: true, ctrlKey: true }],
   ["rippleTrimStart", { key: "q" }],
   ["rippleTrimStart", { key: "Q" }],
   ["rippleTrimEnd", { key: "w" }],
@@ -1866,6 +1871,15 @@ describe("extended editor shortcuts", () => {
     expect(items[compoundSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithEffects", label: "エフェクト・合成付きクリップを一括選択",
       keysApple: ["⌘⌥⇧B"], keysOther: ["Ctrl+Alt+Shift+B"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists masked clip selection right after effect clip selection on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const effectSelectionIndex = items.findIndex(item => item.id === "selectClipsWithEffects");
+    expect(items[effectSelectionIndex + 1]).toMatchObject({
+      id: "selectClipsWithMasks", label: "マスク付きクリップを一括選択",
+      keysApple: ["⌘⌥⇧O"], keysOther: ["Ctrl+Alt+Shift+O"], modifier: true, shift: true, alt: true,
     });
   });
 
