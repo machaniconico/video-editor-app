@@ -620,6 +620,8 @@ const shortcuts = [
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],
   ["showAllTracks", { key: "v", altKey: true }],
+  ["enableAllClips", { key: "d", altKey: true }],
+  ["enableAllClips", { key: "∂", altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -1544,39 +1546,43 @@ describe("extended editor shortcuts", () => {
       expect(run.mock.calls).toEqual([["mark in"], ["jump to in"], ["invert"]]);
     });
 
-  it.each([["MacIntel", "metaKey", "ctrlKey"], ["Win32", "ctrlKey", "metaKey"]] as const)(
-    "keeps track duplication, clip duplication, plain D, and Shift+D distinct on %s",
-    (platform, modifier, otherModifier) => {
+  it.each([
+    ["MacIntel", "metaKey", "ctrlKey", "∂", "Î"],
+    ["Win32", "ctrlKey", "metaKey", "d", "D"],
+  ] as const)("keeps Alt+D distinct from the other D shortcuts on %s",
+    (platform, modifier, otherModifier, altKey, altShiftKey) => {
       const { actions, press } = setup({ platform });
-      const duplicateSelectedTrack = vi.fn();
-      const duplicateSelected = vi.fn();
-      const toggleClipDisabled = vi.fn();
-      const toggleClipAudioFade = vi.fn();
-      Object.assign(actions, { duplicateSelectedTrack, duplicateSelected, toggleClipDisabled, toggleClipAudioFade });
+      const run = vi.fn();
+      Object.assign(actions, {
+        duplicateSelectedTrack: () => run("duplicate track"),
+        duplicateSelected: () => run("duplicate clip"),
+        toggleClipDisabled: () => run("toggle disabled"),
+        toggleClipAudioFade: () => run("toggle fade"),
+        enableAllClips: () => run("enable all clips"),
+      });
 
       expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
-      expect(duplicateSelected).toHaveBeenCalledOnce();
-      expect(toggleClipDisabled).not.toHaveBeenCalled();
       expect(press({ key: "d" }).preventDefault).toHaveBeenCalledOnce();
-      expect(toggleClipDisabled).toHaveBeenCalledOnce();
-      expect(toggleClipAudioFade).not.toHaveBeenCalled();
       expect(press({ key: "D", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
-      expect(toggleClipAudioFade).toHaveBeenCalledOnce();
+      expect(press({ key: altKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: altShiftKey, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
 
       expect(press({ key: "D", [modifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
-      expect(press({ key: "d", altKey: true }).preventDefault).not.toHaveBeenCalled();
       expect(press({ key: "d", [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
-      expect(press({ key: "d", [modifier]: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
-      expect(duplicateSelectedTrack).not.toHaveBeenCalled();
-      expect(press({
-        key: platform === "MacIntel" ? "Î" : "D", altKey: true, shiftKey: true,
-      }).preventDefault).toHaveBeenCalledOnce();
-      expect(duplicateSelectedTrack).toHaveBeenCalledOnce();
-      expect(duplicateSelected).toHaveBeenCalledOnce();
-      expect(toggleClipDisabled).toHaveBeenCalledOnce();
-      expect(toggleClipAudioFade).toHaveBeenCalledOnce();
+      expect(press({ key: altKey, [modifier]: true, altKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual([
+        ["duplicate clip"], ["toggle disabled"], ["toggle fade"], ["enable all clips"], ["duplicate track"],
+      ]);
     },
   );
+
+  it("lists enabling all clips in editing with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    expect(editing?.items.find(item => item.id === "enableAllClips")).toMatchObject({
+      label: "無効化した全クリップを有効に戻す", keysApple: ["⌥D"], keysOther: ["Alt+D"],
+      modifier: false, shift: false, alt: true,
+    });
+  });
 
   it("lists clip duplication in editing with the platform modifier", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");

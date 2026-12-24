@@ -114,7 +114,7 @@ import {
 } from "@/lib/timeline-slip";
 import { sanitizeClipLabelColor, TRACK_COLOR_PALETTE, updateClipMeta, type ClipMetaPatch } from "@/lib/clip-meta";
 import { rememberClipVolumes, toggleClipMute } from "@/lib/clip-mute";
-import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
+import { enableAllClips, filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "@/lib/clip-disable";
 import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { joinThroughEdit } from "@/lib/through-edit";
@@ -2666,6 +2666,18 @@ export default function EditorScreen() {
     showToast(`${changedCount}件のトラックを表示に戻しました${note}`, "success");
   }
 
+  function handleEnableAllClips() {
+    const result = enableAllClips(tracks);
+    if (result.count === 0) {
+      showToast(result.skippedLocked > 0 ? "ロック中のトラックのクリップは変更できません" : "無効化されたクリップはありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : enableAllClips(prev).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLocked ? `（ロック中${result.skippedLocked}件をスキップ）` : "";
+    showToast(`${result.count}件のクリップを有効に戻しました${note}`, "success");
+  }
+
   function handleAddTrack(type: "video" | "audio") {
     const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
     const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
@@ -2953,6 +2965,7 @@ export default function EditorScreen() {
     clearAllTrackSolo: handleClearAllTrackSolo,
     unlockAllTracks: handleUnlockAllTracks,
     showAllTracks: handleShowAllTracks,
+    enableAllClips: isFullscreenPreview ? undefined : handleEnableAllClips,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,

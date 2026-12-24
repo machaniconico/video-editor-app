@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "../lib/clip-disable";
+import { enableAllClips, filterEnabledTrackClips, isClipDisabled, toggleClipDisabled } from "../lib/clip-disable";
 import { editorReducer, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import { buildRenderPlan } from "../lib/render-plan/build";
 import { interchangeTracks } from "../lib/interchange-timeline";
@@ -25,6 +25,133 @@ function project(...tracks: TimelineTrack[]): VideoProject {
 }
 
 const settings = { quality: "high", fps: 30, codec: "h264" } as const;
+
+describe("enableAllClips", () => {
+  it("restores disabled video, audio and BGM clips while sharing untouched data", () => {
+    const enabled = clip("enabled", { isDisabled: false });
+    const untouchedTrack = { ...track("audio", clip("untouched")), id: "untouched-audio" };
+    const tracks = [
+      track("video", clip("video", { isDisabled: true, timelineOffset: 5 }), enabled),
+      track("audio", clip("audio", { isDisabled: true })),
+      track("bgm", clip("bgm", { isDisabled: true })),
+      untouchedTrack,
+    ];
+
+    const result = enableAllClips(tracks);
+
+    expect(result).toMatchObject({ count: 3, skippedLocked: 0 });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks[0].clips[1]).toBe(enabled);
+    expect(result.tracks[3]).toBe(untouchedTrack);
+    for (const [index, type] of (["video", "audio", "bgm"] as const).entries()) {
+      const original = tracks[index].clips[0];
+      const restored = result.tracks[index].clips[0];
+      expect(result.tracks[index]).not.toBe(tracks[index]);
+      expect(restored).not.toBe(original);
+      expect(restored).toStrictEqual(clip(type, { timelineOffset: original.timelineOffset }));
+      expect("isDisabled" in restored).toBe(false);
+      expect(original.isDisabled).toBe(true);
+    }
+  });
+
+  it("counts only disabled clips on locked tracks and keeps those tracks intact", () => {
+    const locked = {
+      ...track("audio", clip("x", { isDisabled: true }), clip("y", { isDisabled: true }), clip("z")),
+      isLocked: true,
+    };
+    const tracks = [track("video", clip("x", { isDisabled: true })), locked];
+
+    const result = enableAllClips(tracks);
+
+    expect(result).toMatchObject({ count: 1, skippedLocked: 2 });
+    expect("isDisabled" in result.tracks[0].clips[0]).toBe(false);
+    expect(result.tracks[1]).toBe(locked);
+    expect(result.tracks[1].clips.map(clip => clip.isDisabled)).toEqual([true, true, undefined]);
+  });
+
+  it("enables a disabled child of an enabled compound clip", () => {
+    const child = clip("child", { isDisabled: true });
+    const group = clip("group", { compound: { label: "Group", clips: [child] } });
+
+    const result = enableAllClips([track("video", group)]);
+
+    expect(result).toMatchObject({ count: 1, skippedLocked: 0 });
+    const restored = result.tracks[0].clips[0];
+    expect(restored.compound?.clips).toStrictEqual([clip("child")]);
+    expect(child.isDisabled).toBe(true);
+  });
+
+  it("enables and counts both a disabled compound clip and its disabled child", () => {
+    const group = clip("group", {
+      isDisabled: true,
+      compound: { label: "Group", clips: [clip("child", { isDisabled: true })] },
+    });
+
+    const result = enableAllClips([track("video", group)]);
+
+    expect(result).toMatchObject({ count: 2, skippedLocked: 0 });
+    expect(result.tracks[0].clips[0]).toStrictEqual(clip("group", {
+      compound: { label: "Group", clips: [clip("child")] },
+    }));
+  });
+
+  it("enables descendants in nested compounds while sharing untouched branches", () => {
+    const nested = clip("nested", { compound: { label: "Nested", clips: [clip("off", { isDisabled: true })] } });
+    const untouched = clip("untouched", { compound: { label: "Untouched", clips: [clip("on")] } });
+    const group = clip("group", { compound: { label: "Group", clips: [nested, untouched] } });
+    const parentOnly = clip("parent-only", { isDisabled: true, compound: untouched.compound });
+
+    const result = enableAllClips([track("video", group, parentOnly)]);
+
+    expect(result).toMatchObject({ count: 2, skippedLocked: 0 });
+    const [restoredGroup, restoredParent] = result.tracks[0].clips;
+    const children = restoredGroup.compound?.clips;
+    expect(children?.[0].compound?.clips).toStrictEqual([clip("off")]);
+    expect(children?.[1]).toBe(untouched);
+    expect(restoredParent.compound).toBe(parentOnly.compound);
+  });
+
+  it("counts disabled compound children on locked tracks without changing the input", () => {
+    const child = clip("child", { isDisabled: true });
+    const group = clip("group", { compound: { label: "Group", clips: [child] } });
+    const tracks = [{ ...track("video", group), isLocked: true }];
+
+    const result = enableAllClips(tracks);
+
+    expect(result).toMatchObject({ count: 0, skippedLocked: 1 });
+    expect(result.tracks).toBe(tracks);
+    expect(child.isDisabled).toBe(true);
+  });
+
+  it("returns the input array when nothing can change", () => {
+    const enabled = track("video", clip("v"), clip("off", { isDisabled: false }),
+      clip("legacy", { isDisabled: "true" as unknown as boolean }));
+    const locked = { ...track("audio", clip("l", { isDisabled: true })), isLocked: true };
+    const enabledTracks = [enabled];
+    const lockedOnly = [enabled, locked];
+
+    expect(enableAllClips(enabledTracks)).toMatchObject({ count: 0, skippedLocked: 0 });
+    expect(enableAllClips(enabledTracks).tracks).toBe(enabledTracks);
+    expect(enableAllClips(lockedOnly)).toMatchObject({ count: 0, skippedLocked: 1 });
+    expect(enableAllClips(lockedOnly).tracks).toBe(lockedOnly);
+  });
+
+  it("restores all clips in one undoable reducer update", () => {
+    const input = project(track("video", clip("v", { isDisabled: true })), track("audio", clip("a", { isDisabled: true })));
+    const state: Parameters<typeof editorReducer>[0] = {
+      projects: [input], currentProject: input, isLoading: false, activePanel: "none",
+      past: [], future: [], historyRevision: 0, openRevision: 0, projectsRevision: 0, lastSyncAt: null,
+    };
+
+    const updated = editorReducer(state, { type: "UPDATE_TRACKS", updater: prev => enableAllClips(prev).tracks });
+
+    expect(updated.currentProject?.tracks).toStrictEqual([track("video", clip("v")), track("audio", clip("a"))]);
+    expect(updated.past).toHaveLength(1);
+    const undone = editorReducer(updated, { type: "UNDO" });
+    expect(undone.past).toHaveLength(0);
+    expect(undone.currentProject?.tracks).toStrictEqual(input.tracks);
+  });
+});
 
 describe("clip enable / disable", () => {
   it("recognizes only literal true", () => {
