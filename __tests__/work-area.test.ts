@@ -4,7 +4,8 @@ import { EDITOR_FPS } from "../lib/editor-timing";
 import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
-  MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, computeRangeMidpoint, formatWorkAreaDuration, formatWorkAreaLabel,
+  MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, centerWorkAreaAtPlayhead, computeRangeMidpoint,
+  formatWorkAreaDuration, formatWorkAreaLabel,
   moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaAll, setWorkAreaBetweenMarkers, setWorkAreaIn,
   setWorkAreaOut, setWorkAreaRange,
   shiftWorkArea, shouldLoopWorkArea,
@@ -447,11 +448,42 @@ describe("moveWorkAreaToPlayhead", () => {
   });
 });
 
+describe("centerWorkAreaAtPlayhead", () => {
+  it("moves a range to the playhead midpoint while preserving its span and loop", () => {
+    const current = Object.freeze({ ...area });
+    expect(centerWorkAreaAtPlayhead(current, 6, 10)).toStrictEqual({
+      workArea: { inPoint: 3, outPoint: 9, loop: true }, shifted: true,
+    });
+  });
+
+  it.each([
+    [1, { ...area, inPoint: 0, outPoint: 6 }],
+    [9, { ...area, inPoint: 4, outPoint: 10 }],
+  ] as const)("clamps at playhead %s and reports a boundary once clamped", (playhead, clamped) => {
+    expect(centerWorkAreaAtPlayhead(area, playhead, 10)).toStrictEqual({ workArea: clamped, shifted: true });
+    expect(centerWorkAreaAtPlayhead(clamped, playhead, 10)).toStrictEqual({
+      workArea: clamped, shifted: false, reason: "boundary",
+    });
+  });
+
+  it.each([5, 5 + 0.5e-6])("reports a boundary when the playhead %s is at the midpoint", playhead => {
+    expect(centerWorkAreaAtPlayhead(area, playhead, 10)).toStrictEqual({
+      workArea: area, shifted: false, reason: "boundary",
+    });
+  });
+
+  it.each([NaN, Infinity, -Infinity])("rejects playhead %s", playhead => {
+    const result = centerWorkAreaAtPlayhead(area, playhead, 10);
+    expect(result).toMatchObject({ shifted: false, reason: "no-work-area" });
+    expect(result.workArea).toBe(area);
+  });
+});
+
 it("rejects a work area with a genuinely undersized span", () => {
   expect(isEditableWorkArea({ inPoint: 0, outPoint: 0.01 })).toBe(false);
 });
 
-it.each([shiftWorkArea, moveWorkAreaToPlayhead])("%s rejects missing or invalid work areas", move => {
+it.each([shiftWorkArea, moveWorkAreaToPlayhead, centerWorkAreaAtPlayhead])("%s rejects missing or invalid work areas", move => {
   const invalid = { inPoint: NaN, outPoint: 8 };
   expect(move(undefined, 1, 10)).toStrictEqual({ workArea: undefined, shifted: false, reason: "no-work-area" });
   expect(move(invalid, 1, 10)).toStrictEqual({ workArea: invalid, shifted: false, reason: "no-work-area" });

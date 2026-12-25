@@ -36,6 +36,7 @@ export interface EditorShortcutActions {
   nudgeWorkAreaFiveFramesBackward?: () => void;
   nudgeWorkAreaFiveFramesForward?: () => void;
   moveWorkAreaToPlayhead?: () => void;
+  centerWorkAreaAtPlayhead?: () => void;
   toggleWorkAreaLoop?: () => void;
   playWorkAreaOrSelection?: () => void;
   undo: () => void;
@@ -325,6 +326,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeWorkAreaFiveFramesBackward", "イン／アウト範囲を5フレーム左へ移動", ["Home"], true, true, true),
     binding("nudgeWorkAreaFiveFramesForward", "イン／アウト範囲を5フレーム右へ移動", ["End"], true, true, true),
     binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
+    binding("centerWorkAreaAtPlayhead", "イン／アウト範囲の中央を再生位置へ移動", ["Z"], false, true, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
     binding("playWorkAreaOrSelection", "イン／アウトまたは選択クリップの先頭から再生", ["/"]),
   ] },
@@ -651,7 +653,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
-    "©": "g", "˝": "g", "∂": "d", "Î": "d", "∫": "b", "ı": "b", "Ω": "z", "˙": "h", "Ó": "h",
+    "©": "g", "˝": "g", "∂": "d", "Î": "d", "∫": "b", "ı": "b", "Ω": "z", "¸": "z", "˙": "h", "Ó": "h",
     "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w", "„": "w",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",

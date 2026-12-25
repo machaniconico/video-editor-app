@@ -28,6 +28,12 @@ describe("filterShortcutGroups", () => {
     expect(matchingIds("Alt+Shift+W", false)).toEqual(["jumpWorkAreaMidpoint"]);
   });
 
+  it("finds only the center work area action by label and either platform chord", () => {
+    expect(matchingIds("イン／アウト範囲の中央を再生位置へ移動")).toEqual(["centerWorkAreaAtPlayhead"]);
+    expect(matchingIds("⌥⇧Z")).toEqual(["centerWorkAreaAtPlayhead"]);
+    expect(matchingIds("Alt+Shift+Z", false)).toEqual(["centerWorkAreaAtPlayhead"]);
+  });
+
   it.each([["⌥⇧H", true], ["Alt+Shift+H", false]] as const)(
     "finds the clip midpoint binding by label and %s",
     (chord, isApple) => {
@@ -697,6 +703,7 @@ const shortcuts = [
   ["nudgeWorkAreaFiveFramesForward", { key: "End", metaKey: true, altKey: true, shiftKey: true }],
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
   ["moveWorkAreaToPlayhead", { key: "≈", altKey: true }],
+  ["centerWorkAreaAtPlayhead", { key: "¸", altKey: true, shiftKey: true }],
   ["copySelectedClips", { key: "c", metaKey: true }],
   ["copySelectedClips", { key: "c", ctrlKey: true }],
   ["cutSelectedClips", { key: "x", metaKey: true }],
@@ -1238,15 +1245,18 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "Ω", cmdZ],
-    ["Win32", "z", ctrlZ],
-  ] as const)("keeps Zoom to Work Area distinct from undo, redo, and timeline fit on %s", (platform, key, undoChord) => {
+    ["MacIntel", "Ω", "¸", cmdZ],
+    ["MacIntel", "z", "Z", cmdZ],
+    ["Win32", "z", "Z", ctrlZ],
+  ] as const)("dispatches the five Z shortcuts distinctly on %s (Alt: %s, Alt+Shift: %s)", (platform, key, shiftedKey, undoChord) => {
     const { actions, press, release } = setup({ platform });
     const handlers = {
       undo: actions.undo, redo: actions.redo, fitTimelineZoom: vi.fn(), zoomToWorkArea: vi.fn(),
+      centerWorkAreaAtPlayhead: vi.fn(),
     };
     Object.assign(actions, handlers);
     const chords = [
+      ["centerWorkAreaAtPlayhead", { key: shiftedKey, altKey: true, shiftKey: true }],
       ["zoomToWorkArea", { key, altKey: true }],
       ["undo", undoChord],
       ["redo", { ...undoChord, key: "Z", shiftKey: true }],
@@ -1865,6 +1875,7 @@ describe("extended editor shortcuts", () => {
     ["shiftWorkAreaBackward", "⌥⇧Home", "Alt+Shift+Home"],
     ["shiftWorkAreaForward", "⌥⇧End", "Alt+Shift+End"],
     ["moveWorkAreaToPlayhead", "⌥X", "Alt+X"],
+    ["centerWorkAreaAtPlayhead", "⌥⇧Z", "Alt+Shift+Z"],
   ])("lists %s in playback on both platforms", (id, apple, other) => {
     const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
     expect(playback?.items.find(item => item.id === id)).toMatchObject({ keysApple: [apple], keysOther: [other] });

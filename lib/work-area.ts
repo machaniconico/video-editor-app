@@ -99,6 +99,23 @@ export function moveWorkAreaToPlayhead(
   return shiftWorkArea(area, playheadTime - area.inPoint, duration);
 }
 
+export function centerWorkAreaAtPlayhead(
+  current: TimelineWorkArea | undefined,
+  playheadTime: number,
+  duration: number,
+): ShiftWorkAreaResult {
+  const area = normalizeWorkArea(current, duration);
+  if (!area || !Number.isFinite(playheadTime)) {
+    return { workArea: current, shifted: false, reason: "no-work-area" };
+  }
+  const midpoint = (area.inPoint + area.outPoint) / 2;
+  const delta = playheadTime - midpoint;
+  if (Math.abs(delta) <= 1e-6) {
+    return { workArea: area, shifted: false, reason: "boundary" };
+  }
+  return shiftWorkArea(area, delta, duration);
+}
+
 export function setWorkAreaRange(
   current: TimelineWorkArea | undefined,
   startTime: number,
