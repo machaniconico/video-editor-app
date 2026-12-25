@@ -1055,6 +1055,45 @@ export function batchClearTrackSelectionNotes(
   return { tracks: result.tracks, clearedCount: result.count, skippedLockedCount, alreadyEmptyCount };
 }
 
+export function batchClearTrackSelectionCrop(
+  tracks: Tracks, selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  clearedCount: number;
+  skippedLockedCount: number;
+  skippedUnsupportedCount: number;
+  alreadyEmptyCount: number;
+} {
+  let skippedLockedCount = 0;
+  let skippedUnsupportedCount = 0;
+  let alreadyEmptyCount = 0;
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size || !isTrackLocked(track)) continue;
+    for (const clip of track.clips) {
+      if (ids.has(clip.id)) skippedLockedCount++;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, null, (clip, track) => {
+      if (track.type !== "video") {
+        skippedUnsupportedCount++;
+        return clip;
+      }
+      if (clip.crop == null || !Object.values(clip.crop).some(value =>
+        typeof value === "number" && Number.isFinite(value) && value !== 0)) {
+        alreadyEmptyCount++;
+        return clip;
+      }
+
+      const next = { ...clip };
+      delete next.crop;
+      return next;
+    }));
+  return { tracks: result.tracks, clearedCount: result.count, skippedLockedCount, skippedUnsupportedCount, alreadyEmptyCount };
+}
+
 function hasKeyframeEntries(keyframes: unknown): boolean {
   return Array.isArray(keyframes) && keyframes.length > 0;
 }

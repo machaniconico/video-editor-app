@@ -30,7 +30,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
+  batchAdjustTrackSelectionVolume, batchClearTrackSelectionCrop, batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
   batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
@@ -2594,6 +2594,33 @@ export default function EditorScreen() {
     showToast(`${clearedCount}件のクリップのキーフレームを解除しました${skipped}`, "success");
   }
 
+  function handleResetClipCrop() {
+    const targets = activeSelection;
+    if (!targets?.size) {
+      showToast("クロップを解除するクリップを選択してください");
+      return;
+    }
+
+    const result = batchClearTrackSelectionCrop(tracks, targets);
+    const { clearedCount, skippedLockedCount, skippedUnsupportedCount, alreadyEmptyCount } = result;
+    const skipped = skippedLockedCount > 0 ? `（ロック中${skippedLockedCount}件をスキップ）` : "";
+    if (clearedCount === 0) {
+      if (skippedLockedCount > 0 && alreadyEmptyCount === 0) {
+        showToast("トラックがロックされています");
+      } else if (skippedUnsupportedCount > 0 && alreadyEmptyCount === 0) {
+        showToast("音声クリップにはクロップを設定できません");
+      } else {
+        showToast(`選択クリップにクロップがありません${skipped}`, "info");
+      }
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchClearTrackSelectionCrop(prev, targets).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${clearedCount}件のクリップのクロップを解除しました${skipped}`, "success");
+  }
+
   function handleInvertSelection() {
     enterMultiSelection(invertTrackSelection(tracks, activeSelection ?? new Map()), "反転後に選択できるクリップがありません");
   }
@@ -3446,6 +3473,7 @@ export default function EditorScreen() {
     resetClipAttributes: !isFullscreenPreview && (selection?.size || selected) ? handleOpenResetAttributes : undefined,
     resetClipTransform: !isFullscreenPreview && activeSelection?.size
       ? () => handleResetClipCategory("transform", "リセットする変形・反転・クロップはありません", "変形・クロップ") : undefined,
+    resetClipCrop: isFullscreenPreview ? undefined : handleResetClipCrop,
     resetClipAudio: !isFullscreenPreview && activeSelection?.size
       ? () => handleResetClipCategory("audio", "リセットする音声属性はありません", "音声属性") : undefined,
     resetClipEffects: !isFullscreenPreview && activeSelection?.size

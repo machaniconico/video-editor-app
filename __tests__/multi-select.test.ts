@@ -9,7 +9,7 @@ import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
   applyTrackSelection, AUDIO_FADE_DURATION_STEPS, AUTO_DUCK_AMOUNT_STEPS, batchAdjustTrackSelectionVolume,
-  batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
+  batchClearTrackSelectionCrop, batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
@@ -613,6 +613,76 @@ describe("batchClearTrackSelectionKeyframes", () => {
     expect(result.tracks).toBe(rows);
     expect(result.tracks[0].clips[0]).toBe(empty);
     expect(result.tracks[0].clips[1]).toBe(missing);
+  });
+});
+
+describe("batchClearTrackSelectionCrop", () => {
+  const zeroCrop = { top: 0, right: 0, bottom: 0, left: 0 };
+  const crop = { ...zeroCrop, right: 10 };
+
+  it("clears crop across video tracks and preserves all other attributes", () => {
+    const video = clip("first", 0, {
+      keyframes: [{ id: "scale", time: 1, property: "scale", value: 120, easing: "linear" }],
+      volumeKeyframes: [{ time: 2, volume: 0.5, easing: "linear" }],
+      isFlippedH: true, isFlippedV: true,
+      masks: [{ id: "mask", shape: "ellipse", inverted: true, feather: 12,
+        x: 10, y: 15, width: 40, height: 50, rotation: 20 }],
+      blendMode: "screen", volume: 0.7, note: "Keep this", labelColor: "#ff6600",
+    });
+    const second = clip("second", 0, { isFlippedV: true });
+    const unselected = clip("unselected", 0, { crop });
+    const rows = [
+      row("video", { ...video, crop }, unselected),
+      { ...row("video", { ...second, crop: { ...zeroCrop, left: -3 } }), id: "overlay" },
+    ];
+
+    const result = batchClearTrackSelectionCrop(rows, new Map([["video", ids("first")], ["overlay", ids("second")]]));
+
+    expect(result).toMatchObject({ clearedCount: 2, skippedLockedCount: 0, skippedUnsupportedCount: 0, alreadyEmptyCount: 0 });
+    expect(result.tracks[0].clips[0]).toStrictEqual(video);
+    expect(result.tracks[0].clips[0].keyframes).toBe(video.keyframes);
+    expect(result.tracks[0].clips[0].masks).toBe(video.masks);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(result.tracks[1].clips[0]).toStrictEqual(second);
+    expect(rows[0].clips[0].crop).toBe(crop);
+  });
+
+  it("preserves track and clip references for zero, missing, and invalid crops", () => {
+    const zero = clip("zero", 0, { crop: zeroCrop });
+    const missing = clip("missing");
+    const invalid = clip("invalid", 0, { crop: { ...zeroCrop, top: NaN, right: Infinity } });
+    const rows = [row("video", zero, missing, invalid)];
+
+    const result = batchClearTrackSelectionCrop(rows, new Map([["video", ids("zero", "missing", "invalid", "stale")]]));
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount: 0, skippedUnsupportedCount: 0, alreadyEmptyCount: 3 });
+    expect(result.tracks).toBe(rows);
+    expect(result.tracks[0].clips[0]).toBe(zero);
+    expect(result.tracks[0].clips[1]).toBe(missing);
+    expect(result.tracks[0].clips[2]).toBe(invalid);
+  });
+
+  it("counts locked clips before unsupported clips in mixed selections", () => {
+    const cropped = clip("cropped", 0, { crop });
+    const empty = clip("empty");
+    const rows = [
+      row("video", cropped, empty),
+      { ...row("video", cropped), id: "locked-video", isLocked: true },
+      row("audio", cropped),
+      { ...row("audio", cropped), id: "locked-audio", isLocked: true },
+    ];
+    const selection = new Map(rows.map(track => [track.id, ids("cropped", "empty")]));
+
+    const result = batchClearTrackSelectionCrop(rows, selection);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 2, skippedUnsupportedCount: 1, alreadyEmptyCount: 1 });
+    expect(result.tracks[0].clips[1]).toBe(empty);
+    for (const index of [1, 2, 3]) expect(result.tracks[index]).toBe(rows[index]);
+
+    selection.set("video", ids("empty"));
+    const unchanged = batchClearTrackSelectionCrop(rows, selection);
+    expect(unchanged).toMatchObject({ clearedCount: 0, skippedLockedCount: 2, skippedUnsupportedCount: 1, alreadyEmptyCount: 1 });
+    expect(unchanged.tracks).toBe(rows);
   });
 });
 

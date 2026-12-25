@@ -19,6 +19,7 @@ export interface EditorShortcutActions {
   pasteClipAttributes?: () => void;
   resetClipAttributes?: () => void;
   resetClipTransform?: () => void;
+  resetClipCrop?: () => void;
   resetClipAudio?: () => void;
   resetClipEffects?: () => void;
   resetClipTransition?: () => void;
@@ -300,6 +301,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("pasteClipAttributes", "コピーした属性をペースト", ["V"], true, true),
     binding("resetClipAttributes", "選択クリップの属性をリセット", ["X"], true, false, true),
     binding("resetClipTransform", "選択クリップの変形・反転・クロップをリセット", ["X"], false, true, true),
+    binding("resetClipCrop", "選択クリップのクロップを解除", ["O"], true, true),
     binding("resetClipAudio", "選択クリップの音声属性をリセット", ["A"], false, true, true),
     binding("resetClipEffects", "選択クリップのエフェクト・合成をリセット", ["E"], false, true, true),
     binding("resetClipTransition", "選択クリップのトランジションをリセット", ["T"], false, true, true),

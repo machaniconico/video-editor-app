@@ -63,6 +63,9 @@ describe("filterShortcutGroups", () => {
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
+    ["選択クリップのクロップを解除", true, ["resetClipCrop"]],
+    ["Cmd+Shift+O", true, ["resetClipCrop"]],
+    ["Ctrl+Shift+O", false, ["resetClipCrop"]],
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
@@ -650,6 +653,8 @@ const shortcuts = [
   ["resetClipAttributes", { key: "x", ctrlKey: true, altKey: true }],
   ["resetClipTransform", { key: "X", altKey: true, shiftKey: true }],
   ["resetClipTransform", { key: "˛", altKey: true, shiftKey: true }],
+  ["resetClipCrop", { key: "O", metaKey: true, shiftKey: true }],
+  ["resetClipCrop", { key: "O", ctrlKey: true, shiftKey: true }],
   ["resetClipAudio", { key: "A", altKey: true, shiftKey: true }],
   ["resetClipAudio", { key: "Å", altKey: true, shiftKey: true }],
   ["resetClipEffects", { key: "E", altKey: true, shiftKey: true }],
@@ -1492,10 +1497,10 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "ø", "Ø"],
-    ["Win32", "o", "O"],
-    ["Linux", "o", "O"],
-  ])("cycles chroma key color independently of the other O actions on %s", (platform, optionO, optionShiftO) => {
+    ["MacIntel", "ø", "Ø", { metaKey: true }],
+    ["Win32", "o", "O", { ctrlKey: true }],
+    ["Linux", "o", "O", { ctrlKey: true }],
+  ] as const)("keeps all O shortcuts distinct on %s", (platform, optionO, optionShiftO, modifier) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
@@ -1503,6 +1508,8 @@ describe("extended editor shortcuts", () => {
       jumpWorkAreaOut: () => run("jump"),
       toggleSelectedClipChromaKey: () => run("toggle"),
       cycleSelectedClipChromaKeyColor: () => run("cycle"),
+      selectClipsWithMasks: () => run("masks"),
+      resetClipCrop: () => run("crop"),
     });
 
     for (const event of [{ key: "o" }, { key: "O", shiftKey: true }, { key: optionO, altKey: true }]) {
@@ -1516,7 +1523,11 @@ describe("extended editor shortcuts", () => {
     expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
     expect(press(chord).preventDefault).toHaveBeenCalledOnce();
     release(optionShiftO);
-    expect(run.mock.calls.flat()).toEqual(["mark", "jump", "toggle", "cycle", "cycle"]);
+    expect(press({ ...chord, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release(optionShiftO);
+    expect(press({ key: "O", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release("O");
+    expect(run.mock.calls.flat()).toEqual(["mark", "jump", "toggle", "cycle", "cycle", "masks", "crop"]);
   });
 
   it.each([
