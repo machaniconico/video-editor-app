@@ -260,11 +260,11 @@ describe("timeline work area", () => {
 });
 
 describe("shiftWorkArea", () => {
-  it.each([-1, 1])("nudges a looped work area by %s frame", direction => {
-    expect(shiftWorkArea(area, direction / EDITOR_FPS, 10)).toStrictEqual({
+  it.each([-5, -1, 1, 5])("nudges a looped work area by %s frames", frames => {
+    expect(shiftWorkArea(area, frames / EDITOR_FPS, 10)).toStrictEqual({
       workArea: {
-        inPoint: (area.inPoint * EDITOR_FPS + direction) / EDITOR_FPS,
-        outPoint: (area.outPoint * EDITOR_FPS + direction) / EDITOR_FPS,
+        inPoint: (area.inPoint * EDITOR_FPS + frames) / EDITOR_FPS,
+        outPoint: (area.outPoint * EDITOR_FPS + frames) / EDITOR_FPS,
         loop: true,
       },
       shifted: true,
@@ -274,9 +274,11 @@ describe("shiftWorkArea", () => {
   it.each([
     [-1, frame / 2, 0],
     [1, 4 - frame / 2, 4],
-  ])("clamps a %s-frame nudge and stops at the boundary", (direction, inPoint, clampedIn) => {
+    [-5, 3 * frame, 0],
+    [5, 4 - 3 * frame, 4],
+  ])("clamps a %s-frame nudge and stops at the boundary", (frames, inPoint, clampedIn) => {
     const current = { inPoint, outPoint: inPoint + 6, loop: true };
-    const delta = direction / EDITOR_FPS;
+    const delta = frames / EDITOR_FPS;
     const result = shiftWorkArea(current, delta, 10);
     expect(result).toMatchObject({ shifted: true, workArea: { outPoint: clampedIn + 6, loop: true } });
     expect(result.workArea?.inPoint).toBeCloseTo(clampedIn, 12);

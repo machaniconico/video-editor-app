@@ -32,6 +32,8 @@ export interface EditorShortcutActions {
   shiftWorkAreaForward?: () => void;
   nudgeWorkAreaFrameBackward?: () => void;
   nudgeWorkAreaFrameForward?: () => void;
+  nudgeWorkAreaFiveFramesBackward?: () => void;
+  nudgeWorkAreaFiveFramesForward?: () => void;
   moveWorkAreaToPlayhead?: () => void;
   toggleWorkAreaLoop?: () => void;
   playWorkAreaOrSelection?: () => void;
@@ -315,6 +317,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("shiftWorkAreaForward", "イン／アウト範囲を1秒右へ移動", ["End"], false, true, true),
     binding("nudgeWorkAreaFrameBackward", "イン／アウト範囲を1フレーム左へ移動", ["Home"], true, false, true),
     binding("nudgeWorkAreaFrameForward", "イン／アウト範囲を1フレーム右へ移動", ["End"], true, false, true),
+    binding("nudgeWorkAreaFiveFramesBackward", "イン／アウト範囲を5フレーム左へ移動", ["Home"], true, true, true),
+    binding("nudgeWorkAreaFiveFramesForward", "イン／アウト範囲を5フレーム右へ移動", ["End"], true, true, true),
     binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
     binding("playWorkAreaOrSelection", "イン／アウトまたは選択クリップの先頭から再生", ["/"]),

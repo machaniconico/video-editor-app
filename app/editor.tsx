@@ -3826,6 +3826,8 @@ export default function EditorScreen() {
     shiftWorkAreaForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(WORK_AREA_SHIFT_STEP_SEC),
     nudgeWorkAreaFrameBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-nudgeFrameStepSec),
     nudgeWorkAreaFrameForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(nudgeFrameStepSec),
+    nudgeWorkAreaFiveFramesBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-5 * nudgeFrameStepSec),
+    nudgeWorkAreaFiveFramesForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(5 * nudgeFrameStepSec),
     moveWorkAreaToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaToPlayhead,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,

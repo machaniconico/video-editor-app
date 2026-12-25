@@ -53,6 +53,10 @@ describe("filterShortcutGroups", () => {
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
     ["⌘+⌥+⇧+X", true, ["clearAllClipAttributes"]],
     ["Ctrl+Alt+Shift+X", false, ["clearAllClipAttributes"]],
+    ["⌘⌥⇧Home", true, ["nudgeWorkAreaFiveFramesBackward"]],
+    ["⌘⌥⇧End", true, ["nudgeWorkAreaFiveFramesForward"]],
+    ["Ctrl+Alt+Shift+Home", false, ["nudgeWorkAreaFiveFramesBackward"]],
+    ["Ctrl+Alt+Shift+End", false, ["nudgeWorkAreaFiveFramesForward"]],
     ["⌘⇧X", true, ["clearAllTransitions"]],
     ["Ctrl+Shift+X", false, ["clearAllTransitions"]],
     ["全マーカーを一括削除", true, ["clearAllMarkers"]],
@@ -666,6 +670,8 @@ const shortcuts = [
   ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
   ["nudgeWorkAreaFrameBackward", { key: "Home", metaKey: true, altKey: true }],
   ["nudgeWorkAreaFrameForward", { key: "End", metaKey: true, altKey: true }],
+  ["nudgeWorkAreaFiveFramesBackward", { key: "Home", metaKey: true, altKey: true, shiftKey: true }],
+  ["nudgeWorkAreaFiveFramesForward", { key: "End", metaKey: true, altKey: true, shiftKey: true }],
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
   ["moveWorkAreaToPlayhead", { key: "≈", altKey: true }],
   ["copySelectedClips", { key: "c", metaKey: true }],
@@ -1797,6 +1803,8 @@ describe("extended editor shortcuts", () => {
       ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
       ["nudgeWorkAreaFrameBackward", { key: "Home", [modifier]: true, altKey: true }],
       ["nudgeWorkAreaFrameForward", { key: "End", [modifier]: true, altKey: true }],
+      ["nudgeWorkAreaFiveFramesBackward", { key: "Home", [modifier]: true, altKey: true, shiftKey: true }],
+      ["nudgeWorkAreaFiveFramesForward", { key: "End", [modifier]: true, altKey: true, shiftKey: true }],
     ] as const;
     for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
     for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
@@ -1814,6 +1822,14 @@ describe("extended editor shortcuts", () => {
     expect(playback[shiftIndex + 2]).toMatchObject({
       id: "nudgeWorkAreaFrameForward", label: "イン／アウト範囲を1フレーム右へ移動",
       keysApple: ["⌘⌥End"], keysOther: ["Ctrl+Alt+End"],
+    });
+    expect(playback[shiftIndex + 3]).toMatchObject({
+      id: "nudgeWorkAreaFiveFramesBackward", label: "イン／アウト範囲を5フレーム左へ移動",
+      keysApple: ["⌘⌥⇧Home"], keysOther: ["Ctrl+Alt+Shift+Home"],
+    });
+    expect(playback[shiftIndex + 4]).toMatchObject({
+      id: "nudgeWorkAreaFiveFramesForward", label: "イン／アウト範囲を5フレーム右へ移動",
+      keysApple: ["⌘⌥⇧End"], keysOther: ["Ctrl+Alt+Shift+End"],
     });
   });
 
