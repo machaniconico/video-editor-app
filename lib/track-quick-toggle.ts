@@ -122,3 +122,21 @@ export function toggleMuteOtherTracks(tracks: readonly TimelineTrack[], trackId:
     missing, noOtherTracks: !missing && !ids.size, mutedOthers: result.nextValue,
   };
 }
+
+export function toggleHideOtherTracks(tracks: readonly TimelineTrack[], trackId: string) {
+  const target = tracks.find(track => track.id === trackId);
+  const missing = !target;
+  const unsupportedTarget = Boolean(target && target.type !== "video");
+  const ids = new Set<string>();
+  if (!missing && !unsupportedTarget) {
+    for (const track of tracks) {
+      if (track.id !== trackId && track.type === "video") ids.add(track.id);
+    }
+  }
+  const result = toggleTracksFlag(tracks, ids, "isHidden");
+  return {
+    tracks: result.tracks, changedCount: result.changedCount, skippedLockedCount: result.skippedLockedCount,
+    missing, unsupportedTarget, noOtherVideoTracks: !missing && !unsupportedTarget && !ids.size,
+    hiddenOthers: result.nextValue,
+  };
+}

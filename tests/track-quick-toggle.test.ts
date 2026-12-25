@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineTrack } from "../lib/editor-context";
-import { getTrackMixQuickState, resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
+import { getTrackMixQuickState, resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
 
 function track(id: string, type: TimelineTrack["type"] = "video", flags: Partial<Pick<TimelineTrack, TrackToggleFlag>> = {}): TimelineTrack {
   return { id, type, label: id, clips: [], isMuted: false, isSolo: false, volume: 1, color: "#6366F1", ...flags };
@@ -113,6 +113,70 @@ describe("toggleTracksFlag", () => {
       expect(result).toMatchObject({ changedCount: 0, skippedLockedCount: 0, skippedUnsupportedCount: 0, nextValue: false });
       expect(result.tracks).toBe(tracks);
     }
+  });
+});
+
+describe("toggleHideOtherTracks", () => {
+  it("hides mixed other video tracks and shows them again, skipping locked tracks and audio", () => {
+    const target = track("target", "video", { isLocked: true });
+    const visible = track("visible");
+    const hidden = track("hidden", "video", { isHidden: true });
+    const locked = track("locked", "video", { isLocked: true, isHidden: false });
+    const audio = track("audio", "audio", { isLocked: true });
+    const bgm = track("bgm", "bgm");
+    const tracks = Object.freeze([target, visible, hidden, locked, audio, bgm]);
+
+    const on = toggleHideOtherTracks(tracks, target.id);
+    expect(on).toMatchObject({
+      changedCount: 1, skippedLockedCount: 1, missing: false, unsupportedTarget: false,
+      noOtherVideoTracks: false, hiddenOthers: true,
+    });
+    expect(on.tracks[1]).toEqual({ ...visible, isHidden: true });
+    expect(on.tracks[2]).toBe(hidden);
+
+    const off = toggleHideOtherTracks(on.tracks, target.id);
+    expect(off).toMatchObject({ changedCount: 2, skippedLockedCount: 1, hiddenOthers: false });
+    expect(off.tracks.slice(1, 3).map(item => item.isHidden)).toEqual([false, false]);
+    for (const result of [on, off]) {
+      for (const index of [0, 3, 4, 5]) expect(result.tracks[index]).toBe(tracks[index]);
+    }
+  });
+
+  it("keeps the original tracks when all other video tracks are locked", () => {
+    const tracks = [track("target"), track("locked", "video", { isLocked: true })];
+    const result = toggleHideOtherTracks(tracks, "target");
+    expect(result).toMatchObject({ changedCount: 0, skippedLockedCount: 1, noOtherVideoTracks: false, hiddenOthers: false });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it.each(["audio", "bgm"] as const)("rejects a %s target without changing any tracks", type => {
+    const tracks = [track("target", type), track("video")];
+    const result = toggleHideOtherTracks(tracks, "target");
+    expect(result).toMatchObject({
+      changedCount: 0, skippedLockedCount: 0, missing: false, unsupportedTarget: true,
+      noOtherVideoTracks: false, hiddenOthers: false,
+    });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("reports no other video tracks when only audio and BGM accompany the target", () => {
+    const tracks = [track("target"), track("audio", "audio"), track("bgm", "bgm")];
+    const result = toggleHideOtherTracks(tracks, "target");
+    expect(result).toMatchObject({
+      changedCount: 0, skippedLockedCount: 0, missing: false, unsupportedTarget: false,
+      noOtherVideoTracks: true, hiddenOthers: false,
+    });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("preserves the original tracks for a missing target", () => {
+    const tracks = [track("video")];
+    const result = toggleHideOtherTracks(tracks, "missing");
+    expect(result).toMatchObject({
+      changedCount: 0, skippedLockedCount: 0, missing: true, unsupportedTarget: false,
+      noOtherVideoTracks: false, hiddenOthers: false,
+    });
+    expect(result.tracks).toBe(tracks);
   });
 });
 

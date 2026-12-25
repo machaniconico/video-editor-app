@@ -139,7 +139,7 @@ import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
-import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
+import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
@@ -3405,6 +3405,24 @@ export default function EditorScreen() {
     showToast(message + note, "success");
   }
 
+  function handleToggleHideOtherTracks(explicitId?: string) {
+    if (!explicitId && selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = explicitId ?? (selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId);
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const result = toggleHideOtherTracks(tracks, trackId);
+    const note = result.skippedLockedCount ? `（ロック中の${result.skippedLockedCount}件を除外）` : "";
+    if (result.missing) return showToast("トラックが見つかりません");
+    if (result.unsupportedTarget) return showToast("ビデオトラックを選択してください");
+    if (result.noOtherVideoTracks) return showToast("他のビデオトラックがありません");
+    if (!result.changedCount) return showToast(`切り替え可能なビデオトラックがありません${note}`);
+
+    setTracks(prev => prev === tracks ? result.tracks : toggleHideOtherTracks(prev, trackId).tracks, "separate");
+    void Haptics.selectionAsync();
+    const message = result.hiddenOthers ? "他のビデオトラックを非表示にしました" : "他のビデオトラックを表示しました";
+    showToast(message + note, "success");
+  }
+
   function handleStepSelectedTrackPan(action: TrackPanAction) {
     if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
     const trackId = resolveActiveTrackId(
@@ -3630,6 +3648,7 @@ export default function EditorScreen() {
     resetAllTrackMixers: isFullscreenPreview ? undefined : handleResetAllTrackMixers,
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),
     toggleMuteOtherTracks: isFullscreenPreview ? undefined : () => handleTrackMix("muteOthers"),
+    toggleHideOtherTracks: isFullscreenPreview ? undefined : () => handleToggleHideOtherTracks(),
     toggleSelectedTrackLock: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isLocked"),
     toggleSelectedTrackVisibility: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isHidden"),
     selectClipAtPlayhead: isFullscreenPreview ? undefined : handleSelectClipAtPlayhead,

@@ -769,6 +769,9 @@ const shortcuts = [
   ["soloExclusiveSelectedTrack", { key: "s", ctrlKey: true, altKey: true }],
   ["toggleMuteOtherTracks", { key: "µ", metaKey: true, altKey: true }],
   ["toggleMuteOtherTracks", { key: "m", ctrlKey: true, altKey: true }],
+  ["toggleHideOtherTracks", { key: "V", metaKey: true, altKey: true, shiftKey: true }],
+  ["toggleHideOtherTracks", { key: "◊", metaKey: true, altKey: true, shiftKey: true }],
+  ["toggleHideOtherTracks", { key: "V", ctrlKey: true, altKey: true, shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -1920,6 +1923,37 @@ describe("extended editor shortcuts", () => {
       { key: alt, ...modifier, altKey: true },
     ]) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
     expect(run.mock.calls).toEqual([["select"], ["show"], ["toggle"], ["paste"], ["add video"]]);
+  });
+
+  it.each([
+    ["MacIntel", { metaKey: true }, "√", "◊"],
+    ["Win32", { ctrlKey: true }, "v", "V"],
+    ["Linux", { ctrlKey: true }, "v", "V"],
+  ] as const)("keeps hiding other video tracks distinct from other V shortcuts on %s", (platform, modifier, alt, altShift) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const chords = [
+      ["selectClipAtPlayhead", { key: "v" }],
+      ["pasteClipsAtPlayhead", { key: "v", ...modifier }],
+      ["pasteClipAttributes", { key: "V", ...modifier, shiftKey: true }],
+      ["showAllTracks", { key: alt, altKey: true }],
+      ["addVideoTrack", { key: alt, ...modifier, altKey: true }],
+      ["toggleSelectedTrackVisibility", { key: altShift, altKey: true, shiftKey: true }],
+      ["toggleHideOtherTracks", { key: altShift, ...modifier, altKey: true, shiftKey: true }],
+    ] as const;
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it("lists the hide-other-video shortcut after mute-other-tracks with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const index = editing?.items.findIndex(item => item.id === "toggleMuteOtherTracks") ?? -1;
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[index + 1]).toMatchObject({
+      id: "toggleHideOtherTracks", label: "他ビデオトラックの表示一括切替",
+      keysApple: ["⌘⌥⇧V"], keysOther: ["Ctrl+Alt+Shift+V"],
+    });
   });
 
   it.each([

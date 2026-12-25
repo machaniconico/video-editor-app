@@ -109,6 +109,7 @@ export interface EditorShortcutActions {
   toggleSelectedTrackVisibility?: () => void;
   soloExclusiveSelectedTrack?: () => void;
   toggleMuteOtherTracks?: () => void;
+  toggleHideOtherTracks?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -392,6 +393,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleSelectedTrackVisibility", "選択トラックの表示／非表示切替", ["V"], false, true, true),
     binding("soloExclusiveSelectedTrack", "選択トラックのみソロ（排他）", ["S"], true, false, true),
     binding("toggleMuteOtherTracks", "他トラックのミュート一括切替", ["M"], true, false, true),
+    binding("toggleHideOtherTracks", "他ビデオトラックの表示一括切替", ["V"], true, true, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
