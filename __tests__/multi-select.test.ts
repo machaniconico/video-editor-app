@@ -23,7 +23,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
+  clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
@@ -542,6 +542,68 @@ describe("selectClipsWithNotes", () => {
     ];
 
     expect(selectClipsWithNotes(rows)).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipNotes", () => {
+  const unnoted = clip("unnoted");
+  const whitespace = clip("whitespace", 4, { note: "  \t  " });
+  const locked = {
+    ...row("audio", clip("locked-note", 0, { note: "  Keep this note  " }),
+      unnoted, whitespace, clip("locked-control-characters", 8, { note: "\u0000\u007f" })),
+    id: "locked",
+    isLocked: true,
+  };
+
+  it("clears notes across unlocked video, audio, and BGM tracks and preserves other clip data", () => {
+    const video = clip("video-note", 2, {
+      labelColor: TRACK_COLOR_PALETTE[0].color,
+      speed: 1.5,
+      crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      keyframes: [{ id: "scale", time: 0, property: "scale", value: 100, easing: "linear" }],
+    });
+    const audio = clip("audio-note", 0, { volume: 0.4 });
+    const bgm = clip("bgm-note", 3);
+    const notedVideo = { ...video, note: "  Review this cut  " };
+    const notedAudio = { ...audio, note: "Check levels" };
+    const notedBgm = { ...bgm, note: "Fade out" };
+    const untouched = { ...row("audio", unnoted), id: "untouched" };
+    const rows = [row("video", notedVideo, unnoted, whitespace), row("audio", notedAudio), row("bgm", notedBgm), untouched];
+    const result = clearAllClipNotes(rows);
+
+    expect(result).toMatchObject({ clearedCount: 3, skippedLockedCount: 0 });
+    expect(result.tracks).not.toBe(rows);
+    expect(result.tracks[0].clips[0]).toStrictEqual(video);
+    expect(result.tracks[0].clips[0]).not.toHaveProperty("note");
+    expect(result.tracks[0].clips[0].keyframes).toBe(video.keyframes);
+    expect(result.tracks[1].clips[0]).toStrictEqual(audio);
+    expect(result.tracks[2].clips[0]).toStrictEqual(bgm);
+    expect(result.tracks[0].clips[1]).toBe(unnoted);
+    expect(result.tracks[0].clips[2]).toBe(whitespace);
+    expect(result.tracks[3]).toBe(untouched);
+    expect(notedVideo.note).toBe("  Review this cut  ");
+    expect(notedAudio.note).toBe("Check levels");
+    expect(notedBgm.note).toBe("Fade out");
+    expect(selectClipsWithNotes(result.tracks).size).toBe(0);
+  });
+
+  it("skips locked tracks and counts only valid notes on them", () => {
+    const result = clearAllClipNotes([row("video", clip("editable", 0, { note: "Review" })), locked]);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks[1]).toBe(locked);
+    expect(result.tracks[1].clips[0].note).toBe("  Keep this note  ");
+    expect(selectClipsWithNotes(result.tracks).size).toBe(0);
+  });
+
+  it.each([
+    { rows: [row("video", unnoted, whitespace)], skippedLockedCount: 0 },
+    { rows: [row("video", unnoted), locked], skippedLockedCount: 1 },
+  ])("preserves the tracks array when no notes can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipNotes(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 

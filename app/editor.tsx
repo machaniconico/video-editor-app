@@ -44,7 +44,7 @@ import {
   hasActiveEffects, selectClipsWithEffects,
   hasActiveMasks, selectClipsWithMasks,
   hasActiveAudioProcessing, selectClipsWithAudioProcessing,
-  hasClipNote, selectClipsWithNotes,
+  clearAllClipNotes, hasClipNote, selectClipsWithNotes,
   hasActiveTransform, selectClipsWithTransform,
   clearAllClipLabelColors, hasClipLabelColor, selectLabeledClips,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck, batchToggleTrackSelectionDisabled, batchToggleTrackSelectionFlip,
@@ -3227,6 +3227,18 @@ export default function EditorScreen() {
     showToast(`${result.clearedCount}件のクリップの色ラベルを解除しました${note}`, "success");
   }
 
+  function handleClearAllClipNotes() {
+    const result = clearAllClipNotes(tracks);
+    if (result.clearedCount === 0) {
+      showToast(result.skippedLockedCount > 0 ? "ロック中のトラックのクリップは変更できません" : "メモ付きクリップはありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : clearAllClipNotes(prev).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLockedCount ? `（ロック中${result.skippedLockedCount}件をスキップ）` : "";
+    showToast(`${result.clearedCount}件のクリップのメモを削除しました${note}`, "success");
+  }
+
   function handleAddTrack(type: "video" | "audio") {
     const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
     const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
@@ -3520,6 +3532,7 @@ export default function EditorScreen() {
     unmuteAllClips: isFullscreenPreview ? undefined : handleUnmuteAllClips,
     resetAllClipSpeeds: isFullscreenPreview ? undefined : handleResetAllClipSpeeds,
     clearAllClipLabelColors: isFullscreenPreview ? undefined : handleClearAllClipLabelColors,
+    clearAllClipNotes: isFullscreenPreview ? undefined : handleClearAllClipNotes,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,

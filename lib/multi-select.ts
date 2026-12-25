@@ -182,6 +182,30 @@ export function selectClipsWithNotes(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks, hasClipNote);
 }
 
+export function clearAllClipNotes(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(hasClipNote).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!hasClipNote(clip)) return clip;
+      const next = { ...clip };
+      delete next.note;
+      clearedCount++;
+      return next;
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
+}
+
 export function selectClipsWithTransform(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveTransform);
 }
