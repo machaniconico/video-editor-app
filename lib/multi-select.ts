@@ -1030,6 +1030,49 @@ export function batchClearTrackSelectionNotes(
   return { tracks: result.tracks, clearedCount: result.count, skippedLockedCount, alreadyEmptyCount };
 }
 
+function hasKeyframeEntries(keyframes: unknown): boolean {
+  return Array.isArray(keyframes) && keyframes.length > 0;
+}
+
+export function batchClearTrackSelectionKeyframes(
+  tracks: Tracks, selection: TrackSelection,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number; alreadyEmptyCount: number } {
+  let skippedLockedCount = 0;
+  let alreadyEmptyCount = 0;
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size || !isTrackLocked(track)) continue;
+    for (const clip of track.clips) {
+      if (ids.has(clip.id)) skippedLockedCount++;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, null, clip => {
+      // Clear stored entries even if their times are invalid or outside the clip's trim.
+      const animatedMasks = Array.isArray(clip.masks) && clip.masks.some(mask => hasKeyframeEntries(mask?.keyframes))
+        ? clip.masks : undefined;
+      if (!hasKeyframeEntries(clip.keyframes) && !hasKeyframeEntries(clip.volumeKeyframes) && !animatedMasks) {
+        alreadyEmptyCount++;
+        return clip;
+      }
+
+      const next = { ...clip };
+      delete next.keyframes;
+      delete next.volumeKeyframes;
+      if (animatedMasks) {
+        next.masks = animatedMasks.map(mask => {
+          if (!hasKeyframeEntries(mask?.keyframes)) return mask;
+          const nextMask = { ...mask };
+          delete nextMask.keyframes;
+          return nextMask;
+        });
+      }
+      return next;
+    }));
+  return { tracks: result.tracks, clearedCount: result.count, skippedLockedCount, alreadyEmptyCount };
+}
+
 export const DEFAULT_BATCH_AUDIO_FADE_SEC = 0.3;
 export const AUDIO_FADE_DURATION_STEPS = [0.25, 0.5, 1, 1.5, 2] as const;
 

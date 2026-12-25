@@ -30,7 +30,8 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchClearTrackSelectionNotes, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
+  batchAdjustTrackSelectionVolume, batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
+  batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount,
@@ -2554,6 +2555,29 @@ export default function EditorScreen() {
     showToast(`${clearedCount}件のクリップのメモを解除しました${skipped}`, "success");
   }
 
+  function handleClearSelectedClipKeyframes() {
+    if (!activeSelection?.size) {
+      showToast("キーフレームを解除するクリップを選択してください");
+      return;
+    }
+
+    const result = batchClearTrackSelectionKeyframes(tracks, activeSelection);
+    const { clearedCount, skippedLockedCount, alreadyEmptyCount } = result;
+    if (clearedCount === 0) {
+      if (skippedLockedCount > 0 && alreadyEmptyCount === 0) {
+        showToast("トラックがロックされています");
+      } else {
+        showToast("選択クリップにキーフレームがありません", "info");
+      }
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : batchClearTrackSelectionKeyframes(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    const skipped = skippedLockedCount > 0 ? `（ロック中${skippedLockedCount}件をスキップ）` : "";
+    showToast(`${clearedCount}件のクリップのキーフレームを解除しました${skipped}`, "success");
+  }
+
   function handleInvertSelection() {
     enterMultiSelection(invertTrackSelection(tracks, activeSelection ?? new Map()), "反転後に選択できるクリップがありません");
   }
@@ -3589,6 +3613,7 @@ export default function EditorScreen() {
     addAdjustmentLayer: isFullscreenPreview ? undefined : handleAddAdjustmentLayer,
     toggleTransformKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleKeyframeAtPlayhead,
     toggleVolumeKeyframeAtPlayhead: isFullscreenPreview ? undefined : handleToggleVolumeKeyframeAtPlayhead,
+    clearSelectedClipKeyframes: isFullscreenPreview ? undefined : handleClearSelectedClipKeyframes,
     deleteSelected: selected && !isTrackLocked(selected.track) ? () => {
       const target = new Map([[selected.track.id, new Set([selected.clip.id])]]);
       commitBatch(batchDeleteClips, "削除", target);

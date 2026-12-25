@@ -9,7 +9,7 @@ import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
   applyTrackSelection, AUDIO_FADE_DURATION_STEPS, AUTO_DUCK_AMOUNT_STEPS, batchAdjustTrackSelectionVolume,
-  batchClearTrackSelectionNotes,
+  batchClearTrackSelectionKeyframes, batchClearTrackSelectionNotes,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
@@ -532,6 +532,87 @@ describe("batchClearTrackSelectionNotes", () => {
 
     expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount: 1, alreadyEmptyCount: 1 });
     expect(result.tracks).toBe(rows);
+  });
+});
+
+describe("batchClearTrackSelectionKeyframes", () => {
+  const transformFrame = { id: "scale", time: 1, property: "scale", value: 120, easing: "linear" } as const;
+  const volumeFrame = { time: 2, volume: 0.5, easing: "linear" } as const;
+  const geometry = { x: 10, y: 15, width: 40, height: 50, rotation: 20 };
+  const mask = { id: "mask", shape: "ellipse", inverted: true, feather: 12, ...geometry } as const;
+  const maskFrame = { id: "geometry", time: 3, ...geometry, x: 20, easing: "linear" } as const;
+
+  it("clears transform, volume and mask keyframes across tracks and preserves other clip attributes", () => {
+    const staticMask = { ...mask, id: "static", keyframes: [] };
+    const animatedMask = { ...mask, keyframes: [maskFrame] };
+    const video = clip("v", 0, {
+      isFlippedH: true, isFlippedV: true, crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      labelColor: "#ff6600", note: "Keep this", transition: { type: "fade", duration: 0.4 },
+      masks: [mask, staticMask],
+    });
+    const audio = clip("a", 0, { volume: 0.7, audioEq: DEFAULT_AUDIO_EQ, audioFadeIn: 0.2, audioFadeOut: 0.3 });
+    const masked = clip("m", 0, { masks: [mask] });
+    const unselected = clip("other", 0, { keyframes: [transformFrame] });
+    const rows = [
+      row("video", { ...video, keyframes: [transformFrame] }, { ...masked, masks: [animatedMask] }, unselected),
+      row("audio", { ...audio, volumeKeyframes: [volumeFrame] }),
+    ];
+    const selection = new Map([["video", ids("v", "m")], ["audio", ids("a")]]);
+
+    const result = batchClearTrackSelectionKeyframes(rows, selection);
+
+    expect(result).toMatchObject({ clearedCount: 3, skippedLockedCount: 0, alreadyEmptyCount: 0 });
+    const [clearedVideo, clearedMask, keptClip] = result.tracks[0].clips;
+    const [clearedAudio] = result.tracks[1].clips;
+    expect([clearedVideo, clearedMask, clearedAudio]).toStrictEqual([video, masked, audio]);
+    expect(clearedVideo.masks).toBe(video.masks);
+    expect(keptClip).toBe(unselected);
+    expect(clearedMask.masks?.[0]).not.toBe(animatedMask);
+    expect([rows[0].clips[0], rows[0].clips[1], rows[1].clips[0]].every(hasActiveKeyframes)).toBe(true);
+    for (const cleared of [clearedVideo, clearedMask, clearedAudio]) expect(hasActiveKeyframes(cleared)).toBe(false);
+  });
+
+  it("clears off-trim and malformed entries while preserving masks that have no entries", () => {
+    const staticMask = { ...mask, id: "static", keyframes: [] };
+    const malformed = clip("malformed", 0, {
+      keyframes: [null] as unknown as TimelineClip["keyframes"],
+      volumeKeyframes: [{ ...volumeFrame, time: 20 }],
+      masks: [null, { ...mask, keyframes: [{ ...maskFrame, time: NaN }] }, staticMask] as unknown as TimelineClip["masks"],
+    });
+    expect(hasActiveKeyframes(malformed)).toBe(false);
+
+    const result = batchClearTrackSelectionKeyframes([row("video", malformed)], new Map([["video", ids("malformed")]]));
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 0, alreadyEmptyCount: 0 });
+    const [cleared] = result.tracks[0].clips;
+    expect(cleared).toStrictEqual({ ...clip("malformed"), masks: [null, mask, staticMask] });
+    expect(cleared.masks?.[2]).toBe(staticMask);
+  });
+
+  it("skips all selected locked clips and counts editable clips with no entries", () => {
+    const animated = clip("animated", 0, { keyframes: [transformFrame] });
+    const plain = clip("plain");
+    const locked = { ...row("audio", animated, plain, clip("unselected")), isLocked: true };
+    const rows = [row("video", animated, plain), locked];
+
+    const result = batchClearTrackSelectionKeyframes(rows, new Map([["video", ids("animated", "plain")], ["audio", ids("animated", "plain")]]));
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 2, alreadyEmptyCount: 1 });
+    expect(result.tracks[0].clips[1]).toBe(plain);
+    expect(result.tracks[1]).toBe(locked);
+  });
+
+  it("preserves original tracks and clips when fields are empty or undefined", () => {
+    const empty = clip("empty", 0, { keyframes: [], volumeKeyframes: [], masks: [{ ...mask, keyframes: [] }] });
+    const missing = clip("missing", 0, { keyframes: undefined, volumeKeyframes: undefined, masks: [mask] });
+    const rows = [row("video", empty, missing)];
+
+    const result = batchClearTrackSelectionKeyframes(rows, new Map([["video", ids("empty", "missing", "stale")]]));
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount: 0, alreadyEmptyCount: 2 });
+    expect(result.tracks).toBe(rows);
+    expect(result.tracks[0].clips[0]).toBe(empty);
+    expect(result.tracks[0].clips[1]).toBe(missing);
   });
 });
 

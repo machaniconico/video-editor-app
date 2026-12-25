@@ -56,6 +56,9 @@ describe("filterShortcutGroups", () => {
     ["全マーカーを一括削除", true, ["clearAllMarkers"]],
     ["⌘⇧G", true, ["clearAllMarkers"]],
     ["Ctrl+Shift+G", false, ["clearAllMarkers"]],
+    ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
+    ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
+    ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
@@ -727,6 +730,8 @@ const shortcuts = [
   ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, ctrlKey: true }],
   ["clearSelectedClipNotes", { key: "L", shiftKey: true, metaKey: true }],
   ["clearSelectedClipNotes", { key: "L", shiftKey: true, ctrlKey: true }],
+  ["clearSelectedClipKeyframes", { key: "J", shiftKey: true, metaKey: true }],
+  ["clearSelectedClipKeyframes", { key: "J", shiftKey: true, ctrlKey: true }],
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "Ô", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, ctrlKey: true }],
@@ -1475,14 +1480,20 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", "∆", "Ô", { metaKey: true }],
     ["MacIntel", "j", "J", { metaKey: true }],
     ["Win32", "j", "J", { ctrlKey: true }],
-  ] as const)("keeps the blur shortcuts separate from other J actions on %s (%s/%s)", (platform, optionKey, optionShiftKey, modifier) => {
+    ["Linux", "j", "J", { ctrlKey: true }],
+  ] as const)("keeps all J shortcuts distinct on %s (%s/%s)", (platform, optionKey, optionShiftKey, modifier) => {
     const { actions, press, release } = setup({ platform });
     const cycleSelectedClipBlur = vi.fn();
     const cycleSelectedClipBlurIntensity = vi.fn();
     const toggleSelectedClipBlurTarget = vi.fn();
     const shuttleReverse = vi.fn();
     const joinThroughEdit = vi.fn();
-    Object.assign(actions, { cycleSelectedClipBlur, cycleSelectedClipBlurIntensity, toggleSelectedClipBlurTarget, shuttleReverse, joinThroughEdit });
+    const clearSelectedClipKeyframes = vi.fn();
+    const selectClipsWithTransform = vi.fn();
+    Object.assign(actions, {
+      cycleSelectedClipBlur, cycleSelectedClipBlurIntensity, toggleSelectedClipBlurTarget,
+      shuttleReverse, joinThroughEdit, clearSelectedClipKeyframes, selectClipsWithTransform,
+    });
 
     expect(press({ key: "j" }).preventDefault).toHaveBeenCalledOnce();
     expect(press({ key: "j", ...modifier }).preventDefault).toHaveBeenCalledOnce();
@@ -1514,6 +1525,17 @@ describe("extended editor shortcuts", () => {
     release(optionShiftKey);
 
     expect(press({ ...chord, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release(optionKey);
+    expect(press({ ...intensityChord, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release(optionShiftKey);
+    expect(selectClipsWithTransform).toHaveBeenCalledOnce();
+    expect(clearSelectedClipKeyframes).not.toHaveBeenCalled();
+
+    const otherModifier = platform === "MacIntel" ? "ctrlKey" : "metaKey";
+    expect(press({ key: "J", shiftKey: true, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: "J", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    expect(clearSelectedClipKeyframes).toHaveBeenCalledOnce();
+    expect(selectClipsWithTransform).toHaveBeenCalledOnce();
     expect(toggleSelectedClipBlurTarget).toHaveBeenCalledOnce();
     expect(cycleSelectedClipBlur).toHaveBeenCalledTimes(2);
     expect(cycleSelectedClipBlurIntensity).toHaveBeenCalledTimes(2);
@@ -2497,6 +2519,16 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === "toggleVolumeKeyframeAtPlayhead")).toMatchObject({
       label: "再生位置の音量キーフレームを追加／削除", keysApple: ["⌥⇧K"], keysOther: ["Alt+Shift+K"],
       modifier: false, shift: true, alt: true,
+    });
+  });
+
+  it("lists clearing selected keyframes immediately after toggling volume keyframes in editing", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const volumeIndex = editing?.items.findIndex(item => item.id === "toggleVolumeKeyframeAtPlayhead") ?? -1;
+    expect(volumeIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[volumeIndex + 1]).toMatchObject({
+      id: "clearSelectedClipKeyframes", label: "選択クリップのキーフレームを解除",
+      keysApple: ["⌘⇧J"], keysOther: ["Ctrl+Shift+J"],
     });
   });
 

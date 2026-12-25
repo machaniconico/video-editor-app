@@ -143,6 +143,7 @@ export interface EditorShortcutActions {
   addAdjustmentLayer?: () => void;
   toggleTransformKeyframeAtPlayhead?: () => void;
   toggleVolumeKeyframeAtPlayhead?: () => void;
+  clearSelectedClipKeyframes?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
   moveSelectedTrackUp?: () => void;
@@ -393,6 +394,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("addAdjustmentLayer", "調整レイヤーを追加", ["Y"]),
     binding("toggleTransformKeyframeAtPlayhead", "再生位置のキーフレームを追加／削除", ["K"], false, false, true),
     binding("toggleVolumeKeyframeAtPlayhead", "再生位置の音量キーフレームを追加／削除", ["K"], false, true, true),
+    binding("clearSelectedClipKeyframes", "選択クリップのキーフレームを解除", ["J"], true, true),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
     binding("swapClipPrev", "選択クリップを前のクリップと入替", [","], false, false, true),
