@@ -23,7 +23,8 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
+  clearAllClipEffects, clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes,
+  selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
@@ -451,6 +452,77 @@ describe("selectClipsWithEffects", () => {
 
   it("returns an empty map when no unlocked video clip has an effect", () => {
     expect(selectClipsWithEffects([row("video", clip("plain")), audio, bgm, locked])).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipEffects", () => {
+  const chromaKey = { ...DEFAULT_CHROMA_KEY, enabled: true };
+  const effects = {
+    chromaKey, blendMode: "multiply", isStabilized: true, blur: DEFAULT_CLIP_BLUR,
+  } as const;
+  const affected = clip("affected", 0, effects);
+  const inactive = clip("inactive", 0, {
+    chromaKey: { ...chromaKey, enabled: false },
+    blendMode: "normal", isStabilized: false, blur: { ...DEFAULT_CLIP_BLUR, intensity: 0 },
+  });
+  const locked = {
+    ...row("video", affected, inactive, clip("locked-blur", 0, { blur: DEFAULT_CLIP_BLUR })),
+    id: "locked", isLocked: true,
+  };
+  const audio = row("audio", affected);
+  const bgm = { ...row("bgm", affected), isLocked: true };
+
+  it("clears active effects across unlocked video tracks and preserves other clip data", () => {
+    const original = clip("detailed", 2, {
+      speed: 1.5, volume: 0.5, audioFadeIn: 0.25, note: "Review", labelColor: "#012AbC",
+      transition: { type: "fade", duration: 0.5 },
+      crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      keyframes: [{ id: "scale", time: 1, property: "scale", value: 120, easing: "linear" }],
+      masks: [{ id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false }],
+    });
+    const detailed = { ...original, ...effects };
+    const primary = row("video", detailed, inactive,
+      clip("chroma-only", 0, { chromaKey }), clip("blend-only", 0, { blendMode: "screen" }));
+    const overlay = {
+      ...row("video", clip("stabilized-only", 0, { isStabilized: true }),
+        clip("gaussian", 0, { blur: DEFAULT_CLIP_BLUR }),
+        clip("mosaic", 0, { blur: { ...DEFAULT_CLIP_BLUR, mode: "mosaic" } })),
+      id: "overlay",
+    };
+    const untouched = { ...row("video", inactive), id: "untouched" };
+    const rows = [primary, overlay, untouched, locked, audio, bgm];
+    const selection = selectClipsWithEffects(rows);
+    const result = clearAllClipEffects(rows);
+
+    expect(selection).toEqual(new Map([
+      ["video", ids("detailed", "chroma-only", "blend-only")],
+      ["overlay", ids("stabilized-only", "gaussian", "mosaic")],
+    ]));
+    expect(result).toMatchObject({ clearedCount: 6, skippedLockedCount: 2 });
+    expect(result.tracks).not.toBe(rows);
+    const [nextPrimary, nextOverlay, ...unchangedTracks] = result.tracks;
+    expect(nextPrimary).not.toBe(primary);
+    expect(nextOverlay).not.toBe(overlay);
+    expect(nextPrimary.clips).toStrictEqual([original, inactive, clip("chroma-only"), clip("blend-only")]);
+    expect(nextOverlay.clips).toStrictEqual([clip("stabilized-only"), clip("gaussian"), clip("mosaic")]);
+    const [cleared, keptInactive] = nextPrimary.clips;
+    expect(cleared).not.toBe(detailed);
+    expect(cleared.masks).toBe(detailed.masks);
+    expect(cleared.keyframes).toBe(detailed.keyframes);
+    expect(detailed).toMatchObject(effects);
+    expect(keptInactive).toBe(inactive);
+    for (const [index, track] of unchangedTracks.entries()) expect(track).toBe(rows[index + 2]);
+    expect(selectClipsWithEffects(result.tracks).size).toBe(0);
+  });
+
+  it.each([
+    { rows: [row("video", inactive), audio, bgm], skippedLockedCount: 0 },
+    { rows: [row("video", inactive), locked, audio, bgm], skippedLockedCount: 2 },
+  ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipEffects(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 

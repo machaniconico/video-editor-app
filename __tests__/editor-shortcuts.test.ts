@@ -76,6 +76,10 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥O", true, ["clearAllClipMasks"]],
     ["Cmd+Alt+O", true, ["clearAllClipMasks"]],
     ["Ctrl+Alt+O", false, ["clearAllClipMasks"]],
+    ["全クリップのエフェクト・合成を一括リセット", true, ["clearAllClipEffects"]],
+    ["⌘⌥B", true, ["clearAllClipEffects", "cleanEmptyTracks"]],
+    ["Cmd+Alt+B", true, ["clearAllClipEffects", "cleanEmptyTracks"]],
+    ["Ctrl+Alt+B", false, ["clearAllClipEffects", "cleanEmptyTracks"]],
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
@@ -729,6 +733,9 @@ const shortcuts = [
   ["clearAllClipMasks", { key: "o", metaKey: true, altKey: true }],
   ["clearAllClipMasks", { key: "ø", metaKey: true, altKey: true }],
   ["clearAllClipMasks", { key: "O", ctrlKey: true, altKey: true }],
+  ["clearAllClipEffects", { key: "b", metaKey: true, altKey: true }],
+  ["clearAllClipEffects", { key: "∫", metaKey: true, altKey: true }],
+  ["clearAllClipEffects", { key: "B", ctrlKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -3307,9 +3314,10 @@ describe("extended editor shortcuts", () => {
 
   it.each([
     ["MacIntel", "∫", "ı"],
+    ["MacIntel", "b", "B"],
     ["Win32", "b", "B"],
     ["Linux", "b", "B"],
-  ])("keeps all B shortcuts independent on %s", (platform, key, blendKey) => {
+  ])("keeps all B shortcuts independent on %s (%s/%s)", (platform, key, blendKey) => {
     const { actions, press, release } = setup({ platform });
     const toggleClipAutoDuck = vi.fn();
     const cycleSelectedClipAutoDuckAmount = vi.fn();
@@ -3317,9 +3325,10 @@ describe("extended editor shortcuts", () => {
     const toggleMusicPanel = vi.fn();
     const cycleSelectedClipBlendMode = vi.fn();
     const selectClipsWithEffects = vi.fn();
+    const clearAllClipEffects = vi.fn();
     Object.assign(actions, {
       toggleClipAutoDuck, cycleSelectedClipAutoDuckAmount, splitAllAtPlayhead,
-      toggleMusicPanel, cycleSelectedClipBlendMode, selectClipsWithEffects,
+      toggleMusicPanel, cycleSelectedClipBlendMode, selectClipsWithEffects, clearAllClipEffects,
     });
 
     const blendChord = { key: blendKey, altKey: true, shiftKey: true };
@@ -3352,12 +3361,16 @@ describe("extended editor shortcuts", () => {
     release("B");
     expect(press({ ...cycleChord, key: blendKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
     release(blendKey);
+    expect(clearAllClipEffects).not.toHaveBeenCalled();
+    expect(press({ ...chord, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release(key);
     expect(splitAllAtPlayhead).toHaveBeenCalledOnce();
     expect(toggleMusicPanel).toHaveBeenCalledOnce();
     expect(toggleClipAutoDuck).toHaveBeenCalledOnce();
     expect(cycleSelectedClipAutoDuckAmount).toHaveBeenCalledOnce();
     expect(cycleSelectedClipBlendMode).toHaveBeenCalledOnce();
     expect(selectClipsWithEffects).toHaveBeenCalledOnce();
+    expect(clearAllClipEffects).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -3626,6 +3639,10 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[enableAllClipsIndex + 6]).toMatchObject({
       id: "clearAllClipMasks", label: "全クリップのマスクを一括解除",
       keysApple: ["⌘⌥O"], keysOther: ["Ctrl+Alt+O"],
+    });
+    expect(editing?.items[enableAllClipsIndex + 7]).toMatchObject({
+      id: "clearAllClipEffects", label: "全クリップのエフェクト・合成を一括リセット",
+      keysApple: ["⌘⌥B"], keysOther: ["Ctrl+Alt+B"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

@@ -166,6 +166,34 @@ export function selectClipsWithEffects(tracks: Tracks): Map<string, Set<string>>
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveEffects);
 }
 
+export function clearAllClipEffects(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (track.type !== "video") return track;
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(hasActiveEffects).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!hasActiveEffects(clip)) return clip;
+      const next = { ...clip };
+      delete next.chromaKey;
+      delete next.blendMode;
+      delete next.isStabilized;
+      delete next.blur;
+      clearedCount++;
+      return next;
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
+}
+
 export function selectClipsWithMasks(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveMasks);
 }
