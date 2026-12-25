@@ -169,6 +169,8 @@ export interface EditorShortcutActions {
   clearSelectedClipKeyframes?: () => void;
   moveClipTrackUp?: () => void;
   moveClipTrackDown?: () => void;
+  moveClipToTopTrack?: () => void;
+  moveClipToBottomTrack?: () => void;
   moveSelectedTrackUp?: () => void;
   moveSelectedTrackDown?: () => void;
   moveSelectedTrackToTop?: () => void;
@@ -450,6 +452,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("clearSelectedClipKeyframes", "選択クリップのキーフレームを解除", ["J"], true, true),
     binding("moveClipTrackUp", "選択クリップを上トラックへ移動", ["ArrowUp"], false, false, true),
     binding("moveClipTrackDown", "選択クリップを下トラックへ移動", ["ArrowDown"], false, false, true),
+    binding("moveClipToTopTrack", "選択クリップを最上トラックへ移動", ["ArrowUp"], true, true, true),
+    binding("moveClipToBottomTrack", "選択クリップを最下トラックへ移動", ["ArrowDown"], true, true, true),
     binding("swapClipPrev", "選択クリップを前のクリップと入替", [","], false, false, true),
     binding("swapClipNext", "選択クリップを次のクリップと入替", ["."], false, false, true),
     binding("alignClipStartToPlayhead", "選択クリップの先頭を再生位置へ", ["["]),

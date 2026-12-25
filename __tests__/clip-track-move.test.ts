@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "../lib/clip-track-move";
+import { getClipTrackMoveAvailability, moveClipBetweenTracks, moveClipToTrackEdge } from "../lib/clip-track-move";
 import { editorReducer, type TimelineClip, type TimelineTrack, type TrackType, type VideoProject } from "../lib/editor-context";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -91,5 +91,75 @@ describe("moving a clip between tracks", () => {
     const result = moveClipBetweenTracks(tracks, "x", "down", "v2");
     expect(result.tracks[0]).toBe(tracks[0]);
     expect(result.tracks[2].clips).toEqual([selected]);
+  });
+});
+
+describe("moving a clip to a track edge", () => {
+  const selected = clip("x", 2);
+  const source = row("source", [selected, clip("stay", 6)]);
+
+  it.each([
+    ["top", 1],
+    ["bottom", 5],
+  ] as const)("moves directly to the %s compatible track", (edge, targetIndex) => {
+    const tracks = [
+      row("audio", [], "audio"),
+      row("top", [clip("after", 4), clip("before", 0)]),
+      row("near-top", [clip("overlap", 2)]),
+      source,
+      { ...row("near-bottom"), isLocked: true },
+      row("bottom", [clip("after", 4), clip("before", 0)]),
+      row("bgm", [], "bgm"),
+    ];
+    const result = moveClipToTrackEdge(tracks, "x", edge);
+
+    expect(result).toMatchObject({ moved: true, targetTrackId: edge, targetTrackLabel: edge.toUpperCase() });
+    expect(result.tracks[targetIndex].clips.map(c => c.id)).toEqual(["before", "x", "after"]);
+    expect(result.tracks[targetIndex].clips[1]).toBe(selected);
+    expect(result.tracks[3].clips).toEqual([source.clips[1]]);
+    tracks.forEach((track, index) => {
+      if (index !== targetIndex && index !== 3) expect(result.tracks[index]).toBe(track);
+    });
+    expect(tracks[targetIndex].clips.map(c => c.id)).toEqual(["after", "before"]);
+    expect(source.clips[0]).toBe(selected);
+  });
+
+  it.each([
+    ["top", "not-found", [row("empty")]],
+    ["top", "no-target-track", [row("audio", [], "audio"), source, row("bottom")]],
+    ["bottom", "no-target-track", [row("top"), source, row("bgm", [], "bgm")]],
+    ["top", "no-target-track", [source]],
+    ["bottom", "no-target-track", [source]],
+    ["bottom", "source-locked", [{ ...source, isLocked: true }, row("bottom")]],
+    ["top", "target-locked", [{ ...row("top"), isLocked: true }, row("available"), source]],
+    ["bottom", "overlap", [source, row("available"), row("bottom", [clip("other", 3.998)])]],
+  ] as const)("preserves all tracks moving %s when blocked by %s", (edge, reason, rows) => {
+    const tracks = [...rows];
+    const result = moveClipToTrackEdge(tracks, "x", edge);
+    expect(result).toEqual({ tracks, moved: false, reason });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("uses playback speed and the same overlap tolerance as adjacent moves", () => {
+    const tracks = [
+      row("source", [{ ...selected, speed: 2 }]), row("near"), row("bottom", [clip("next", 2.9995)]),
+    ];
+    expect(moveClipToTrackEdge(tracks, "x", "bottom")).toMatchObject({ moved: true, targetTrackId: "bottom" });
+  });
+
+  it("moves audio and BGM clips within the same section", () => {
+    const voice = clip("voice", 0);
+    const tracks = [row("video-top"), row("bgm", [], "bgm"), row("audio", [voice], "audio"), row("video-bottom")];
+    const result = moveClipToTrackEdge(tracks, "voice", "top");
+    expect(result).toMatchObject({ moved: true, targetTrackId: "bgm" });
+    expect(moveClipToTrackEdge(result.tracks, "voice", "bottom")).toMatchObject({ moved: true, targetTrackId: "audio" });
+  });
+
+  it("uses the explicit track ID to resolve a repeated clip ID", () => {
+    const tracks = [row("copy", [clip("x", 0)]), source, row("bottom")];
+    expect(moveClipToTrackEdge(tracks, "x", "bottom")).toMatchObject({ moved: false, reason: "not-found" });
+    const result = moveClipToTrackEdge(tracks, "x", "bottom", "source");
+    expect(result.tracks[0]).toBe(tracks[0]);
+    expect(result.tracks[2].clips[0]).toBe(selected);
   });
 });

@@ -63,6 +63,12 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥⇧End", true, ["nudgeWorkAreaFiveFramesForward"]],
     ["Ctrl+Alt+Shift+Home", false, ["nudgeWorkAreaFiveFramesBackward"]],
     ["Ctrl+Alt+Shift+End", false, ["nudgeWorkAreaFiveFramesForward"]],
+    ["選択クリップを最上トラックへ移動", true, ["moveClipToTopTrack"]],
+    ["選択クリップを最下トラックへ移動", true, ["moveClipToBottomTrack"]],
+    ["⌘⌥⇧↑", true, ["moveClipToTopTrack"]],
+    ["⌘⌥⇧↓", true, ["moveClipToBottomTrack"]],
+    ["Ctrl+Alt+Shift+↑", false, ["moveClipToTopTrack"]],
+    ["Ctrl+Alt+Shift+↓", false, ["moveClipToBottomTrack"]],
     ["⌘⇧X", true, ["clearAllTransitions"]],
     ["Ctrl+Shift+X", false, ["clearAllTransitions"]],
     ["全マーカーを一括削除", true, ["clearAllMarkers"]],
@@ -962,6 +968,10 @@ const shortcuts = [
   ...pageSeekShortcuts.map(([id, chord]) => [id, chord] as const),
   ["moveClipTrackUp", { key: "ArrowUp", altKey: true }],
   ["moveClipTrackDown", { key: "ArrowDown", altKey: true }],
+  ["moveClipToTopTrack", { key: "ArrowUp", metaKey: true, altKey: true, shiftKey: true }],
+  ["moveClipToTopTrack", { key: "ArrowUp", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["moveClipToBottomTrack", { key: "ArrowDown", metaKey: true, altKey: true, shiftKey: true }],
+  ["moveClipToBottomTrack", { key: "ArrowDown", ctrlKey: true, altKey: true, shiftKey: true }],
   ["moveSelectedTrackUp", { key: "ArrowUp", metaKey: true, altKey: true }],
   ["moveSelectedTrackUp", { key: "ArrowUp", ctrlKey: true, altKey: true }],
   ["moveSelectedTrackDown", { key: "ArrowDown", metaKey: true, altKey: true }],
@@ -3486,9 +3496,9 @@ describe("extended editor shortcuts", () => {
     ["Win32", { ctrlKey: true }],
   ] as const)("track reorder shortcuts on %s", (platform, modifier) => {
     it.each([
-      ["ArrowUp", "moveSelectedTrackUp", "jumpPrevEditPoint", "jumpPrevMarker", "moveClipTrackUp", "jumpPrevKeyframe", "上", "↑"],
-      ["ArrowDown", "moveSelectedTrackDown", "jumpNextEditPoint", "jumpNextMarker", "moveClipTrackDown", "jumpNextKeyframe", "下", "↓"],
-    ] as const)("reorders with the platform modifier and Alt+%s once per press", (key, id, editId, markerId, clipMoveId, keyframeId, direction, arrow) => {
+      ["ArrowUp", "moveSelectedTrackUp", "jumpPrevEditPoint", "jumpPrevMarker", "moveClipTrackUp", "jumpPrevKeyframe", "moveClipToTopTrack", "上", "↑"],
+      ["ArrowDown", "moveSelectedTrackDown", "jumpNextEditPoint", "jumpNextMarker", "moveClipTrackDown", "jumpNextKeyframe", "moveClipToBottomTrack", "下", "↓"],
+    ] as const)("keeps the track and clip move chords for %s distinct from arrow navigation", (key, id, editId, markerId, clipMoveId, keyframeId, edgeMoveId, direction, arrow) => {
       const { press, release, actions } = setup({ platform });
       const reorder = vi.fn();
       const otherShortcuts = [
@@ -3496,6 +3506,7 @@ describe("extended editor shortcuts", () => {
         { shortcutId: markerId, modifiers: { shiftKey: true }, handler: vi.fn() },
         { shortcutId: clipMoveId, modifiers: { altKey: true }, handler: vi.fn() },
         { shortcutId: keyframeId, modifiers: { shiftKey: true, altKey: true }, handler: vi.fn() },
+        { shortcutId: edgeMoveId, modifiers: { ...modifier, altKey: true, shiftKey: true }, handler: vi.fn() },
       ];
       Object.assign(actions, Object.fromEntries(otherShortcuts.map(({ shortcutId, handler }) => [shortcutId, handler])), { [id]: reorder });
 
@@ -3511,10 +3522,15 @@ describe("extended editor shortcuts", () => {
         expect(handler).toHaveBeenCalledOnce();
       }
       expect(reorder).toHaveBeenCalledOnce();
+      for (const { handler } of otherShortcuts) expect(handler).toHaveBeenCalledOnce();
 
       const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
       expect(editing?.items.find(item => item.id === id)).toMatchObject({
         label: `選択トラックを${direction}へ移動`, keysApple: [`⌘⌥${arrow}`], keysOther: [`Ctrl+Alt+${arrow}`],
+      });
+      expect(editing?.items.find(item => item.id === edgeMoveId)).toMatchObject({
+        label: `選択クリップを最${direction}トラックへ移動`,
+        keysApple: [`⌘⌥⇧${arrow}`], keysOther: [`Ctrl+Alt+Shift+${arrow}`],
       });
     });
   });

@@ -131,7 +131,7 @@ import { extractWorkAreaRange, liftWorkAreaRange } from "@/lib/work-area-edit";
 import { canSplitAllAtTime, splitAllTracksAtPlayhead } from "@/lib/split-all-tracks";
 import { joinThroughEdit } from "@/lib/through-edit";
 import { extendEditToPlayhead, rippleTrimToPlayhead, trimToPlayhead, type RippleTrimDirection } from "@/lib/ripple-trim-playhead";
-import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-track-move";
+import { getClipTrackMoveAvailability, moveClipBetweenTracks, moveClipToTrackEdge } from "@/lib/clip-track-move";
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
@@ -1954,9 +1954,11 @@ export default function EditorScreen() {
         showToast(direction === "prev" ? "前のクリップと入れ替えました" : "次のクリップと入れ替えました", "success");
     }
   };
-  const handleMoveClipTrack = (direction: TrackMoveDirection) => {
+  const handleClipTrackMove = (move: TrackMoveDirection | TrackMoveEdge) => {
     if (!selected || !selectedClipId) return;
-    const result = moveClipBetweenTracks(tracks, selectedClipId, direction, selected.track.id);
+    const result = move === "top" || move === "bottom"
+      ? moveClipToTrackEdge(tracks, selectedClipId, move, selected.track.id)
+      : moveClipBetweenTracks(tracks, selectedClipId, move, selected.track.id);
     if (!result.moved) {
       switch (result.reason) {
         case "source-locked": return showToast("トラックがロックされています");
@@ -1970,6 +1972,8 @@ export default function EditorScreen() {
     selectClip(selectedClipId, result.tracks, result.targetTrackId ?? null);
     showToast(`「${result.targetTrackLabel}」へ移動しました`, "success");
   };
+  const handleMoveClipTrack = (direction: TrackMoveDirection) => handleClipTrackMove(direction);
+  const handleMoveClipToTrackEdge = (edge: TrackMoveEdge) => handleClipTrackMove(edge);
   const handleToggleClipMute = () => {
     if (!selectedClipId || !selected) return showToast("クリップを選択してください");
     const remembered = mutedClipVolumesRef.current;
@@ -3862,6 +3866,8 @@ export default function EditorScreen() {
     jumpTimelineEnd: handleJumpTimelineEnd,
     moveClipTrackUp: selected ? () => handleMoveClipTrack("up") : undefined,
     moveClipTrackDown: selected ? () => handleMoveClipTrack("down") : undefined,
+    moveClipToTopTrack: selected ? () => handleMoveClipToTrackEdge("top") : undefined,
+    moveClipToBottomTrack: selected ? () => handleMoveClipToTrackEdge("bottom") : undefined,
     swapClipPrev: !isFullscreenPreview && selected ? () => handleSwapClip("prev") : undefined,
     swapClipNext: !isFullscreenPreview && selected ? () => handleSwapClip("next") : undefined,
     alignClipStartToPlayhead: selected ? () => handleAlignClipToPlayhead("start") : undefined,
