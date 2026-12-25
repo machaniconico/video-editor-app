@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
 import {
-  adjustClipSpeedOnly, adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleClipsReverse, toggleSelectionReverse,
+  adjustClipSpeedOnly, adjustSelectionSpeed, CLIP_SPEED_FINE_STEP, CLIP_SPEED_STEP, resetSelectionSpeed,
+  toggleClipsReverse, toggleSelectionReverse,
 } from "../lib/clip-speed-actions";
 import { compoundSpeedRange } from "../lib/compound-clips";
 
@@ -192,6 +193,40 @@ describe("clip speed adjustment", () => {
     expect(adjustClipSpeedOnly(original, delta)).toBe(original);
     const result = adjustSelectionSpeed(tracks, selection, delta);
     expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 0 });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("fine clip speed adjustment", () => {
+  const selection = new Map([["first", new Set(["a"])]]);
+
+  it("adjusts speed by 0.1x in either direction and rounds successive steps", () => {
+    const tracks = [track("first", [clip("a")])];
+    const faster = adjustSelectionSpeed(tracks, selection, CLIP_SPEED_FINE_STEP);
+    expect(faster.tracks[0].clips[0].speed).toBe(1.1);
+    expect(adjustSelectionSpeed(faster.tracks, selection, CLIP_SPEED_FINE_STEP).tracks[0].clips[0].speed).toBe(1.2);
+    expect(adjustSelectionSpeed(tracks, selection, -CLIP_SPEED_FINE_STEP).tracks[0].clips[0].speed).toBe(0.9);
+
+    const slowTracks = [track("first", [{ ...clip("a"), speed: 0.7 }])];
+    expect(adjustSelectionSpeed(slowTracks, selection, CLIP_SPEED_FINE_STEP).tracks[0].clips[0].speed).toBe(0.8);
+  });
+
+  it.each([[0.3, -CLIP_SPEED_FINE_STEP, 0.25], [9.95, CLIP_SPEED_FINE_STEP, 10]])(
+    "clamps a fine step from %s and preserves identity at the limit",
+    (speed, delta, limit) => {
+      const tracks = [track("first", [{ ...clip("a"), speed }])];
+      const adjusted = adjustSelectionSpeed(tracks, selection, delta);
+      expect(adjusted.tracks[0].clips[0].speed).toBe(limit);
+      const atLimit = adjustSelectionSpeed(adjusted.tracks, selection, delta);
+      expect(atLimit.updatedCount).toBe(0);
+      expect(atLimit.tracks).toBe(adjusted.tracks);
+    },
+  );
+
+  it.each([-CLIP_SPEED_FINE_STEP, CLIP_SPEED_FINE_STEP])("skips locked selected clips for a step of %s", delta => {
+    const tracks = [track("first", [clip("a")], true)];
+    const result = adjustSelectionSpeed(tracks, selection, delta);
+    expect(result).toEqual({ tracks, updatedCount: 0, skippedLockedCount: 1 });
     expect(result.tracks).toBe(tracks);
   });
 });

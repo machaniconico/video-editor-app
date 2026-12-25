@@ -76,6 +76,8 @@ export interface EditorShortcutActions {
   resetClipSpeed?: () => void;
   decreaseClipSpeed?: () => void;
   increaseClipSpeed?: () => void;
+  decreaseClipSpeedFine?: () => void;
+  increaseClipSpeedFine?: () => void;
   clearClipLabelColor?: () => void;
   clearSelectedClipNotes?: () => void;
   setClipLabelColor1?: () => void;
@@ -379,6 +381,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("resetClipSpeed", "選択クリップの速度を1.0xにリセット", ["R"], false, false, true),
     binding("decreaseClipSpeed", "選択クリップの速度を0.25x遅くする", ["<"]),
     binding("increaseClipSpeed", "選択クリップの速度を0.25x速くする", [">"]),
+    binding("decreaseClipSpeedFine", "選択クリップの速度を0.1x遅くする", ["1"], true, false, true),
+    binding("increaseClipSpeedFine", "選択クリップの速度を0.1x速くする", ["2"], true, false, true),
     binding("clearClipLabelColor", "選択クリップの色ラベルを解除", ["0"], false, false, true),
     binding("clearSelectedClipNotes", "選択クリップのメモを解除", ["L"], true, true),
     binding("setClipLabelColor1", `選択クリップの色ラベル: ${TRACK_COLOR_PALETTE[0].label}`, ["1"], false, false, true),

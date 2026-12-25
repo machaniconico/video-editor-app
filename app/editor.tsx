@@ -25,7 +25,7 @@ import {
   type AttributeCategory, type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
 import { copySelectedClips, cutSelectedClips, pasteClipsAtPlayhead, type ClipClipboardPayload } from "@/lib/clip-clipboard";
-import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetAllClipSpeeds, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
+import { adjustSelectionSpeed, CLIP_SPEED_FINE_STEP, CLIP_SPEED_STEP, resetAllClipSpeeds, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
@@ -3743,6 +3743,8 @@ export default function EditorScreen() {
     resetClipSpeed: !isFullscreenPreview && activeSelection?.size ? handleResetClipSpeed : undefined,
     decreaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_STEP) : undefined,
     increaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(CLIP_SPEED_STEP) : undefined,
+    decreaseClipSpeedFine: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_FINE_STEP) : undefined,
+    increaseClipSpeedFine: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(CLIP_SPEED_FINE_STEP) : undefined,
     clearClipLabelColor: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(null),
     clearSelectedClipNotes: isFullscreenPreview ? undefined : handleClearSelectedClipNotes,
     setClipLabelColor1: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(0),

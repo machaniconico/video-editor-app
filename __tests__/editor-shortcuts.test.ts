@@ -40,6 +40,15 @@ describe("filterShortcutGroups", () => {
     expect(matchingIds("Alt+Shift+Q", false)).toEqual(["moveWorkAreaEndToPlayhead"]);
   });
 
+  it.each([
+    ["decreaseClipSpeedFine", "選択クリップの速度を0.1x遅くする", "⌘⌥1", "Ctrl+Alt+1"],
+    ["increaseClipSpeedFine", "選択クリップの速度を0.1x速くする", "⌘⌥2", "Ctrl+Alt+2"],
+  ])("finds %s by label and platform chord", (id, label, apple, other) => {
+    expect(matchingIds(label)).toEqual([id]);
+    expect(matchingIds(apple)).toEqual([id]);
+    expect(matchingIds(other, false)).toEqual([id]);
+  });
+
   it.each([["⌥⇧H", true], ["Alt+Shift+H", false]] as const)(
     "finds the clip midpoint binding by label and %s",
     (chord, isApple) => {
@@ -544,6 +553,47 @@ const clipLabelShortcuts = [
   ["setClipLabelColor8", "8", "•"],
 ] as const;
 
+const fineClipSpeedShortcuts = [
+  ["decreaseClipSpeedFine", "setClipLabelColor1", "1", "¡"],
+  ["increaseClipSpeedFine", "setClipLabelColor2", "2", "™"],
+] as const;
+
+describe.each([
+  ["MacIntel", "metaKey"],
+  ["Win32", "ctrlKey"],
+  ["Linux", "ctrlKey"],
+] as const)("fine clip speed shortcuts on %s", (platform, modifier) => {
+  it.each(fineClipSpeedShortcuts)("dispatches %s separately from %s", (speedId, labelId, digit, symbol) => {
+    const { press, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, { [speedId]: () => run(speedId), [labelId]: () => run(labelId) });
+
+    const keys = platform === "MacIntel" ? [digit, symbol] : [digit];
+    for (const key of keys) {
+      expect(press({ key, altKey: true, [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(run.mock.calls).toEqual(keys.flatMap(() => [[speedId], [labelId]]));
+  });
+});
+
+it.each(fineClipSpeedShortcuts)("releases Apple %s repeat ownership when keyup reports the Option symbol", (
+  speedId, _labelId, digit, symbol,
+) => {
+  const { press, release, actions } = setup();
+  const adjustSpeed = vi.fn();
+  Object.assign(actions, { [speedId]: adjustSpeed });
+  const chord = { key: symbol, altKey: true, metaKey: true };
+
+  expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+  expect(press({ ...chord, key: digit, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+  expect(adjustSpeed).toHaveBeenCalledOnce();
+  expect(release(symbol).preventDefault).not.toHaveBeenCalled();
+  expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+  expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+  expect(adjustSpeed).toHaveBeenCalledTimes(2);
+});
+
 const pageSeekShortcuts = [
   ["stepCoarseBackward", { key: "PageUp" }, "5秒戻る", "PgUp", "PgUp"],
   ["stepCoarseForward", { key: "PageDown" }, "5秒進む", "PgDn", "PgDn"],
@@ -765,6 +815,8 @@ const shortcuts = [
   ["decreaseClipSpeed", { key: "<", shiftKey: true }],
   ["increaseClipSpeed", { key: ">" }],
   ["increaseClipSpeed", { key: ">", shiftKey: true }],
+  ["decreaseClipSpeedFine", { key: "1", metaKey: true, altKey: true }],
+  ["increaseClipSpeedFine", { key: "2", metaKey: true, altKey: true }],
   ["unmuteAllTracks", { key: "m", altKey: true }],
   ["clearAllTrackSolo", { key: "s", altKey: true }],
   ["unlockAllTracks", { key: "l", altKey: true }],

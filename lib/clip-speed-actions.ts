@@ -6,6 +6,7 @@ import type { TrackSelection } from "./multi-select";
 import { isTrackLocked } from "./track-lock";
 
 export const CLIP_SPEED_STEP = 0.25;
+export const CLIP_SPEED_FINE_STEP = 0.1;
 
 type SpeedEditResult = {
   tracks: TimelineTrack[];
