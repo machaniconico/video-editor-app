@@ -4,6 +4,7 @@ import {
   isTrackAudible,
   resetAllTrackMixers,
   resetAllTrackPans,
+  resetAllTrackVolumes,
   resetTrackMixer,
   stepTrackPan,
   stepTrackVolume,
@@ -282,6 +283,38 @@ describe("resetAllTrackPans", () => {
       track("bgm", { type: "bgm", pan: 0, isSolo: true }),
     ];
     expect(resetAllTrackPans(tracks)).toBe(tracks);
+  });
+});
+
+describe("resetAllTrackVolumes", () => {
+  it("resets only mixer track volumes and preserves all other fields", () => {
+    const mixerTracks = [
+      track("video", { type: "video", volume: 0, pan: -0.5, isHidden: true }),
+      track("audio", { volume: 0.5, pan: 0.25, isMuted: true }),
+      track("bgm", { type: "bgm", volume: 1.5, pan: 0.75, isSolo: true }),
+      track("invalid", { volume: Number.NaN }),
+      track("out-of-range", { volume: -1 }),
+    ];
+    const adjustment = track("adjustment", { type: "adjustment" as TimelineTrack["type"], volume: 0.5 });
+    const neutral = track("neutral", { pan: 0.5, isMuted: true, isSolo: true });
+    const tracks = [...mixerTracks, adjustment, neutral];
+
+    const next = resetAllTrackVolumes(tracks);
+
+    expect(next).not.toBe(tracks);
+    expect(next.slice(0, mixerTracks.length)).toStrictEqual(mixerTracks.map(item => ({ ...item, volume: 1 })));
+    expect(mixerTracks.map(item => item.volume)).toEqual([0, 0.5, 1.5, Number.NaN, -1]);
+    expect(next[mixerTracks.length]).toBe(adjustment);
+    expect(next[mixerTracks.length + 1]).toBe(neutral);
+  });
+
+  it("returns the same array when all mixer tracks already have unity volume", () => {
+    const tracks = [
+      track("audio", { pan: -0.5, isMuted: true }),
+      track("bgm", { type: "bgm", isSolo: true }),
+      track("adjustment", { type: "adjustment" as TimelineTrack["type"], volume: 0.5 }),
+    ];
+    expect(resetAllTrackVolumes(tracks)).toBe(tracks);
   });
 });
 

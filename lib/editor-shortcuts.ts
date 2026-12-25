@@ -115,6 +115,7 @@ export interface EditorShortcutActions {
   panSelectedTrackFineRight?: () => void;
   resetSelectedTrackPan?: () => void;
   resetAllTrackPans?: () => void;
+  resetAllTrackVolumes?: () => void;
   trackVolumeUp?: () => void;
   trackVolumeDown?: () => void;
   trackVolumeFineUp?: () => void;
@@ -431,6 +432,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("panSelectedTrackFineRight", "選択トラックのパンを右へ2%", ["6"], true, false, true),
     binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
     binding("resetAllTrackPans", "全トラックのパンを中央にリセット", ["Y"], false, true, true),
+    binding("resetAllTrackVolumes", "全トラックの音量を100%にリセット", ["Y"], true, true, true),
     binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
     binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),
     binding("trackVolumeFineUp", "選択トラックの音量を2%上げる", ["PageUp"], true, false, true),
@@ -751,7 +753,10 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     // Option may already be up while keyup still reports the alternate symbol.
     const letter = isApple && appleAltKeyMap[event.key];
     ownedKeys.delete(letter || event.key.toLowerCase());
-    if (event.key === "¥") ownedKeys.delete("\\");
+    if (event.key === "¥") {
+      ownedKeys.delete("\\");
+      if (isApple) ownedKeys.delete("y");
+    }
     // Alt may already be up while the key still reports shifted punctuation.
     const unshifted = isJisMinus(event) ? "-" : shiftedAltPunctuation.get(event.key);
     if (unshifted) ownedKeys.delete(unshifted);

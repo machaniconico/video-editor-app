@@ -198,6 +198,16 @@ export function resetAllTrackPans(tracks: TimelineTrack[]): TimelineTrack[] {
   return changed ? next : tracks;
 }
 
+export function resetAllTrackVolumes(tracks: TimelineTrack[]): TimelineTrack[] {
+  let changed = false;
+  const next = tracks.map((track) => {
+    if (!isMixerTrack(track) || track.volume === 1) return track;
+    changed = true;
+    return { ...track, volume: 1 };
+  });
+  return changed ? next : tracks;
+}
+
 /**
  * Whether the track is heard in the export. Mirrors the render plan (`lib/render-plan/build.ts`):
  * muted or hidden tracks never count, and when any remaining track is solo only solo tracks play.

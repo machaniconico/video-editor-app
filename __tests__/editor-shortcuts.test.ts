@@ -117,8 +117,12 @@ describe("filterShortcutGroups", () => {
     ["Cmd+Shift+Y", true, ["clearAllClipLabelColors"]],
     ["Ctrl+Shift+Y", false, ["clearAllClipLabelColors"]],
     ["全トラックのパンを中央にリセット", true, ["resetAllTrackPans"]],
-    ["⌥⇧Y", true, ["resetAllTrackPans"]],
-    ["Alt+Shift+Y", false, ["resetAllTrackPans"]],
+    ["⌥⇧Y", true, ["resetAllTrackPans", "resetAllTrackVolumes"]],
+    ["Alt+Shift+Y", false, ["resetAllTrackPans", "resetAllTrackVolumes"]],
+    ["全トラックの音量を100%にリセット", true, ["resetAllTrackVolumes"]],
+    ["⌘⌥⇧Y", true, ["resetAllTrackVolumes"]],
+    ["Cmd+Alt+Shift+Y", true, ["resetAllTrackVolumes"]],
+    ["Ctrl+Alt+Shift+Y", false, ["resetAllTrackVolumes"]],
     ["全クリップのメモを一括削除", true, ["clearAllClipNotes"]],
     ["⌘⌥L", true, ["clearAllClipNotes"]],
     ["Cmd+Alt+L", true, ["clearAllClipNotes"]],
@@ -937,6 +941,9 @@ const shortcuts = [
   ["panSelectedTrackFineRight", { key: "6", altKey: true, metaKey: true }],
   ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
   ["resetAllTrackPans", { key: "Y", altKey: true, shiftKey: true }],
+  ["resetAllTrackVolumes", { key: "Á", metaKey: true, altKey: true, shiftKey: true }],
+  ["resetAllTrackVolumes", { key: "Y", metaKey: true, altKey: true, shiftKey: true }],
+  ["resetAllTrackVolumes", { key: "Y", ctrlKey: true, altKey: true, shiftKey: true }],
   ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
   ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
   ["trackVolumeFineUp", { key: "PageUp", altKey: true, metaKey: true }],
@@ -3073,6 +3080,7 @@ describe("extended editor shortcuts", () => {
       toggleAdjustmentPanel: () => run("toggle panel"),
       clearAllClipLabelColors: () => run("clear labels"),
       resetAllTrackPans: () => run("reset pans"),
+      resetAllTrackVolumes: () => run("reset volumes"),
     });
 
     for (const chord of [
@@ -3080,27 +3088,35 @@ describe("extended editor shortcuts", () => {
       { key: "Y", shiftKey: true },
       { key: "Y", shiftKey: true, [modifier]: true },
       { key: resetKey, altKey: true, shiftKey: true },
+      { key: resetKey, altKey: true, shiftKey: true, [modifier]: true },
     ]) {
       expect(press(chord).preventDefault).toHaveBeenCalledOnce();
       release(chord.key);
     }
     expect(press({ key: "Y", shiftKey: true, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
-    expect(run.mock.calls).toEqual([["add layer"], ["toggle panel"], ["clear labels"], ["reset pans"]]);
+    expect(press({ key: resetKey, altKey: true, shiftKey: true, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+    expect(run.mock.calls).toEqual([["add layer"], ["toggle panel"], ["clear labels"], ["reset pans"], ["reset volumes"]]);
   });
 
-  it("consumes Apple pan reset repeats until keyup reports Á", () => {
+  it.each([
+    ["resetAllTrackPans", false, "Á"],
+    ["resetAllTrackPans", false, "¥"],
+    ["resetAllTrackVolumes", true, "Á"],
+    ["resetAllTrackVolumes", true, "¥"],
+  ] as const)("consumes Apple %s repeats until keyup (Cmd=%s, key=%s)", (action, metaKey, keyup) => {
     const { actions, press, release } = setup({ platform: "MacIntel" });
-    const resetAllTrackPans = vi.fn();
-    Object.assign(actions, { resetAllTrackPans });
-    const chord = { key: "Á", altKey: true, shiftKey: true };
+    const reset = vi.fn();
+    Object.assign(actions, { [action]: reset });
+    const chord = { key: "Á", metaKey, altKey: true, shiftKey: true };
     const repeat = { ...chord, repeat: true };
 
     expect(press(repeat).preventDefault).not.toHaveBeenCalled();
     expect(press(chord).preventDefault).toHaveBeenCalledOnce();
     expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
-    expect(release("Á").preventDefault).not.toHaveBeenCalled();
+    if (keyup === "¥") release("Shift");
+    expect(release(keyup, "KeyY").preventDefault).not.toHaveBeenCalled();
     expect(press(repeat).preventDefault).not.toHaveBeenCalled();
-    expect(resetAllTrackPans).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledOnce();
   });
 
   it("displays Y for adding adjustment layers on Apple and other platforms", () => {
