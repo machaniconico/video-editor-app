@@ -4,7 +4,7 @@ import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
   MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, computeRangeMidpoint, formatWorkAreaDuration, formatWorkAreaLabel,
-  moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaBetweenMarkers, setWorkAreaIn,
+  moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaAll, setWorkAreaBetweenMarkers, setWorkAreaIn,
   setWorkAreaOut, setWorkAreaRange,
   shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime, workAreaSnapTimes,
@@ -86,6 +86,20 @@ describe("resolvePlayRangeTarget", () => {
   it.each([0, -1, NaN, Infinity])("returns null for timeline duration %s", duration => {
     expect(resolvePlayRangeTarget(area, selectionRange, duration)).toBeNull();
     expect(resolvePlayRangeTarget(null, selectionRange, duration)).toBeNull();
+  });
+});
+
+describe("mark entire timeline", () => {
+  it.each([10, frame])("sets the full %s-second range", duration => {
+    expect(setWorkAreaAll(undefined, duration)).toStrictEqual({ inPoint: 0, outPoint: duration, loop: false });
+  });
+
+  it.each([true, false])("preserves loop=%s when replacing an existing range", loop => {
+    expect(setWorkAreaAll({ ...area, loop }, 10)).toStrictEqual({ inPoint: 0, outPoint: 10, loop });
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity, frame / 2])("rejects the duration %s", duration => {
+    expect(setWorkAreaAll(area, duration)).toBeUndefined();
   });
 });
 

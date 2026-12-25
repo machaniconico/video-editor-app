@@ -146,7 +146,7 @@ import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SE
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
   computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget,
-  setWorkAreaBetweenMarkers, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea,
+  setWorkAreaAll, setWorkAreaBetweenMarkers, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
   WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
 } from "@/lib/work-area";
@@ -2702,6 +2702,15 @@ export default function EditorScreen() {
     showToast("前後のマーカー間をイン／アウトに設定しました", "success");
   }
 
+  function handleMarkEntireTimeline() {
+    if (timelineTotalDuration <= 0) return showToast("タイムラインにクリップがありません");
+    const next = setWorkAreaAll(normalizedWorkArea, timelineTotalDuration);
+    if (!next) return showToast("範囲が短すぎるためイン／アウトを設定できません");
+    updateProject(next);
+    void Haptics.selectionAsync();
+    showToast(`タイムライン全体をイン／アウトに設定しました (${formatWorkAreaLabel(next)})`, "success");
+  }
+
   function handleZoomToSelection() {
     if (!zoomToSelectionRange) return showToast("クリップを選択してください");
     setZoomToSelectionTrigger(value => value + 1);
@@ -3759,6 +3768,7 @@ export default function EditorScreen() {
     playWorkAreaOrSelection: handlePlayWorkAreaOrSelection,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
     markBetweenMarkers: isFullscreenPreview ? undefined : handleMarkBetweenMarkers,
+    markEntireTimeline: isFullscreenPreview ? undefined : handleMarkEntireTimeline,
     shiftWorkAreaBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-WORK_AREA_SHIFT_STEP_SEC),
     shiftWorkAreaForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(WORK_AREA_SHIFT_STEP_SEC),
     moveWorkAreaToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaToPlayhead,

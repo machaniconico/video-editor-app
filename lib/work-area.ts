@@ -116,6 +116,11 @@ export function setWorkAreaRange(
   return area && { ...area, loop };
 }
 
+export function setWorkAreaAll(current: TimelineWorkArea | undefined, duration: number): TimelineWorkArea | undefined {
+  if (!Number.isFinite(duration) || duration <= 0) return undefined;
+  return setWorkAreaRange(current, 0, duration, duration);
+}
+
 export function setWorkAreaBetweenMarkers(
   current: TimelineWorkArea | undefined,
   markers: unknown,

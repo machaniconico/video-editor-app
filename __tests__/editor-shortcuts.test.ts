@@ -659,6 +659,9 @@ const shortcuts = [
   ["markBetweenMarkers", { key: "/", code: "Slash", metaKey: true, altKey: true }],
   ["markBetweenMarkers", { key: "÷", code: "Slash", metaKey: true, altKey: true }],
   ["markBetweenMarkers", { key: "/", code: "Slash", ctrlKey: true, altKey: true }],
+  ["markEntireTimeline", { key: "0", code: "Digit0", metaKey: true, altKey: true }],
+  ["markEntireTimeline", { key: "º", code: "Digit0", metaKey: true, altKey: true }],
+  ["markEntireTimeline", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
   ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
   ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
@@ -3429,6 +3432,32 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
+    ["MacIntel", "metaKey", "ctrlKey", "º", "‚"],
+    ["Win32", "ctrlKey", "metaKey", "0", ")"],
+    ["Linux", "ctrlKey", "metaKey", "0", ")"],
+  ] as const)("dispatches the four 0 shortcuts separately on %s", (platform, modifier, otherModifier, altKeyValue, shiftedKeyValue) => {
+    const { press, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      markEntireTimeline: () => run("markEntireTimeline"),
+      resetTimelineZoom: () => run("resetTimelineZoom"),
+      clearClipLabelColor: () => run("clearClipLabelColor"),
+      resetSelectedTrackPan: () => run("resetSelectedTrackPan"),
+    });
+    const altChord = { key: altKeyValue, code: "Digit0", altKey: true };
+    const markChord = { ...altChord, [modifier]: true };
+    expect(press({ ...altChord, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...markChord, key: shiftedKeyValue, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(markChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(altChord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...altChord, key: shiftedKeyValue, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "0", code: "Digit0" }).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([
+      ["markEntireTimeline"], ["clearClipLabelColor"], ["resetSelectedTrackPan"], ["resetTimelineZoom"],
+    ]);
+  });
+
+  it.each([
     ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],
     ["zoomTimelineOut", "タイムラインを縮小", ["-"]],
     ["resetTimelineZoom", "タイムラインのズームを標準に戻す", ["0"]],
@@ -4005,6 +4034,18 @@ describe("extended editor shortcuts", () => {
       label: "前後のマーカー間をイン／アウトに設定",
       keysApple: ["⌘⌥/"],
       keysOther: ["Ctrl+Alt+/"],
+    });
+  });
+
+  it("lists the entire timeline shortcut after the marker interval shortcut", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback")?.items ?? [];
+    const markerIndex = items.findIndex(item => item.id === "markBetweenMarkers");
+    expect(markerIndex).toBeGreaterThanOrEqual(0);
+    expect(items[markerIndex + 1]).toMatchObject({
+      id: "markEntireTimeline",
+      label: "タイムライン全体をイン／アウトに設定",
+      keysApple: ["⌘⌥0"],
+      keysOther: ["Ctrl+Alt+0"],
     });
   });
 });

@@ -27,6 +27,7 @@ export interface EditorShortcutActions {
   clearWorkArea?: () => void;
   markSelection?: () => void;
   markBetweenMarkers?: () => void;
+  markEntireTimeline?: () => void;
   shiftWorkAreaBackward?: () => void;
   shiftWorkAreaForward?: () => void;
   moveWorkAreaToPlayhead?: () => void;
@@ -301,6 +302,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("clearWorkArea", "イン／アウト範囲を解除", ["X"]),
     binding("markSelection", "選択クリップ範囲をイン／アウトに設定", ["X"], false, true),
     binding("markBetweenMarkers", "前後のマーカー間をイン／アウトに設定", ["/"], true, false, true),
+    binding("markEntireTimeline", "タイムライン全体をイン／アウトに設定", ["0"], true, false, true),
     binding("shiftWorkAreaBackward", "イン／アウト範囲を1秒左へ移動", ["Home"], false, true, true),
     binding("shiftWorkAreaForward", "イン／アウト範囲を1秒右へ移動", ["End"], false, true, true),
     binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
