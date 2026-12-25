@@ -4,7 +4,10 @@ import {
   isTrackAudible,
   resetAllTrackMixers,
   resetTrackMixer,
+  stepTrackPan,
   stepTrackVolume,
+  TRACK_PAN_FINE_STEP,
+  TRACK_PAN_STEP,
   TRACK_VOLUME_FINE_STEP,
   updateTrackMixer,
   volumeToDbLabel,
@@ -57,6 +60,40 @@ describe("updateTrackMixer", () => {
     let drift = [track("a", { volume: 0 })];
     for (let i = 0; i < 3; i += 1) drift = updateTrackMixer(drift, "a", { volume: drift[0].volume + 0.1 });
     expect(drift[0].volume).toBe(0.3);
+  });
+});
+
+describe("stepTrackPan", () => {
+  it.each([
+    ["left", -0.02],
+    ["right", 0.02],
+  ] as const)("fine steps %s by 2 percentage points from center", (action, pan) => {
+    const result = stepTrackPan([track("a")], "a", action, TRACK_PAN_FINE_STEP);
+    expect(result).toMatchObject({ changed: true, pan, tracks: [{ pan }] });
+  });
+
+  it.each([
+    ["left", -0.99, -1],
+    ["right", 0.99, 1],
+  ] as const)("clamps fine steps %s and reuses the array at the limit", (action, input, pan) => {
+    const result = stepTrackPan([track("a", { pan: input })], "a", action, TRACK_PAN_FINE_STEP);
+    expect(result).toMatchObject({ changed: true, pan, tracks: [{ pan }] });
+
+    const atLimit = stepTrackPan(result.tracks, "a", action, TRACK_PAN_FINE_STEP);
+    expect(atLimit).toMatchObject({ changed: false, pan, reason: "unchanged" });
+    expect(atLimit.tracks).toBe(result.tracks);
+  });
+
+  it.each([0, -0.05, NaN, Infinity])("uses the default step when the step size is %s", stepSize => {
+    const tracks = [track("a")];
+    expect(stepTrackPan(tracks, "a", "left", stepSize)).toMatchObject({ changed: true, pan: -TRACK_PAN_STEP });
+    expect(stepTrackPan(tracks, "a", "right", stepSize)).toMatchObject({ changed: true, pan: TRACK_PAN_STEP });
+  });
+
+  it("resets to center regardless of the fine step", () => {
+    const result = stepTrackPan([track("a", { pan: 0.65 })], "a", "reset", TRACK_PAN_FINE_STEP);
+    expect(result).toMatchObject({ changed: true, pan: 0 });
+    expect(result.tracks[0]).not.toHaveProperty("pan");
   });
 });
 

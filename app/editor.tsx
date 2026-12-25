@@ -138,7 +138,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, moveTrackToEdge, type TrackMoveDirection, type TrackMoveEdge } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, findEdgeTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
+import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_PAN_FINE_STEP, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleLockOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -3582,14 +3582,14 @@ export default function EditorScreen() {
     showToast(result.lockedOthers ? "他のトラックをロックしました" : "他のトラックのロックを解除しました", "success");
   }
 
-  function handleStepSelectedTrackPan(action: TrackPanAction) {
+  function handleStepSelectedTrackPan(action: TrackPanAction, stepSize?: number) {
     if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
     const trackId = resolveActiveTrackId(
       tracks,
       selection?.size === 1 ? selection.keys().next().value : selected?.track.id,
       selectedTrackId,
     );
-    const result = stepTrackPan(tracks, trackId, action);
+    const result = stepTrackPan(tracks, trackId, action, stepSize);
     if (!result.changed) {
       if (result.reason === "not-found") return showToast("トラックを選択してください");
       if (result.reason === "unsupported") return showToast("このトラックはパン調整に対応していません");
@@ -3604,7 +3604,7 @@ export default function EditorScreen() {
       return;
     }
 
-    setTracks(prev => prev === tracks ? result.tracks : stepTrackPan(prev, trackId, action).tracks, "separate");
+    setTracks(prev => prev === tracks ? result.tracks : stepTrackPan(prev, trackId, action, stepSize).tracks, "separate");
     void Haptics.selectionAsync();
     showToast(`${result.trackLabel} パン: ${panToSpokenLabel(result.pan)}`, "success");
   }
@@ -3804,6 +3804,8 @@ export default function EditorScreen() {
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),
     panSelectedTrackLeft: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("left"),
     panSelectedTrackRight: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("right"),
+    panSelectedTrackFineLeft: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("left", TRACK_PAN_FINE_STEP),
+    panSelectedTrackFineRight: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("right", TRACK_PAN_FINE_STEP),
     resetSelectedTrackPan: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("reset"),
     trackVolumeUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up"),
     trackVolumeDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down"),

@@ -28,6 +28,7 @@ export function snapMixerValue(value: number): number {
 export const TRACK_PAN_MIN = -1;
 export const TRACK_PAN_MAX = 1;
 export const TRACK_PAN_STEP = 0.1;
+export const TRACK_PAN_FINE_STEP = 0.02;
 
 export function normalizeTrackPan(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
@@ -99,6 +100,7 @@ export function stepTrackPan(
   tracks: TimelineTrack[],
   trackId: string | null | undefined,
   action: TrackPanAction,
+  stepSize = TRACK_PAN_STEP,
 ): StepTrackPanResult {
   const track = tracks.find(item => item.id === trackId);
   if (!track) return { tracks, changed: false, pan: 0, reason: "not-found" };
@@ -106,9 +108,10 @@ export function stepTrackPan(
   if (!isMixerTrack(track)) return { tracks, changed: false, pan: 0, trackLabel, reason: "unsupported" };
 
   const current = normalizeTrackPan(track.pan);
+  const increment = Number.isFinite(stepSize) && stepSize > 0 ? stepSize : TRACK_PAN_STEP;
   const target = action === "reset"
     ? 0
-    : normalizeTrackPan(current + (action === "left" ? -TRACK_PAN_STEP : TRACK_PAN_STEP));
+    : normalizeTrackPan(current + (action === "left" ? -increment : increment));
   const nextTracks = updateTrackMixer(tracks, track.id, { pan: target });
   if (nextTracks === tracks) return { tracks, changed: false, pan: current, trackLabel, reason: "unchanged" };
   return { tracks: nextTracks, changed: true, pan: target, trackLabel };

@@ -111,6 +111,8 @@ export interface EditorShortcutActions {
   toggleSelectedTrackSolo?: () => void;
   panSelectedTrackLeft?: () => void;
   panSelectedTrackRight?: () => void;
+  panSelectedTrackFineLeft?: () => void;
+  panSelectedTrackFineRight?: () => void;
   resetSelectedTrackPan?: () => void;
   trackVolumeUp?: () => void;
   trackVolumeDown?: () => void;
@@ -422,6 +424,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
     binding("panSelectedTrackLeft", "選択トラックのパンを左へ10%", [","], false, true, true),
     binding("panSelectedTrackRight", "選択トラックのパンを右へ10%", ["."], false, true, true),
+    binding("panSelectedTrackFineLeft", "選択トラックのパンを左へ2%", ["5"], true, false, true),
+    binding("panSelectedTrackFineRight", "選択トラックのパンを右へ2%", ["6"], true, false, true),
     binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
     binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
     binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),

@@ -45,6 +45,8 @@ describe("filterShortcutGroups", () => {
     ["increaseClipSpeedFine", "選択クリップの速度を0.1x速くする", "⌘⌥2", "Ctrl+Alt+2"],
     ["selectFirstTrack", "最上のトラックを選択", "⌘⌥3", "Ctrl+Alt+3"],
     ["selectLastTrack", "最下のトラックを選択", "⌘⌥4", "Ctrl+Alt+4"],
+    ["panSelectedTrackFineLeft", "選択トラックのパンを左へ2%", "⌘⌥5", "Ctrl+Alt+5"],
+    ["panSelectedTrackFineRight", "選択トラックのパンを右へ2%", "⌘⌥6", "Ctrl+Alt+6"],
   ])("finds %s by label and platform chord", (id, label, apple, other) => {
     expect(matchingIds(label)).toEqual([id]);
     expect(matchingIds(apple)).toEqual([id]);
@@ -917,6 +919,8 @@ const shortcuts = [
   ["toggleSelectedTrackSolo", { key: "S", altKey: true, shiftKey: true }],
   ["panSelectedTrackLeft", { key: ",", altKey: true, shiftKey: true }],
   ["panSelectedTrackRight", { key: ".", altKey: true, shiftKey: true }],
+  ["panSelectedTrackFineLeft", { key: "5", altKey: true, metaKey: true }],
+  ["panSelectedTrackFineRight", { key: "6", altKey: true, metaKey: true }],
   ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
   ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
   ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
@@ -3149,6 +3153,38 @@ describe("extended editor shortcuts", () => {
         }
       }
     });
+
+  it.each([
+    ["MacIntel", "metaKey", "∞", "§"],
+    ["MacIntel", "metaKey", "5", "6"],
+    ["Win32", "ctrlKey", "5", "6"],
+    ["Linux", "ctrlKey", "5", "6"],
+  ] as const)("dispatches fine pan on %s with %s and keys %s/%s", (platform, modifier, left, right) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      panSelectedTrackFineLeft: () => run("panSelectedTrackFineLeft"),
+      panSelectedTrackFineRight: () => run("panSelectedTrackFineRight"),
+      setClipLabelColor5: () => run("setClipLabelColor5"),
+      setClipLabelColor6: () => run("setClipLabelColor6"),
+    });
+
+    for (const [key, pan, label] of [
+      [left, "panSelectedTrackFineLeft", "setClipLabelColor5"],
+      [right, "panSelectedTrackFineRight", "setClipLabelColor6"],
+    ]) {
+      const chord = { key, altKey: true, [modifier]: true };
+      const repeat = { ...chord, repeat: true };
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+      expect(run.mock.calls).toEqual([[pan], [label]]);
+      run.mockClear();
+    }
+  });
 
   it.each([
     ["MacIntel", "‰", "®"],
