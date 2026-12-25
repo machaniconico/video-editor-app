@@ -146,6 +146,12 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥⇧O", true, ["selectClipsWithMasks"]],
     ["Ctrl+Alt+Shift+O", false, ["selectClipsWithMasks"]],
     ["音声仕上げプリセット", true, ["cycleSelectedClipAudioFinishingPreset"]],
+    ["選択クリップの音量を1%下げる", true, ["nudgeClipVolumeMicroDown"]],
+    ["選択クリップの音量を1%上げる", true, ["nudgeClipVolumeMicroUp"]],
+    ["⌘⌥7", true, ["nudgeClipVolumeMicroDown"]],
+    ["⌘⌥8", true, ["nudgeClipVolumeMicroUp"]],
+    ["Ctrl+Alt+7", false, ["nudgeClipVolumeMicroDown"]],
+    ["Ctrl+Alt+8", false, ["nudgeClipVolumeMicroUp"]],
     ["選択クリップの音量を100%にリセット", true, ["resetClipVolume"]],
     ["Cmd+Shift+P", true, ["resetClipVolume"]],
     ["Ctrl+Shift+P", false, ["resetClipVolume"]],
@@ -188,15 +194,15 @@ describe("filterShortcutGroups", () => {
     });
   });
 
-  it("lists the volume reset after the coarse volume decrease", () => {
+  it("lists the micro volume shortcuts between coarse volume and volume reset", () => {
     const items = groups.find(group => group.id === "editing")?.items ?? [];
     const coarseDownIndex = items.findIndex(item => item.id === "nudgeClipVolumeCoarseDown");
     expect(coarseDownIndex).toBeGreaterThanOrEqual(0);
-    expect(items[coarseDownIndex + 1]).toMatchObject({
-      id: "resetClipVolume",
-      keysApple: ["⌘⇧P"],
-      keysOther: ["Ctrl+Shift+P"],
-    });
+    expect(items.slice(coarseDownIndex + 1, coarseDownIndex + 4)).toMatchObject([
+      { id: "nudgeClipVolumeMicroDown", label: "選択クリップの音量を1%下げる", keysApple: ["⌘⌥7"], keysOther: ["Ctrl+Alt+7"] },
+      { id: "nudgeClipVolumeMicroUp", label: "選択クリップの音量を1%上げる", keysApple: ["⌘⌥8"], keysOther: ["Ctrl+Alt+8"] },
+      { id: "resetClipVolume", keysApple: ["⌘⇧P"], keysOther: ["Ctrl+Shift+P"] },
+    ]);
   });
 
   it("lists the transition type cycle in editing with both platform chords", () => {
@@ -560,6 +566,11 @@ const clipLabelShortcuts = [
 const fineClipSpeedShortcuts = [
   ["decreaseClipSpeedFine", "setClipLabelColor1", "1", "¡"],
   ["increaseClipSpeedFine", "setClipLabelColor2", "2", "™"],
+] as const;
+
+const microClipVolumeShortcuts = [
+  ["nudgeClipVolumeMicroDown", "setClipLabelColor7", "7", "¶"],
+  ["nudgeClipVolumeMicroUp", "setClipLabelColor8", "8", "•"],
 ] as const;
 
 describe.each([
@@ -1077,6 +1088,12 @@ const shortcuts = [
   ["nudgeClipVolumeDown", { key: "–", altKey: true }],
   ["nudgeClipVolumeCoarseUp", { key: "±", altKey: true, shiftKey: true }],
   ["nudgeClipVolumeCoarseDown", { key: "—", altKey: true, shiftKey: true }],
+  ["nudgeClipVolumeMicroDown", { key: "7", metaKey: true, altKey: true }],
+  ["nudgeClipVolumeMicroDown", { key: "¶", metaKey: true, altKey: true }],
+  ["nudgeClipVolumeMicroDown", { key: "7", ctrlKey: true, altKey: true }],
+  ["nudgeClipVolumeMicroUp", { key: "8", metaKey: true, altKey: true }],
+  ["nudgeClipVolumeMicroUp", { key: "•", metaKey: true, altKey: true }],
+  ["nudgeClipVolumeMicroUp", { key: "8", ctrlKey: true, altKey: true }],
   ["deleteSelected", { key: "Backspace" }],
   ["deleteSelected", { key: "Delete" }],
   ["rippleDeleteSelected", { key: "Backspace", shiftKey: true }],
@@ -1519,6 +1536,37 @@ describe("extended editor shortcuts", () => {
         handler.mockClear();
       }
     }
+  });
+
+  it.each(microClipVolumeShortcuts)("keeps Apple %s repeat ownership until Option symbol keyup and preserves Alt-only labels", (id, labelId, digit, symbol) => {
+    const { press, release, actions } = setup();
+    const adjustVolume = vi.fn();
+    const setLabel = vi.fn();
+    Object.assign(actions, { [id]: adjustVolume, [labelId]: setLabel });
+
+    const chord = { key: digit, altKey: true, metaKey: true };
+    const repeat = { ...chord, key: symbol, repeat: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    expect(release(symbol).preventDefault).not.toHaveBeenCalled();
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(setLabel).not.toHaveBeenCalled();
+    expect(press({ key: symbol, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(setLabel).toHaveBeenCalledOnce();
+    expect(adjustVolume).toHaveBeenCalledOnce();
+  });
+
+  describe.each(["Win32", "Linux"])("micro clip volume shortcuts on %s", platform => {
+    it.each(microClipVolumeShortcuts)("dispatches %s separately from %s", (id, labelId, key) => {
+      const { press, actions } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, { [id]: () => run(id), [labelId]: () => run(labelId) });
+
+      expect(press({ key, altKey: true, ctrlKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([[id]]);
+      expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([[id], [labelId]]);
+    });
   });
 
   it.each(["Win32", "Linux x86_64"])("decreases clip volume for JIS Alt+Shift+Minus on %s", platform => {

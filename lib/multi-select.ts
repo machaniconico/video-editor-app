@@ -478,6 +478,7 @@ export function batchShiftClips(tracks: Tracks, selected: Selection, deltaSec: n
 
 export const CLIP_VOLUME_FINE_STEP = 0.05;
 export const CLIP_VOLUME_COARSE_STEP = 0.2;
+export const CLIP_VOLUME_MICRO_STEP = 0.01;
 export const MIN_CLIP_VOLUME = 0;
 export const MAX_CLIP_VOLUME = 2;
 

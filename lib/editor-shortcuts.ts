@@ -220,6 +220,8 @@ export interface EditorShortcutActions {
   nudgeClipVolumeDown?: () => void;
   nudgeClipVolumeCoarseUp?: () => void;
   nudgeClipVolumeCoarseDown?: () => void;
+  nudgeClipVolumeMicroDown?: () => void;
+  nudgeClipVolumeMicroUp?: () => void;
   resetClipVolume?: () => void;
   duplicateSelected?: () => void;
   nestSelectedClips?: () => void;
@@ -508,6 +510,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("nudgeClipVolumeDown", "選択クリップの音量を5%下げる", ["-"], false, false, true),
     binding("nudgeClipVolumeCoarseUp", "選択クリップの音量を20%上げる", ["="], false, true, true),
     binding("nudgeClipVolumeCoarseDown", "選択クリップの音量を20%下げる", ["-"], false, true, true),
+    binding("nudgeClipVolumeMicroDown", "選択クリップの音量を1%下げる", ["7"], true, false, true),
+    binding("nudgeClipVolumeMicroUp", "選択クリップの音量を1%上げる", ["8"], true, false, true),
     binding("resetClipVolume", "選択クリップの音量を100%にリセット", ["P"], true, true),
     binding("duplicateSelected", "選択クリップを複製", ["D"], true),
     binding("nestSelectedClips", "選択クリップをコンパウンドクリップにまとめる", ["G"], false, false, true),

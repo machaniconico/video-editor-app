@@ -37,6 +37,7 @@ import {
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount,
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchResetTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
+  CLIP_VOLUME_MICRO_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   hasActiveTransition, invertTrackSelection, selectClipsWithTransitions, selectEditableClipsOnTracks,
   hasSpeedModification, selectSpeedModifiedClips,
@@ -3939,6 +3940,8 @@ export default function EditorScreen() {
     nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeCoarseUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_COARSE_STEP),
     nudgeClipVolumeCoarseDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_COARSE_STEP),
+    nudgeClipVolumeMicroDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_MICRO_STEP),
+    nudgeClipVolumeMicroUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_MICRO_STEP),
     resetClipVolume: isFullscreenPreview ? undefined : handleResetClipVolume,
     duplicateSelected: !isFullscreenPreview && (selection?.size || selected) ? () => {
       if (selection?.size) {

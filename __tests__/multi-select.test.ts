@@ -16,7 +16,7 @@ import {
   batchCycleTrackSelectionTransitionDuration, batchCycleTrackSelectionTransitionType, TRANSITION_DURATION_STEPS,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
   batchResetTrackSelectionVolume, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
-  CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
+  CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_MICRO_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
@@ -1594,6 +1594,7 @@ describe("batch clip volume adjustment", () => {
   it.each([
     [CLIP_VOLUME_FINE_STEP, 1.05, 0.35], [-CLIP_VOLUME_FINE_STEP, 0.95, 0.25],
     [CLIP_VOLUME_COARSE_STEP, 1.2, 0.5], [-CLIP_VOLUME_COARSE_STEP, 0.8, 0.1],
+    [CLIP_VOLUME_MICRO_STEP, 1.01, 0.31], [-CLIP_VOLUME_MICRO_STEP, 0.99, 0.29],
   ])("steps each selected clip by %s", (delta, expectedVideo, expectedAudio) => {
     const rows = [row("video", clip("same"), clip("other")),
       row("audio", clip("same", 0, { sourceUri: "file://independent", volume: 0.3 }))];
@@ -1690,7 +1691,16 @@ describe("batch clip volume adjustment", () => {
     expect(second.tracks[0].clips[0].volume).toBe(1.1);
   });
 
-  it.each([[1.99, CLIP_VOLUME_FINE_STEP, MAX_CLIP_VOLUME], [0.01, -CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME]])(
+  it.each([[0.1, 0.11], [0.29, 0.3]])("raises %s by one percentage point to %s exactly", (volume, expected) => {
+    const rows = [row("audio", clip("a", 0, { volume }))];
+    const result = batchAdjustTrackSelectionVolume(rows, new Map([["audio", ids("a")]]), CLIP_VOLUME_MICRO_STEP);
+    expect(result.tracks[0].clips[0].volume).toBe(expected);
+  });
+
+  it.each([
+    [1.99, CLIP_VOLUME_FINE_STEP, MAX_CLIP_VOLUME], [0.01, -CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME],
+    [1.996, CLIP_VOLUME_MICRO_STEP, MAX_CLIP_VOLUME], [0.004, -CLIP_VOLUME_MICRO_STEP, MIN_CLIP_VOLUME],
+  ])(
     "clamps %s stepped by %s to %s and preserves references at the limit", (base, delta, limit) => {
       const atLimit = clip("limit", 0, { volume: limit });
       const rows = [row("audio", clip("near", 0, { volume: base }), atLimit)];
@@ -1706,20 +1716,22 @@ describe("batch clip volume adjustment", () => {
     },
   );
 
-  it("counts actual locked targets and preserves the locked track", () => {
-    const locked = { ...row("video", clip("same")), isLocked: true };
-    const rows = [locked, row("audio", clip("same"))];
-    const selection = new Map([["video", ids("same", "missing")]]);
-    const allLocked = batchAdjustTrackSelectionVolume(rows, selection, CLIP_VOLUME_FINE_STEP);
-    expect(allLocked).toMatchObject({ changedCount: 0, editableCount: 0, skippedLockedCount: 1 });
-    expect(allLocked.tracks).toBe(rows);
+  it.each([[CLIP_VOLUME_FINE_STEP, 1.05], [CLIP_VOLUME_MICRO_STEP, 1.01], [-CLIP_VOLUME_MICRO_STEP, 0.99]])(
+    "counts actual locked targets and preserves the locked track with a step of %s", (delta, expected) => {
+      const locked = { ...row("video", clip("same")), isLocked: true };
+      const rows = [locked, row("audio", clip("same"))];
+      const selection = new Map([["video", ids("same", "missing")]]);
+      const allLocked = batchAdjustTrackSelectionVolume(rows, selection, delta);
+      expect(allLocked).toMatchObject({ changedCount: 0, editableCount: 0, skippedLockedCount: 1 });
+      expect(allLocked.tracks).toBe(rows);
 
-    selection.set("audio", ids("same"));
-    const mixed = batchAdjustTrackSelectionVolume(rows, selection, CLIP_VOLUME_FINE_STEP);
-    expect(mixed).toMatchObject({ changedCount: 1, editableCount: 1, skippedLockedCount: 1, lastVolume: 1.05 });
-    expect(mixed.tracks[0]).toBe(locked);
-    expect(mixed.tracks[1].clips[0].volume).toBe(1.05);
-  });
+      selection.set("audio", ids("same"));
+      const mixed = batchAdjustTrackSelectionVolume(rows, selection, delta);
+      expect(mixed).toMatchObject({ changedCount: 1, editableCount: 1, skippedLockedCount: 1, lastVolume: expected });
+      expect(mixed.tracks[0]).toBe(locked);
+      expect(mixed.tracks[1].clips[0].volume).toBe(expected);
+    },
+  );
 
   it.each([0, NaN, Infinity, -Infinity])("returns the original tracks for delta %s", delta => {
     const result = batchAdjustTrackSelectionVolume(tracks, new Map([["video", ids("a")]]), delta);
