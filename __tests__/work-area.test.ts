@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
+import type { TimelineClip, TimelineTrack, TimelineWorkArea } from "../lib/editor-context";
+import { EDITOR_FPS } from "../lib/editor-timing";
 import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
@@ -259,6 +260,45 @@ describe("timeline work area", () => {
 });
 
 describe("shiftWorkArea", () => {
+  it.each([-1, 1])("nudges a looped work area by %s frame", direction => {
+    expect(shiftWorkArea(area, direction / EDITOR_FPS, 10)).toStrictEqual({
+      workArea: {
+        inPoint: (area.inPoint * EDITOR_FPS + direction) / EDITOR_FPS,
+        outPoint: (area.outPoint * EDITOR_FPS + direction) / EDITOR_FPS,
+        loop: true,
+      },
+      shifted: true,
+    });
+  });
+
+  it.each([
+    [-1, frame / 2, 0],
+    [1, 4 - frame / 2, 4],
+  ])("clamps a %s-frame nudge and stops at the boundary", (direction, inPoint, clampedIn) => {
+    const current = { inPoint, outPoint: inPoint + 6, loop: true };
+    const delta = direction / EDITOR_FPS;
+    const result = shiftWorkArea(current, delta, 10);
+    expect(result).toMatchObject({ shifted: true, workArea: { outPoint: clampedIn + 6, loop: true } });
+    expect(result.workArea?.inPoint).toBeCloseTo(clampedIn, 12);
+    expect(shiftWorkArea(result.workArea, delta, 10)).toStrictEqual({
+      workArea: result.workArea, shifted: false, reason: "boundary",
+    });
+  });
+
+  it.each([-1, 1])("keeps a one-frame range on exact boundaries across repeated %s-frame nudges", direction => {
+    const startFrame = 2 * EDITOR_FPS;
+    let current: TimelineWorkArea | undefined = { inPoint: startFrame / EDITOR_FPS, outPoint: (startFrame + 1) / EDITOR_FPS };
+    for (let step = 1; step <= EDITOR_FPS; step++) {
+      const inFrame = startFrame + step * direction;
+      const result = shiftWorkArea(current, direction / EDITOR_FPS, 10);
+      expect(result).toStrictEqual({
+        workArea: { inPoint: inFrame / EDITOR_FPS, outPoint: (inFrame + 1) / EDITOR_FPS },
+        shifted: true,
+      });
+      current = result.workArea;
+    }
+  });
+
   it("preserves the exact shifted one-frame out point during normalization", () => {
     const { workArea } = shiftWorkArea({ inPoint: 1 / 30, outPoint: 2 / 30 }, 1, 10);
     const normalized = normalizeWorkArea(workArea, 10);

@@ -30,6 +30,8 @@ export interface EditorShortcutActions {
   markEntireTimeline?: () => void;
   shiftWorkAreaBackward?: () => void;
   shiftWorkAreaForward?: () => void;
+  nudgeWorkAreaFrameBackward?: () => void;
+  nudgeWorkAreaFrameForward?: () => void;
   moveWorkAreaToPlayhead?: () => void;
   toggleWorkAreaLoop?: () => void;
   playWorkAreaOrSelection?: () => void;
@@ -306,6 +308,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("markEntireTimeline", "タイムライン全体をイン／アウトに設定", ["0"], true, false, true),
     binding("shiftWorkAreaBackward", "イン／アウト範囲を1秒左へ移動", ["Home"], false, true, true),
     binding("shiftWorkAreaForward", "イン／アウト範囲を1秒右へ移動", ["End"], false, true, true),
+    binding("nudgeWorkAreaFrameBackward", "イン／アウト範囲を1フレーム左へ移動", ["Home"], true, false, true),
+    binding("nudgeWorkAreaFrameForward", "イン／アウト範囲を1フレーム右へ移動", ["End"], true, false, true),
     binding("moveWorkAreaToPlayhead", "イン／アウト範囲を再生位置へ移動", ["X"], false, false, true),
     binding("toggleWorkAreaLoop", "範囲ループ再生を切替", ["L"], false, true),
     binding("playWorkAreaOrSelection", "イン／アウトまたは選択クリップの先頭から再生", ["/"]),

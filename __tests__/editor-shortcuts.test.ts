@@ -664,6 +664,8 @@ const shortcuts = [
   ["markEntireTimeline", { key: "0", code: "Digit0", ctrlKey: true, altKey: true }],
   ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
   ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
+  ["nudgeWorkAreaFrameBackward", { key: "Home", metaKey: true, altKey: true }],
+  ["nudgeWorkAreaFrameForward", { key: "End", metaKey: true, altKey: true }],
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
   ["moveWorkAreaToPlayhead", { key: "≈", altKey: true }],
   ["copySelectedClips", { key: "c", metaKey: true }],
@@ -1767,6 +1769,42 @@ describe("extended editor shortcuts", () => {
     for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
     for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
     expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+    ["Linux", "ctrlKey"],
+  ])("keeps frame nudges distinct from the other Home and End shortcuts on %s", (platform, modifier) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const chords = [
+      ["jumpTimelineStart", { key: "Home" }],
+      ["jumpTimelineEnd", { key: "End" }],
+      ["selectFirstClip", { key: "Home", altKey: true }],
+      ["selectLastClip", { key: "End", altKey: true }],
+      ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
+      ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
+      ["nudgeWorkAreaFrameBackward", { key: "Home", [modifier]: true, altKey: true }],
+      ["nudgeWorkAreaFrameForward", { key: "End", [modifier]: true, altKey: true }],
+    ] as const;
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it("lists the frame nudges after the one-second shifts with both platform labels", () => {
+    const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback")?.items ?? [];
+    const shiftIndex = playback.findIndex(item => item.id === "shiftWorkAreaForward");
+    expect(shiftIndex).toBeGreaterThanOrEqual(0);
+    expect(playback[shiftIndex + 1]).toMatchObject({
+      id: "nudgeWorkAreaFrameBackward", label: "イン／アウト範囲を1フレーム左へ移動",
+      keysApple: ["⌘⌥Home"], keysOther: ["Ctrl+Alt+Home"],
+    });
+    expect(playback[shiftIndex + 2]).toMatchObject({
+      id: "nudgeWorkAreaFrameForward", label: "イン／アウト範囲を1フレーム右へ移動",
+      keysApple: ["⌘⌥End"], keysOther: ["Ctrl+Alt+End"],
+    });
   });
 
   it.each([
