@@ -4,6 +4,7 @@ import { editorReducer, MARKER_COLORS, type TimelineClip, type TimelineMarker, t
 import {
   addMarkersAtSelectedClips,
   appendMarker,
+  clearAllMarkers,
   cycleMarkerColorAtPlayhead,
   deleteMarkersInWorkArea,
   describeFlag,
@@ -666,6 +667,34 @@ describe("deleteMarkersInWorkArea", () => {
     expect(edited.currentProject?.workArea).toBe(workArea);
     expect(edited.past).toHaveLength(1);
     expect(editorReducer(edited, { type: "UNDO" }).currentProject).toBe(project);
+  });
+});
+
+describe("clearAllMarkers", () => {
+  it("clears all valid markers with a fresh array without changing the original", () => {
+    const stored = frozen([mk("late", 12), mk("first", 0)]);
+    const result = clearAllMarkers(stored);
+    expect(result).toEqual({ markers: [], removedCount: 2 });
+    expect(result.markers).not.toBe(stored);
+    expect(stored).toHaveLength(2);
+  });
+
+  it("counts each projectable occurrence and clears malformed entries alongside them", () => {
+    const shared = mk("same", 1);
+    const stored = Object.freeze([shared, null, { time: "1" }, { time: 1 }, shared, mk("same", 1)]);
+    expect(clearAllMarkers(stored)).toEqual({ markers: [], removedCount: 4 });
+  });
+
+  it("keeps the original reference for empty and wholly malformed arrays", () => {
+    for (const stored of [Object.freeze([]), Object.freeze([null, { time: "1" }, mk("bad", Infinity), mk("negative", -1)])]) {
+      const result = clearAllMarkers(stored);
+      expect(result.removedCount).toBe(0);
+      expect(result.markers).toBe(stored);
+    }
+  });
+
+  it.each([undefined, null, "markers", { markers: [] }])("returns empty markers for non-array input %j", stored => {
+    expect(clearAllMarkers(stored)).toEqual({ markers: [], removedCount: 0 });
   });
 });
 

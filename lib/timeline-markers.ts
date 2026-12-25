@@ -231,6 +231,12 @@ export function deleteMarkersInWorkArea(
   return result;
 }
 
+export function clearAllMarkers(current: unknown): { markers: TimelineMarker[]; removedCount: number } {
+  if (!Array.isArray(current)) return { markers: [], removedCount: 0 };
+  const removedCount = projectMarkers(current).length;
+  return { markers: removedCount === 0 ? current : [], removedCount };
+}
+
 export function findMarkerAtPlayhead(markers: unknown, currentTime: number, epsilon = 0.05): MarkerView | null {
   if (!Number.isFinite(currentTime) || currentTime < 0) return null;
 

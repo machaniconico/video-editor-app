@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { addMarkersAtSelectedClips, appendMarker, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { addMarkersAtSelectedClips, appendMarker, clearAllMarkers, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -1691,6 +1691,17 @@ export default function EditorScreen() {
     commitLiveEdit(current, { markers: result.markers });
     void Haptics.selectionAsync();
     showToast(`範囲内のマーカー${result.removedCount}件を削除しました`, "success");
+  };
+
+  const handleClearAllMarkers = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    const result = clearAllMarkers(current.markers);
+    if (result.removedCount === 0) return showToast("削除するマーカーがありません");
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(`全マーカー${result.removedCount}件を削除しました`, "success");
   };
 
   const handleCycleMarkerColorAtPlayhead = () => {
@@ -3569,6 +3580,7 @@ export default function EditorScreen() {
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     deleteMarkersInWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersInWorkArea,
     addMarkersAtSelectedClips: isFullscreenPreview ? undefined : handleAddMarkersAtSelectedClips,
+    clearAllMarkers: isFullscreenPreview ? undefined : handleClearAllMarkers,
     cycleMarkerColorAtPlayhead: isFullscreenPreview ? undefined : handleCycleMarkerColorAtPlayhead,
     nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),
     nudgeMarkerFrameForward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(nudgeFrameStepSec),

@@ -53,6 +53,9 @@ describe("filterShortcutGroups", () => {
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
     ["⌘⇧X", true, ["clearAllTransitions"]],
     ["Ctrl+Shift+X", false, ["clearAllTransitions"]],
+    ["全マーカーを一括削除", true, ["clearAllMarkers"]],
+    ["⌘⇧G", true, ["clearAllMarkers"]],
+    ["Ctrl+Shift+G", false, ["clearAllMarkers"]],
     ["+", true, ["zoomTimelineIn"]],
     ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
     ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
@@ -777,6 +780,8 @@ const shortcuts = [
   ["deleteMarkersInWorkArea", { key: "M", ctrlKey: true, altKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", metaKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", ctrlKey: true, shiftKey: true }],
+  ["clearAllMarkers", { key: "G", metaKey: true, shiftKey: true }],
+  ["clearAllMarkers", { key: "G", ctrlKey: true, shiftKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "h", altKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "˙", altKey: true }],
   ["nudgeMarkerFrameBackward", { key: "ArrowLeft", metaKey: true, altKey: true }],
@@ -2016,7 +2021,7 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", "©", "˝", { metaKey: true }],
     ["Win32", "g", "G", { ctrlKey: true }],
     ["Linux x86_64", "g", "G", { ctrlKey: true }],
-  ] as const)("keeps compound clip shortcuts distinct from other G shortcuts on %s",
+  ] as const)("keeps all G shortcuts distinct on %s",
     (platform, nestKey, unnestKey, modifier) => {
       const { actions, press, release } = setup({ platform });
       const run = vi.fn();
@@ -2026,6 +2031,7 @@ describe("extended editor shortcuts", () => {
         selectCompoundClips: () => run("select"),
         cyclePreviewGuide: () => run("guide"),
         goToTimecode: () => run("timecode"),
+        clearAllMarkers: () => run("clear markers"),
       });
 
       for (const chord of [
@@ -2042,7 +2048,9 @@ describe("extended editor shortcuts", () => {
       expect(press({ key: "g" }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: "g", ...modifier }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key: unnestKey, altKey: true, shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
-      expect(run.mock.calls).toEqual([["nest"], ["unnest"], ["guide"], ["timecode"], ["select"]]);
+      expect(press({ key: "G", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+      expect(press({ key: "G", shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+      expect(run.mock.calls).toEqual([["nest"], ["unnest"], ["guide"], ["timecode"], ["select"], ["clear markers"]]);
     },
   );
 
@@ -2677,13 +2685,17 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it("lists adding markers at selected clips after work-area marker deletion", () => {
+  it("lists adding markers at selected clips and clearing all markers after work-area marker deletion", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     const deleteIndex = editing?.items.findIndex(item => item.id === "deleteMarkersInWorkArea") ?? -1;
     expect(deleteIndex).toBeGreaterThanOrEqual(0);
     expect(editing?.items[deleteIndex + 1]).toMatchObject({
       id: "addMarkersAtSelectedClips", label: "選択クリップの先頭にマーカーを追加",
       keysApple: ["⌘⇧K"], keysOther: ["Ctrl+Shift+K"],
+    });
+    expect(editing?.items[deleteIndex + 2]).toMatchObject({
+      id: "clearAllMarkers", label: "全マーカーを一括削除",
+      keysApple: ["⌘⇧G"], keysOther: ["Ctrl+Shift+G"],
     });
   });
 
