@@ -26,7 +26,7 @@ import {
   clearAllClipEffects, clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
-  hasActiveTransform, selectClipsWithTransform,
+  clearAllClipTransforms, hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
   pruneSelection, selectClipsBeforePlayhead, selectClipsFromPlayhead, selectClipsInTimeRange, selectTrackClips,
   selectSpeedModifiedClips, selectTrackClipsInTimeRange, toggleClipSelection,
@@ -1053,6 +1053,58 @@ describe("selectClipsWithTransform", () => {
 
   it("returns an empty map when unlocked video clips have no active transform", () => {
     expect(selectClipsWithTransform([row("video", ...inactive), ...excludedTracks])).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipTransforms", () => {
+  const crop = { top: 1, right: 2, bottom: 3, left: 4 };
+  const cropped = clip("cropped", 0, { crop });
+  const inactive = clip("inactive", 0, { isFlippedH: false, keyframes: [], crop: { top: 0, right: 0, bottom: 0, left: 0 } });
+  const locked = { ...row("video", cropped, inactive, clip("locked-flip", 0, { isFlippedV: true })), id: "locked", isLocked: true };
+  const audio = { ...row("audio", cropped), isLocked: true };
+  const text = row("text" as TimelineTrack["type"], cropped);
+  const untouched = { ...row("video", inactive), id: "untouched" };
+
+  it("clears every active transform on unlocked video tracks and preserves other fields", () => {
+    const original = clip("detailed", 2, {
+      speed: 1.5, volume: 0.5, audioFadeIn: 0.25, note: "Review", labelColor: "#012AbC",
+      transition: { type: "fade", duration: 0.5 }, blendMode: "multiply", blur: DEFAULT_CLIP_BLUR,
+      masks: [{ id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false }],
+      volumeKeyframes: [{ time: 1, volume: 0.5, easing: "linear" }],
+    });
+    const transform: Partial<TimelineClip> = {
+      crop, isFlippedH: true, isFlippedV: true,
+      keyframes: [{ id: "scale", time: 1, property: "scale", value: 120, easing: "linear" }],
+    };
+    const detailed = { ...original, ...transform };
+    const primary = row("video", detailed, inactive);
+    const overlay = { ...row("video", cropped), id: "overlay" };
+    const rows = [primary, overlay, locked, audio, text, untouched];
+
+    const result = clearAllClipTransforms(rows);
+
+    expect(result).toMatchObject({ clearedCount: 2, skippedLockedCount: 2 });
+    expect(result.tracks).not.toBe(rows);
+    const [nextPrimary, nextOverlay, ...unchangedTracks] = result.tracks;
+    expect(nextPrimary).not.toBe(primary);
+    expect(nextOverlay).not.toBe(overlay);
+    expect(nextPrimary.clips).toStrictEqual([original, inactive]);
+    expect(nextOverlay.clips).toStrictEqual([clip("cropped")]);
+    expect(nextPrimary.clips[1]).toBe(inactive);
+    expect(nextPrimary.clips[0].masks).toBe(original.masks);
+    expect(nextPrimary.clips[0].volumeKeyframes).toBe(original.volumeKeyframes);
+    expect(detailed).toMatchObject(transform);
+    for (const [index, track] of unchangedTracks.entries()) expect(track).toBe(rows[index + 2]);
+  });
+
+  it.each([
+    { rows: [untouched, audio, text], skippedLockedCount: 0 },
+    { rows: [locked], skippedLockedCount: 2 },
+  ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipTransforms(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 

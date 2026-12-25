@@ -9,7 +9,7 @@ import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./cli
 import { sanitizeClipLabelColor, sanitizeClipNote } from "./clip-meta";
 import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
-import { hasResettableAttribute, supportsAttribute } from "./clip-attributes";
+import { hasResettableAttribute, resetClipAttributes, supportsAttribute } from "./clip-attributes";
 import {
   AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_DUCK_AMOUNT, matchAudioFinishingPreset, matchNoiseReductionProfile,
 } from "./audio-pro";
@@ -261,6 +261,29 @@ export function clearAllClipNotes(
 
 export function selectClipsWithTransform(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveTransform);
+}
+
+export function clearAllClipTransforms(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (track.type !== "video") return track;
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(hasActiveTransform).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!hasActiveTransform(clip)) return clip;
+      clearedCount++;
+      return resetClipAttributes(clip, ["transform"]);
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
 }
 
 export function hasActiveEffects(clip: TimelineClip): boolean {

@@ -736,6 +736,9 @@ const shortcuts = [
   ["clearAllClipEffects", { key: "b", metaKey: true, altKey: true }],
   ["clearAllClipEffects", { key: "∫", metaKey: true, altKey: true }],
   ["clearAllClipEffects", { key: "B", ctrlKey: true, altKey: true }],
+  ["clearAllClipTransforms", { key: "g", metaKey: true, altKey: true }],
+  ["clearAllClipTransforms", { key: "©", metaKey: true, altKey: true }],
+  ["clearAllClipTransforms", { key: "G", ctrlKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -1955,6 +1958,7 @@ describe("extended editor shortcuts", () => {
         toggleClipAudioFade: () => run("toggle fade"),
         enableAllClips: () => run("enable all clips"),
         selectDisabledClips: () => run("select disabled"),
+        clearAllClipTransforms: () => run("clear all transforms"),
       });
 
       expect(press({ key: "d", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
@@ -1973,6 +1977,15 @@ describe("extended editor shortcuts", () => {
       ]);
     },
   );
+
+  it("lists the transform reset after the effects reset on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const effectsIndex = items.findIndex(item => item.id === "clearAllClipEffects");
+    expect(items[effectsIndex + 1]).toMatchObject({
+      id: "clearAllClipTransforms", label: "全クリップの変形・クロップを一括リセット",
+      keysApple: ["⌘⌥G"], keysOther: ["Ctrl+Alt+G"], modifier: true, shift: false, alt: true,
+    });
+  });
 
   it("lists same-source clip selection right after same color label selection on both platforms", () => {
     const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
