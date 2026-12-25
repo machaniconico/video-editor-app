@@ -745,6 +745,8 @@ const shortcuts = [
   ["cycleSelectedClipAudioFadeDuration", { key: "F", ctrlKey: true, shiftKey: true }],
   ["toggleClipAutoDuck", { key: "∫", altKey: true }],
   ["toggleClipAutoDuck", { key: "b", altKey: true }],
+  ["cycleSelectedClipAutoDuckAmount", { key: "B", metaKey: true, shiftKey: true }],
+  ["cycleSelectedClipAutoDuckAmount", { key: "B", ctrlKey: true, shiftKey: true }],
   ["cycleSelectedClipBlendMode", { key: "ı", altKey: true, shiftKey: true }],
   ["cycleSelectedClipBlendMode", { key: "B", altKey: true, shiftKey: true }],
   ["toggleSelectedClipChromaKey", { key: "ø", altKey: true }],
@@ -3114,13 +3116,18 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", "∫", "ı"],
     ["Win32", "b", "B"],
     ["Linux", "b", "B"],
-  ])("keeps all four B shortcuts independent on %s", (platform, key, blendKey) => {
+  ])("keeps all B shortcuts independent on %s", (platform, key, blendKey) => {
     const { actions, press, release } = setup({ platform });
     const toggleClipAutoDuck = vi.fn();
+    const cycleSelectedClipAutoDuckAmount = vi.fn();
     const splitAllAtPlayhead = vi.fn();
     const toggleMusicPanel = vi.fn();
     const cycleSelectedClipBlendMode = vi.fn();
-    Object.assign(actions, { toggleClipAutoDuck, splitAllAtPlayhead, toggleMusicPanel, cycleSelectedClipBlendMode });
+    const selectClipsWithEffects = vi.fn();
+    Object.assign(actions, {
+      toggleClipAutoDuck, cycleSelectedClipAutoDuckAmount, splitAllAtPlayhead,
+      toggleMusicPanel, cycleSelectedClipBlendMode, selectClipsWithEffects,
+    });
 
     const blendChord = { key: blendKey, altKey: true, shiftKey: true };
     expect(press(blendChord).preventDefault).toHaveBeenCalledOnce();
@@ -3145,10 +3152,19 @@ describe("extended editor shortcuts", () => {
     release("b");
     expect(press({ key: "B", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     release("B");
+    const modifier = platform === "MacIntel" ? { metaKey: true } : { ctrlKey: true };
+    const cycleChord = { key: "B", shiftKey: true, ...modifier };
+    expect(cycleSelectedClipAutoDuckAmount).not.toHaveBeenCalled();
+    expect(press(cycleChord).preventDefault).toHaveBeenCalledOnce();
+    release("B");
+    expect(press({ ...cycleChord, key: blendKey, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    release(blendKey);
     expect(splitAllAtPlayhead).toHaveBeenCalledOnce();
     expect(toggleMusicPanel).toHaveBeenCalledOnce();
     expect(toggleClipAutoDuck).toHaveBeenCalledOnce();
+    expect(cycleSelectedClipAutoDuckAmount).toHaveBeenCalledOnce();
     expect(cycleSelectedClipBlendMode).toHaveBeenCalledOnce();
+    expect(selectClipsWithEffects).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -3419,6 +3435,12 @@ describe("extended editor shortcuts", () => {
     });
     expect(items.find(item => item.id === "toggleClipAutoDuck")).toMatchObject({
       label: "選択クリップのオートダッキングを切替", keysApple: ["⌥B"], keysOther: ["Alt+B"],
+    });
+    const toggleClipAutoDuckIndex = editing?.items.findIndex(item => item.id === "toggleClipAutoDuck") ?? -1;
+    expect(toggleClipAutoDuckIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[toggleClipAutoDuckIndex + 1]).toMatchObject({
+      id: "cycleSelectedClipAutoDuckAmount", label: "選択クリップのオートダッキング量を切替",
+      keysApple: ["⌘⇧B"], keysOther: ["Ctrl+Shift+B"],
     });
     expect(items.find(item => item.id === "cycleSelectedClipBlendMode")).toMatchObject({
       label: "選択クリップの合成モードを切替", keysApple: ["⌥⇧B"], keysOther: ["Alt+Shift+B"],

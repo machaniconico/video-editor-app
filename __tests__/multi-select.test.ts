@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { editorReducer, TRANSITION_PRESETS, type TimelineClip, type TimelineTrack, type VideoProject } from "../lib/editor-context";
-import { copyClipAttributes, pasteAttributesToTracks } from "../lib/clip-attributes";
+import * as clipAttributes from "../lib/clip-attributes";
 import { flattenCompoundClips } from "../lib/compound-clips";
 import { AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_AUDIO_EQ, matchAudioFinishingPreset } from "../lib/audio-pro";
 import { DEFAULT_CLIP_BLUR } from "../lib/blur-fx";
@@ -8,8 +8,8 @@ import { DEFAULT_BATCH_TRANSITION_DURATION } from "../lib/batch-transitions";
 import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
-  applyTrackSelection, AUDIO_FADE_DURATION_STEPS, batchAdjustTrackSelectionVolume,
-  batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionBlendMode, batchDeleteClips,
+  applyTrackSelection, AUDIO_FADE_DURATION_STEPS, AUTO_DUCK_AMOUNT_STEPS, batchAdjustTrackSelectionVolume,
+  batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
   batchCycleTrackSelectionTransitionDuration, batchCycleTrackSelectionTransitionType, TRANSITION_DURATION_STEPS,
@@ -1222,6 +1222,83 @@ describe("batch clip auto-duck", () => {
   });
 });
 
+describe("batch auto-duck amount cycle", () => {
+  it("enables ducking at 20 on video and audio clips and cycles through all steps", () => {
+    expect(AUTO_DUCK_AMOUNT_STEPS).toEqual([20, 50, 75]);
+    let rows = [
+      row("video", clip("video", 0, { autoDuck: false, autoDuckAmount: 75 })),
+      row("audio", clip("audio")),
+    ];
+    const selection = new Map([["video", ids("video")], ["audio", ids("audio")]]);
+
+    for (const amount of [20, 50, 75, 20]) {
+      const result = batchCycleTrackSelectionAutoDuckAmount(rows, selection);
+      expect(result).toMatchObject({ count: 2, amount, skippedLockedCount: 0, skippedUnsupportedCount: 0 });
+      for (const track of result.tracks) expect(track.clips[0]).toMatchObject({ autoDuck: true, autoDuckAmount: amount });
+      rows = result.tracks;
+    }
+  });
+
+  it.each([
+    [undefined, 75], [NaN, 75], [Infinity, 75], [-5, 20], [40, 50], [105, 20],
+  ])("cycles an enabled clip from %s to %s", (current, amount) => {
+    const rows = [row("audio", clip("audio", 0, { autoDuck: true, autoDuckAmount: current }))];
+    const result = batchCycleTrackSelectionAutoDuckAmount(rows, new Map([["audio", ids("audio")]]));
+    expect(result).toMatchObject({ count: 1, amount });
+    expect(result.tracks[0].clips[0]).toMatchObject({ autoDuck: true, autoDuckAmount: amount });
+  });
+
+  it("skips a selected compound clip on a video track and preserves the tracks reference", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const rows = [row("video", compound)];
+    const selection = new Map([["video", ids("group")]]);
+
+    const result = batchCycleTrackSelectionAutoDuckAmount(rows, selection);
+    expect(result).toMatchObject({ count: 0, skippedLockedCount: 0, skippedUnsupportedCount: 1 });
+    expect(result.tracks).toBe(rows);
+  });
+
+  it("uses the first editable selected clip in track and clip order and preserves matching references", () => {
+    const compound = clip("group", 0, { compound: { label: "group", clips: [clip("child")] } });
+    const first = clip("first", 0, { autoDuck: true, autoDuckAmount: 20 });
+    const matching = clip("matching", 0, { autoDuck: true, autoDuckAmount: 50 });
+    const rows = [row("video", compound, first, matching), row("audio", clip("audio"))];
+    const selection = new Map([["audio", ids("audio")], ["video", ids("matching", "first", "group")]]);
+
+    const result = batchCycleTrackSelectionAutoDuckAmount(rows, selection);
+    expect(result).toMatchObject({ count: 2, amount: 50, skippedUnsupportedCount: 1 });
+    expect(result.tracks[0].clips[0]).toBe(compound);
+    expect(result.tracks[0].clips[1]).toEqual({ ...first, autoDuckAmount: 50 });
+    expect(result.tracks[0].clips[2]).toBe(matching);
+    expect(result.tracks[1].clips[0]).toMatchObject({ autoDuck: true, autoDuckAmount: 50 });
+  });
+
+  it("counts locked clips before unsupported clips and preserves track identity when none can change", () => {
+    const rows = [
+      { ...row("bgm", clip("locked"), clip("also-locked")), id: "locked", isLocked: true },
+      row("bgm", clip("unsupported")),
+      row("audio", clip("editable")),
+    ];
+    const selection = new Map([["locked", ids("locked", "also-locked")], ["bgm", ids("unsupported")]]);
+    const support = vi.spyOn(clipAttributes, "supportsAttribute").mockImplementation(type => type !== "bgm");
+
+    try {
+      const skipped = batchCycleTrackSelectionAutoDuckAmount(rows, selection);
+      expect(skipped).toEqual({ tracks: rows, count: 0, skippedLockedCount: 2, skippedUnsupportedCount: 1 });
+      expect(skipped.tracks).toBe(rows);
+      expect(skipped).not.toHaveProperty("amount");
+
+      selection.set("audio", ids("editable"));
+      const result = batchCycleTrackSelectionAutoDuckAmount(rows, selection);
+      expect(result).toMatchObject({ count: 1, amount: 20, skippedLockedCount: 2, skippedUnsupportedCount: 1 });
+      expect(result.tracks[0]).toBe(rows[0]);
+      expect(result.tracks[1]).toBe(rows[1]);
+    } finally {
+      support.mockRestore();
+    }
+  });
+});
+
 describe("batch default transition toggle", () => {
   const defaultTransition = { type: "fade", duration: 0.5 } as const;
 
@@ -2210,9 +2287,9 @@ describe("batch edits", () => {
 
   it("scopes paste to selected tracks even when IDs repeat", () => {
     const rows = [row("video", clip("x")), row("audio", clip("x")), row("bgm", clip("y"))];
-    const copied = copyClipAttributes(clip("source", 0, { volume: 0, isFlippedH: true }));
+    const copied = clipAttributes.copyClipAttributes(clip("source", 0, { volume: 0, isFlippedH: true }));
     const result = applyTrackSelection(rows, new Map([["video", ids("x")], ["bgm", ids("y")]]),
-      (subset, selected) => pasteAttributesToTracks(subset, selected, copied, ["audio", "transform"]));
+      (subset, selected) => clipAttributes.pasteAttributesToTracks(subset, selected, copied, ["audio", "transform"]));
     expect(result.count).toBe(2);
     expect(result.tracks[0].clips[0].isFlippedH).toBe(true);
     expect(result.tracks[1]).toBe(rows[1]);

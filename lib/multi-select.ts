@@ -11,7 +11,7 @@ import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
 import { hasResettableAttribute, supportsAttribute } from "./clip-attributes";
 import {
-  AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, matchAudioFinishingPreset, matchNoiseReductionProfile,
+  AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_DUCK_AMOUNT, matchAudioFinishingPreset, matchNoiseReductionProfile,
 } from "./audio-pro";
 import { isMixerTrack } from "./audio-mixer";
 import { CHROMA_KEY_COLOR_PRESETS, DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "./chroma-key";
@@ -405,6 +405,55 @@ export function batchToggleTrackSelectionAutoDuck(
 } {
   const { nextValue: nextAutoDuck, ...result } = batchToggleTrackSelectionFlag(tracks, selection, "autoDuck", "audio");
   return { ...result, nextAutoDuck };
+}
+
+export const AUTO_DUCK_AMOUNT_STEPS = [20, 50, 75] as const;
+
+export function batchCycleTrackSelectionAutoDuckAmount(
+  tracks: Tracks, selection: TrackSelection,
+): {
+  tracks: TimelineTrack[];
+  count: number;
+  amount?: number;
+  skippedLockedCount: number;
+  skippedUnsupportedCount: number;
+} {
+  let referenceClip: TimelineClip | undefined;
+  let skippedLockedCount = 0;
+  let skippedUnsupportedCount = 0;
+
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    const supported = supportsAttribute(track.type, "audio");
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLockedCount++;
+      else if (!supported || isCompoundClip(clip)) skippedUnsupportedCount++;
+      else referenceClip ??= clip;
+    }
+  }
+
+  const skipped = { skippedLockedCount, skippedUnsupportedCount };
+  if (!referenceClip) return { tracks: tracks as TimelineTrack[], count: 0, ...skipped };
+
+  const [firstStep] = AUTO_DUCK_AMOUNT_STEPS;
+  let amount: number = firstStep;
+  if (referenceClip.autoDuck === true) {
+    const current = referenceClip.autoDuckAmount;
+    const normalized = typeof current === "number" && Number.isFinite(current)
+      ? Math.min(100, Math.max(0, current)) : DEFAULT_DUCK_AMOUNT;
+    amount = AUTO_DUCK_AMOUNT_STEPS.find(step => step > normalized) ?? firstStep;
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, amount, (clip, track) => {
+      if (!supportsAttribute(track.type, "audio") || isCompoundClip(clip)) return clip;
+      if (clip.autoDuck === true && clip.autoDuckAmount === amount) return clip;
+      return { ...clip, autoDuck: true, autoDuckAmount: amount };
+    }));
+  return { ...result, amount, ...skipped };
 }
 
 export function batchToggleTrackSelectionDefaultTransition(

@@ -33,7 +33,7 @@ import {
   batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
-  batchCycleTrackSelectionAudioFadeDuration,
+  batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount,
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
   batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
@@ -2946,6 +2946,33 @@ export default function EditorScreen() {
     showToast(`${prefix}オートダッキングを${result.nextAutoDuck ? "オン" : "オフ"}にしました`, "success");
   }
 
+  function handleCycleSelectedClipAutoDuckAmount() {
+    if (!activeSelection?.size) {
+      showToast("オートダッキングを変更するクリップを選択してください");
+      return;
+    }
+    const result = batchCycleTrackSelectionAutoDuckAmount(tracks, activeSelection);
+    const { count, amount, skippedLockedCount, skippedUnsupportedCount } = result;
+    if (!count) {
+      if (skippedLockedCount && skippedUnsupportedCount) {
+        showToast("ロック中のトラックと対象外のクリップは変更できません");
+      } else if (skippedLockedCount) {
+        showToast("ロック中のトラックのクリップは変更できません");
+      } else if (skippedUnsupportedCount) {
+        showToast("複合クリップや対象外トラックにはオートダッキングを設定できません");
+      } else {
+        showToast("オートダッキング量を変更できるクリップがありません");
+      }
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks
+      : batchCycleTrackSelectionAutoDuckAmount(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    const skippedCount = skippedLockedCount + skippedUnsupportedCount;
+    const skippedMessage = skippedCount ? `（${skippedCount}件スキップ）` : "";
+    showToast(`${count}件のオートダッキング量を${amount}%に切り替えました${skippedMessage}`, "success");
+  }
+
   function handleToggleClipReverse() {
     if (!activeSelection?.size) return;
     const targets = activeSelection;
@@ -3486,6 +3513,7 @@ export default function EditorScreen() {
     toggleClipAudioFade: !isFullscreenPreview && (selection?.size || selected) ? () => handleToggleAudioFade() : undefined,
     cycleSelectedClipAudioFadeDuration: isFullscreenPreview ? undefined : handleCycleSelectedClipAudioFadeDuration,
     toggleClipAutoDuck: !isFullscreenPreview && activeSelection?.size ? handleToggleClipAutoDuck : undefined,
+    cycleSelectedClipAutoDuckAmount: isFullscreenPreview ? undefined : handleCycleSelectedClipAutoDuckAmount,
     nudgeClipVolumeUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeCoarseUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_COARSE_STEP),

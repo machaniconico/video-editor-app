@@ -170,6 +170,7 @@ export interface EditorShortcutActions {
   toggleClipAudioFade?: () => void;
   cycleSelectedClipAudioFadeDuration?: () => void;
   toggleClipAutoDuck?: () => void;
+  cycleSelectedClipAutoDuckAmount?: () => void;
   cycleSelectedClipBlendMode?: () => void;
   toggleSelectedClipChromaKey?: () => void;
   cycleSelectedClipChromaKeyColor?: () => void;
@@ -415,6 +416,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("toggleClipAudioFade", "選択クリップの音声フェードを切替", ["D"], false, true),
     binding("cycleSelectedClipAudioFadeDuration", "選択クリップの音声フェード長を切替", ["F"], true, true),
     binding("toggleClipAutoDuck", "選択クリップのオートダッキングを切替", ["B"], false, false, true),
+    binding("cycleSelectedClipAutoDuckAmount", "選択クリップのオートダッキング量を切替", ["B"], true, true),
     binding("cycleSelectedClipBlendMode", "選択クリップの合成モードを切替", ["B"], false, true, true),
     binding("toggleSelectedClipChromaKey", "選択クリップのクロマキーを切替", ["O"], false, false, true),
     binding("cycleSelectedClipChromaKeyColor", "選択クリップのクロマキー色を切替", ["O"], false, true, true),
