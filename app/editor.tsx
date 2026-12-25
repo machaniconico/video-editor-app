@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { addMarkersAtSelectedClips, appendMarker, clearAllMarkers, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { addMarkersAtSelectedClips, addMarkersAtWorkArea, appendMarker, clearAllMarkers, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -2422,6 +2422,28 @@ export default function EditorScreen() {
       : `${result.addedCount}件のマーカーを追加しました`, "success");
   };
 
+  const handleAddMarkersAtWorkArea = () => {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲を設定してください");
+    const current = latestLocal.current;
+    if (!current) return;
+
+    const result = addMarkersAtWorkArea(current.markers, normalizedWorkArea, {
+      color: markerColor,
+      makeId: i => `mk_${Date.now()}_${i}`,
+    });
+    if (!result.addedCount) {
+      return result.skippedExistingCount
+        ? showToast("イン／アウト点にはすでにマーカーがあります", "info")
+        : showToast("イン／アウト範囲を設定してください");
+    }
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(result.skippedExistingCount
+      ? `${result.addedCount}件のマーカーを追加しました（既存${result.skippedExistingCount}件をスキップ）`
+      : `${result.addedCount}件のマーカーを追加しました`, "success");
+  };
+
   function handleCopySelectedClips() {
     const payload = copySelectedClips(tracks, activeSelection);
     if (!payload) {
@@ -3855,6 +3877,7 @@ export default function EditorScreen() {
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     deleteMarkersInWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersInWorkArea,
     addMarkersAtSelectedClips: isFullscreenPreview ? undefined : handleAddMarkersAtSelectedClips,
+    addMarkersAtWorkArea: isFullscreenPreview ? undefined : handleAddMarkersAtWorkArea,
     clearAllMarkers: isFullscreenPreview ? undefined : handleClearAllMarkers,
     cycleMarkerColorAtPlayhead: isFullscreenPreview ? undefined : handleCycleMarkerColorAtPlayhead,
     nudgeMarkerFrameBackward: isFullscreenPreview ? undefined : () => handleNudgeMarkerAtPlayhead(-nudgeFrameStepSec),

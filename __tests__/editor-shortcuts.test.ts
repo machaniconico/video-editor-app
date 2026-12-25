@@ -886,6 +886,9 @@ const shortcuts = [
   ["deleteMarkersInWorkArea", { key: "M", ctrlKey: true, altKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", metaKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", ctrlKey: true, shiftKey: true }],
+  ["addMarkersAtWorkArea", { key: "0", code: "Digit0", metaKey: true, altKey: true, shiftKey: true }],
+  ["addMarkersAtWorkArea", { key: "‚", code: "Digit0", metaKey: true, altKey: true, shiftKey: true }],
+  ["addMarkersAtWorkArea", { key: "0", code: "Digit0", ctrlKey: true, altKey: true, shiftKey: true }],
   ["clearAllMarkers", { key: "G", metaKey: true, shiftKey: true }],
   ["clearAllMarkers", { key: "G", ctrlKey: true, shiftKey: true }],
   ["cycleMarkerColorAtPlayhead", { key: "h", altKey: true }],
@@ -3025,7 +3028,7 @@ describe("extended editor shortcuts", () => {
     });
   });
 
-  it("lists adding markers at selected clips and clearing all markers after work-area marker deletion", () => {
+  it("lists the marker addition and clearing actions after work-area marker deletion", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     const deleteIndex = editing?.items.findIndex(item => item.id === "deleteMarkersInWorkArea") ?? -1;
     expect(deleteIndex).toBeGreaterThanOrEqual(0);
@@ -3034,6 +3037,10 @@ describe("extended editor shortcuts", () => {
       keysApple: ["⌘⇧K"], keysOther: ["Ctrl+Shift+K"],
     });
     expect(editing?.items[deleteIndex + 2]).toMatchObject({
+      id: "addMarkersAtWorkArea", label: "イン／アウト点にマーカーを追加",
+      keysApple: ["⌘⌥⇧0"], keysOther: ["Ctrl+Alt+Shift+0"],
+    });
+    expect(editing?.items[deleteIndex + 3]).toMatchObject({
       id: "clearAllMarkers", label: "全マーカーを一括削除",
       keysApple: ["⌘⇧G"], keysOther: ["Ctrl+Shift+G"],
     });
@@ -3435,7 +3442,7 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", "metaKey", "ctrlKey", "º", "‚"],
     ["Win32", "ctrlKey", "metaKey", "0", ")"],
     ["Linux", "ctrlKey", "metaKey", "0", ")"],
-  ] as const)("dispatches the four 0 shortcuts separately on %s", (platform, modifier, otherModifier, altKeyValue, shiftedKeyValue) => {
+  ] as const)("dispatches the 0 shortcuts separately on %s", (platform, modifier, otherModifier, altKeyValue, shiftedKeyValue) => {
     const { press, actions } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
@@ -3446,16 +3453,37 @@ describe("extended editor shortcuts", () => {
     });
     const altChord = { key: altKeyValue, code: "Digit0", altKey: true };
     const markChord = { ...altChord, [modifier]: true };
+    const addChord = { ...markChord, key: shiftedKeyValue, shiftKey: true };
     expect(press({ ...altChord, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
-    expect(press({ ...markChord, key: shiftedKeyValue, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press(addChord).preventDefault).not.toHaveBeenCalled();
+    Object.assign(actions, { addMarkersAtWorkArea: () => run("addMarkersAtWorkArea") });
+    expect(press(addChord).preventDefault).toHaveBeenCalledOnce();
     expect(press(markChord).preventDefault).toHaveBeenCalledOnce();
     expect(press(altChord).preventDefault).toHaveBeenCalledOnce();
     expect(press({ ...altChord, key: shiftedKeyValue, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(press({ key: "0", code: "Digit0" }).preventDefault).toHaveBeenCalledOnce();
     expect(run.mock.calls).toEqual([
-      ["markEntireTimeline"], ["clearClipLabelColor"], ["resetSelectedTrackPan"], ["resetTimelineZoom"],
+      ["addMarkersAtWorkArea"], ["markEntireTimeline"], ["clearClipLabelColor"], ["resetSelectedTrackPan"], ["resetTimelineZoom"],
     ]);
   });
+
+  it.each([["MacIntel", "metaKey"], ["Win32", "ctrlKey"], ["Linux", "ctrlKey"]] as const)(
+    "adds work-area markers with JIS Digit0 on %s and releases the key by code",
+    (platform, modifier) => {
+      const { press, actions, release } = setup({ platform });
+      const addMarkersAtWorkArea = vi.fn();
+      Object.assign(actions, { addMarkersAtWorkArea });
+      const chord = { key: "Unidentified", code: "Digit0", [modifier]: true, altKey: true, shiftKey: true };
+      const repeat = { ...chord, repeat: true };
+
+      expect(press({ ...chord, code: "Digit9" }).preventDefault).not.toHaveBeenCalled();
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key, chord.code);
+      expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+      expect(addMarkersAtWorkArea).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each([
     ["zoomTimelineIn", "タイムラインを拡大", ["=", "+"]],

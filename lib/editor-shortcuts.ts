@@ -148,6 +148,7 @@ export interface EditorShortcutActions {
   deleteMarkerAtPlayhead?: () => void;
   deleteMarkersInWorkArea?: () => void;
   addMarkersAtSelectedClips?: () => void;
+  addMarkersAtWorkArea?: () => void;
   clearAllMarkers?: () => void;
   cycleMarkerColorAtPlayhead?: () => void;
   nudgeMarkerFrameBackward?: () => void;
@@ -416,6 +417,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteMarkerAtPlayhead", "再生位置のマーカーを削除", ["M"], true, true),
     binding("deleteMarkersInWorkArea", "イン／アウト範囲内のマーカーを一括削除", ["M"], true, true, true),
     binding("addMarkersAtSelectedClips", "選択クリップの先頭にマーカーを追加", ["K"], true, true),
+    binding("addMarkersAtWorkArea", "イン／アウト点にマーカーを追加", ["0"], true, true, true),
     binding("clearAllMarkers", "全マーカーを一括削除", ["G"], true, true),
     binding("cycleMarkerColorAtPlayhead", "再生位置のマーカー色を切替", ["H"], false, false, true),
     binding("nudgeMarkerFrameBackward", "再生位置のマーカーを1フレーム左へ移動", ["ArrowLeft"], true, false, true),

@@ -1,5 +1,6 @@
-import { MARKER_COLORS, type TimelineMarker, type TimelineTrack } from "./editor-context";
+import { MARKER_COLORS, type TimelineMarker, type TimelineTrack, type TimelineWorkArea } from "./editor-context";
 import { sanitizeClipTiming } from "./timeline-seek";
+import { isEditableWorkArea } from "./work-area-edit";
 
 /**
  * Display and editing rules for timeline markers (pure, so they are testable without rendering).
@@ -128,14 +129,15 @@ export type AddMarkersAtSelectedClipsResult = {
   skippedExistingCount: number;
 };
 
+type AddMarkerOptions = { color?: string; epsilon?: number; makeId?: (index: number) => string };
+
 export function addMarkersAtSelectedClips(
   current: unknown,
   tracks: readonly TimelineTrack[],
   selection: ReadonlyMap<string, ReadonlySet<string>> | null | undefined,
-  options?: { color?: string; epsilon?: number; makeId?: (index: number) => string },
+  options?: AddMarkerOptions,
 ): AddMarkersAtSelectedClipsResult {
-  const original: TimelineMarker[] = Array.isArray(current) ? current : [];
-  if (!selection?.size) return { markers: original, addedCount: 0, skippedExistingCount: 0 };
+  if (!selection?.size) return addMarkersAtPoints(current, [], options);
 
   const starts: { time: number; name: string }[] = [];
   for (const track of tracks) {
@@ -149,6 +151,28 @@ export function addMarkersAtSelectedClips(
   }
   // Stable sort preserves track and clip order for ties.
   starts.sort((a, b) => a.time - b.time);
+  return addMarkersAtPoints(current, starts, options);
+}
+
+export function addMarkersAtWorkArea(
+  current: unknown,
+  workArea: TimelineWorkArea | null | undefined,
+  options?: AddMarkerOptions,
+): AddMarkersAtSelectedClipsResult {
+  if (!isEditableWorkArea(workArea) || workArea.inPoint < 0) return addMarkersAtPoints(current, [], options);
+  return addMarkersAtPoints(current, [
+    { time: workArea.inPoint, name: "イン点" },
+    { time: workArea.outPoint, name: "アウト点" },
+  ], options);
+}
+
+function addMarkersAtPoints(
+  current: unknown,
+  sortedPoints: readonly { time: number; name: string }[],
+  options?: AddMarkerOptions,
+): AddMarkersAtSelectedClipsResult {
+  const original: TimelineMarker[] = Array.isArray(current) ? current : [];
+  if (sortedPoints.length === 0) return { markers: original, addedCount: 0, skippedExistingCount: 0 };
 
   const { epsilon, color: requestedColor } = options ?? {};
   const margin = typeof epsilon === "number" && Number.isFinite(epsilon) && epsilon >= 0 ? epsilon : 0.05;
@@ -157,8 +181,8 @@ export function addMarkersAtSelectedClips(
   const added: TimelineMarker[] = [];
   let existingIndex = 0;
   let skippedExistingCount = 0;
-  for (const { time, name } of starts) {
-    // Earlier stored markers already outside the margin cannot match later starts.
+  for (const { time, name } of sortedPoints) {
+    // Earlier stored markers already outside the margin cannot match later points.
     while (existingIndex < existing.length && time - existing[existingIndex].time > margin) {
       existingIndex++;
     }

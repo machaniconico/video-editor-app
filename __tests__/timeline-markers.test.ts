@@ -3,6 +3,7 @@ import { collectSnapAnchors, snapClipGesture } from "../lib/timeline-snap";
 import { editorReducer, MARKER_COLORS, type TimelineClip, type TimelineMarker, type TimelineTrack, type VideoProject } from "../lib/editor-context";
 import {
   addMarkersAtSelectedClips,
+  addMarkersAtWorkArea,
   appendMarker,
   clearAllMarkers,
   cycleMarkerColorAtPlayhead,
@@ -262,6 +263,74 @@ describe("addMarkersAtSelectedClips", () => {
     });
     expect(addMarkersAtSelectedClips(malformed, tracks, new Map([["video", new Set(["clip"])]]), { makeId: () => "new" }))
       .toEqual({ markers: [{ id: "new", label: "clip", time: 2, color: "#FF3B30" }], addedCount: 1, skippedExistingCount: 0 });
+  });
+});
+
+describe("addMarkersAtWorkArea", () => {
+  const workArea = { inPoint: 0, outPoint: 5 };
+
+  it("adds labeled markers at both endpoints with the requested color and IDs", () => {
+    const stored = frozen([mk("inside", 2)]);
+    const result = addMarkersAtWorkArea(stored, workArea, { color: "#fff", makeId: i => `point-${i}` });
+
+    expect(result).toEqual({
+      markers: [
+        stored[0],
+        { id: "point-0", time: 0, label: "イン点", color: "#fff" },
+        { id: "point-1", time: 5, label: "アウト点", color: "#fff" },
+      ],
+      addedCount: 2,
+      skippedExistingCount: 0,
+    });
+    expect(result.markers[0]).toBe(stored[0]);
+  });
+
+  it.each([
+    [0.125, 5, "アウト点"],
+    [5.125, 0, "イン点"],
+  ])("skips the point near an existing marker at %s and adds the other point", (existing, time, label) => {
+    const stored = frozen([mk("existing", existing)]);
+    const result = addMarkersAtWorkArea(stored, workArea, { epsilon: 0.125, makeId: i => `point-${i}` });
+
+    expect(result).toEqual({
+      markers: [stored[0], { id: "point-0", time, label, color: "#FF3B30" }],
+      addedCount: 1,
+      skippedExistingCount: 1,
+    });
+  });
+
+  it("counts both existing points and preserves the original array", () => {
+    const stored = frozen([mk("out", 5), mk("in", 0)]);
+    const result = addMarkersAtWorkArea(stored, workArea);
+
+    expect(result).toEqual({ markers: stored, addedCount: 0, skippedExistingCount: 2 });
+    expect(result.markers).toBe(stored);
+  });
+
+  it("skips the out point when it is within epsilon of the added in point", () => {
+    const result = addMarkersAtWorkArea([], { inPoint: 0, outPoint: 0.04 });
+
+    expect(result).toEqual({
+      markers: [{ id: expect.stringMatching(/^mk_\d+_0$/), time: 0, label: "イン点", color: "#FF3B30" }],
+      addedCount: 1,
+      skippedExistingCount: 1,
+    });
+  });
+
+  it.each([
+    null, undefined,
+    { inPoint: 4, outPoint: 2 },
+    { inPoint: 2, outPoint: 2 },
+    { inPoint: 0, outPoint: 0.01 },
+    { inPoint: NaN, outPoint: 5 },
+    { inPoint: 0, outPoint: Infinity },
+    { inPoint: -1, outPoint: 5 },
+  ])("preserves the original array for an invalid or unset work area %j", area => {
+    const stored = frozen([mk("existing", 2)]);
+    const result = addMarkersAtWorkArea(stored, area);
+
+    expect(result).toEqual({ markers: stored, addedCount: 0, skippedExistingCount: 0 });
+    expect(result.markers).toBe(stored);
   });
 });
 
