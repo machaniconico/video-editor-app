@@ -15,7 +15,7 @@ import { ShortcutsHelpModal } from "@/components/editor/shortcuts-help-modal";
 import { ProjectStatsModal } from "@/components/editor/project-stats-modal";
 import { computeProjectStats } from "@/lib/project-stats";
 import { findAdjacentKeyframeTime, toggleClipTransformKeyframeAtPlayhead, toggleClipVolumeKeyframeAtPlayhead } from "@/lib/direct-keyframe-edit";
-import { addMarkersAtSelectedClips, addMarkersAtWorkArea, appendMarker, clearAllMarkers, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
+import { addMarkersAtSelectedClips, addMarkersAtWorkArea, appendMarker, clearAllMarkers, cycleMarkerColorAtPlayhead, deleteMarkersInWorkArea, deleteMarkersOutsideWorkArea, findAdjacentMarker, findMarkerAtPlayhead, nudgeMarkerAtPlayhead, projectMarkers, removeMarker } from "@/lib/timeline-markers";
 import { TimelineIndexModal } from "@/components/editor/timeline-index-modal";
 import { PasteAttributesModal } from "@/components/editor/paste-attributes-modal";
 import { ResetAttributesModal } from "@/components/editor/reset-attributes-modal";
@@ -1694,6 +1694,18 @@ export default function EditorScreen() {
     commitLiveEdit(current, { markers: result.markers });
     void Haptics.selectionAsync();
     showToast(`範囲内のマーカー${result.removedCount}件を削除しました`, "success");
+  };
+
+  const handleDeleteMarkersOutsideWorkArea = () => {
+    const current = latestLocal.current;
+    if (!current) return;
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    const result = deleteMarkersOutsideWorkArea(current.markers, normalizedWorkArea);
+    if (result.removedCount === 0) return showToast("イン／アウト範囲外にマーカーがありません");
+
+    commitLiveEdit(current, { markers: result.markers });
+    void Haptics.selectionAsync();
+    showToast(`範囲外のマーカーを${result.removedCount}件削除しました`, "success");
   };
 
   const handleClearAllMarkers = () => {
@@ -3878,6 +3890,7 @@ export default function EditorScreen() {
     addMarker: () => addMarker(true),
     deleteMarkerAtPlayhead: isFullscreenPreview ? undefined : handleDeleteMarkerAtPlayhead,
     deleteMarkersInWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersInWorkArea,
+    deleteMarkersOutsideWorkArea: isFullscreenPreview ? undefined : handleDeleteMarkersOutsideWorkArea,
     addMarkersAtSelectedClips: isFullscreenPreview ? undefined : handleAddMarkersAtSelectedClips,
     addMarkersAtWorkArea: isFullscreenPreview ? undefined : handleAddMarkersAtWorkArea,
     clearAllMarkers: isFullscreenPreview ? undefined : handleClearAllMarkers,

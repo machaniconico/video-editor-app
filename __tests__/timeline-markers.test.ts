@@ -8,6 +8,7 @@ import {
   clearAllMarkers,
   cycleMarkerColorAtPlayhead,
   deleteMarkersInWorkArea,
+  deleteMarkersOutsideWorkArea,
   describeFlag,
   filterMarkersByColor,
   filterMarkersInRange,
@@ -736,6 +737,46 @@ describe("deleteMarkersInWorkArea", () => {
     expect(edited.currentProject?.workArea).toBe(workArea);
     expect(edited.past).toHaveLength(1);
     expect(editorReducer(edited, { type: "UNDO" }).currentProject).toBe(project);
+  });
+});
+
+describe("deleteMarkersOutsideWorkArea", () => {
+  const area = { inPoint: 1, outPoint: 2 };
+
+  it("removes only markers outside the range, retaining boundaries and stored order", () => {
+    const before = mk("shared-id", 0);
+    const after = mk("after", 3);
+    const end = mk("end", 2);
+    const middle = mk("shared-id", 1.5);
+    const start = mk("start", 1);
+    const margin = mk("margin", 2 + 1e-6);
+    const malformed = mk("bad", NaN);
+    const retained = [end, middle, malformed, start, margin];
+    const stored = frozen([after, end, before, middle, malformed, start, before, margin]);
+
+    const result = deleteMarkersOutsideWorkArea(stored, area);
+    expect(result.removedCount).toBe(3);
+    expect(result.reason).toBeUndefined();
+    expect(result.markers).toHaveLength(retained.length);
+    retained.forEach((marker, index) => expect(result.markers[index]).toBe(marker));
+  });
+
+  it.each([null, undefined, { inPoint: 2, outPoint: 1 }, { inPoint: 1, outPoint: 1 },
+    { inPoint: -1, outPoint: 2 }, { inPoint: NaN, outPoint: 2 }, { inPoint: 1, outPoint: Infinity },
+  ])("preserves the original markers for invalid work area %j", workArea => {
+    for (const markers of [frozen([mk("outside", 3)]), frozen([])]) {
+      const result = deleteMarkersOutsideWorkArea(markers, workArea);
+      expect(result).toMatchObject({ removedCount: 0, reason: "no-work-area" });
+      expect(result.markers).toBe(markers);
+    }
+  });
+
+  it("preserves the original markers when all are inside or marker data is empty or non-array", () => {
+    for (const markers of [frozen([mk("start", 1), mk("middle", 1.5), mk("end", 2)]), frozen([]), {} as TimelineMarker[]]) {
+      const result = deleteMarkersOutsideWorkArea(markers, area);
+      expect(result).toMatchObject({ removedCount: 0, reason: "no-markers" });
+      expect(result.markers).toBe(markers);
+    }
   });
 });
 

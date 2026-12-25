@@ -30,7 +30,7 @@ describe("filterShortcutGroups", () => {
   );
 
   it("can combine a category, Japanese label, and key alias", () => {
-    expect(matchingIds("履歴 削除 Shift Backspace")).toEqual(["deleteSelectedTrack", "rippleDeleteSelected"]);
+    expect(matchingIds("履歴 削除 Shift Backspace")).toEqual(["deleteSelectedTrack", "deleteMarkersOutsideWorkArea", "rippleDeleteSelected"]);
   });
 
   it.each([
@@ -46,9 +46,9 @@ describe("filterShortcutGroups", () => {
     ["⌥+R", true, ["resetClipSpeed", "resetAllTrackMixers"]],
     ["⌘+⌥+R", true, ["resetAllTrackMixers"]],
     ["Ctrl+Alt+R", false, ["resetAllTrackMixers"]],
-    ["⇧Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
-    ["⇧+Backspace", true, ["deleteSelectedTrack", "rippleDeleteSelected"]],
-    ["⌥⇧Backspace", true, ["deleteSelectedTrack"]],
+    ["⇧Backspace", true, ["deleteSelectedTrack", "deleteMarkersOutsideWorkArea", "rippleDeleteSelected"]],
+    ["⇧+Backspace", true, ["deleteSelectedTrack", "deleteMarkersOutsideWorkArea", "rippleDeleteSelected"]],
+    ["⌥⇧Backspace", true, ["deleteSelectedTrack", "deleteMarkersOutsideWorkArea"]],
     ["⌘+⌥+X", true, ["resetClipAttributes"]],
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
     ["⌘+⌥+⇧+X", true, ["clearAllClipAttributes"]],
@@ -89,8 +89,8 @@ describe("filterShortcutGroups", () => {
     ["Cmd+Shift+O", true, ["resetClipCrop"]],
     ["Ctrl+Shift+O", false, ["resetClipCrop"]],
     ["+", true, ["zoomTimelineIn"]],
-    ["Shift+Backspace", false, ["deleteSelectedTrack", "rippleDeleteSelected"]],
-    ["Alt+Shift+Backspace", false, ["deleteSelectedTrack"]],
+    ["Shift+Backspace", false, ["deleteSelectedTrack", "deleteMarkersOutsideWorkArea", "rippleDeleteSelected"]],
+    ["Alt+Shift+Backspace", false, ["deleteSelectedTrack", "deleteMarkersOutsideWorkArea"]],
     ["⌥⇧O", true, ["selectClipsWithMasks", "cycleSelectedClipChromaKeyColor"]],
     ["Alt+Shift+O", false, ["selectClipsWithMasks", "cycleSelectedClipChromaKeyColor"]],
     ["⌘⌥⇧O", true, ["selectClipsWithMasks"]],
@@ -886,6 +886,8 @@ const shortcuts = [
   ["deleteMarkersInWorkArea", { key: "Â", metaKey: true, altKey: true, shiftKey: true }],
   ["deleteMarkersInWorkArea", { key: "M", metaKey: true, altKey: true, shiftKey: true }],
   ["deleteMarkersInWorkArea", { key: "M", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["deleteMarkersOutsideWorkArea", { key: "Backspace", metaKey: true, altKey: true, shiftKey: true }],
+  ["deleteMarkersOutsideWorkArea", { key: "Backspace", ctrlKey: true, altKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", metaKey: true, shiftKey: true }],
   ["addMarkersAtSelectedClips", { key: "K", ctrlKey: true, shiftKey: true }],
   ["addMarkersAtWorkArea", { key: "0", code: "Digit0", metaKey: true, altKey: true, shiftKey: true }],
@@ -3071,17 +3073,43 @@ describe("extended editor shortcuts", () => {
     const deleteIndex = editing?.items.findIndex(item => item.id === "deleteMarkersInWorkArea") ?? -1;
     expect(deleteIndex).toBeGreaterThanOrEqual(0);
     expect(editing?.items[deleteIndex + 1]).toMatchObject({
+      id: "deleteMarkersOutsideWorkArea", label: "イン／アウト範囲外のマーカーを一括削除",
+      keysApple: ["⌘⌥⇧Backspace"], keysOther: ["Ctrl+Alt+Shift+Backspace"],
+    });
+    expect(editing?.items[deleteIndex + 2]).toMatchObject({
       id: "addMarkersAtSelectedClips", label: "選択クリップの先頭にマーカーを追加",
       keysApple: ["⌘⇧K"], keysOther: ["Ctrl+Shift+K"],
     });
-    expect(editing?.items[deleteIndex + 2]).toMatchObject({
+    expect(editing?.items[deleteIndex + 3]).toMatchObject({
       id: "addMarkersAtWorkArea", label: "イン／アウト点にマーカーを追加",
       keysApple: ["⌘⌥⇧0"], keysOther: ["Ctrl+Alt+Shift+0"],
     });
-    expect(editing?.items[deleteIndex + 3]).toMatchObject({
+    expect(editing?.items[deleteIndex + 4]).toMatchObject({
       id: "clearAllMarkers", label: "全マーカーを一括削除",
       keysApple: ["⌘⇧G"], keysOther: ["Ctrl+Shift+G"],
     });
+  });
+
+  it.each([
+    ["MacIntel", { metaKey: true }], ["Win32", { ctrlKey: true }], ["Linux", { ctrlKey: true }],
+  ] as const)("keeps outside marker deletion distinct from other Backspace shortcuts on %s", (platform, modifier) => {
+    const { actions, press, release } = setup({ platform });
+    const key = "Backspace";
+    const chords = [
+      ["deleteSelected", {}],
+      ["rippleDeleteSelected", { shiftKey: true }],
+      ["closeAllGaps", { altKey: true }],
+      ["deleteSelectedTrack", { altKey: true, shiftKey: true }],
+      ["cleanEmptyTracks", { ...modifier, altKey: true }],
+      ["deleteMarkersOutsideWorkArea", { ...modifier, altKey: true, shiftKey: true }],
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) {
+      expect(press({ key, ...chord }).preventDefault).toHaveBeenCalledOnce();
+      release(key);
+    }
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
   });
 
   it.each([

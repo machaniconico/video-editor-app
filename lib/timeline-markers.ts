@@ -242,6 +242,21 @@ export function deleteMarkersInWorkArea(
   markers: TimelineMarker[],
   workArea: { inPoint: number; outPoint: number } | null | undefined,
 ): DeleteMarkersInWorkAreaResult {
+  return deleteMarkersRelativeToWorkArea(markers, workArea, "inside");
+}
+
+export function deleteMarkersOutsideWorkArea(
+  markers: TimelineMarker[],
+  workArea: { inPoint: number; outPoint: number } | null | undefined,
+): DeleteMarkersInWorkAreaResult {
+  return deleteMarkersRelativeToWorkArea(markers, workArea, "outside");
+}
+
+function deleteMarkersRelativeToWorkArea(
+  markers: TimelineMarker[],
+  workArea: { inPoint: number; outPoint: number } | null | undefined,
+  region: "inside" | "outside",
+): DeleteMarkersInWorkAreaResult {
   if (!workArea || !Number.isFinite(workArea.inPoint) || !Number.isFinite(workArea.outPoint) ||
       workArea.inPoint < 0 || workArea.outPoint <= workArea.inPoint) {
     return { markers, removedCount: 0, reason: "no-work-area" };
@@ -249,8 +264,14 @@ export function deleteMarkersInWorkArea(
   if (!Array.isArray(markers) || markers.length === 0) {
     return { markers, removedCount: 0, reason: "no-markers" };
   }
-  const targets = filterMarkersInRange(projectMarkers(markers), workArea.inPoint, workArea.outPoint);
-  const result = removeMarkersByTargets(markers, targets.map(view => view.source));
+  const projected = projectMarkers(markers);
+  const insideTargets = filterMarkersInRange(projected, workArea.inPoint, workArea.outPoint).map(view => view.source);
+  let targets = insideTargets;
+  if (region === "outside") {
+    const insideSources = new Set(insideTargets);
+    targets = projected.filter(view => !insideSources.has(view.source)).map(view => view.source);
+  }
+  const result = removeMarkersByTargets(markers, targets);
   if (result.removedCount === 0) return { markers, removedCount: 0, reason: "no-markers" };
   return result;
 }
