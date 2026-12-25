@@ -23,7 +23,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  clearAllClipKeyframes, clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
+  clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
@@ -479,6 +479,71 @@ describe("selectClipsWithMasks", () => {
 
   it("returns an empty map when no unlocked video clip has a mask", () => {
     expect(selectClipsWithMasks([row("video", empty, plain), audio, bgm, locked])).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipMasks", () => {
+  const mask = { id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false } as const;
+  const masks = [mask, { ...mask, id: "second-mask" }];
+  const masked = clip("masked", 0, { masks });
+  const plain = clip("plain");
+  const empty = clip("empty", 0, { masks: [] });
+  const audio = row("audio", masked);
+  const lockedAudio = { ...audio, id: "locked-audio", isLocked: true };
+  const lockedVideo = { ...row("video", masked, plain, empty), id: "locked-video", isLocked: true };
+
+  it("clears masks across unlocked video tracks while preserving other clip data", () => {
+    const detailed = clip("detailed", 1, {
+      keyframes: [{ id: "scale", time: 1, property: "scale", value: 120, easing: "linear" }],
+      crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      isFlippedH: true, isFlippedV: true, blendMode: "multiply",
+      chromaKey: { ...DEFAULT_CHROMA_KEY, enabled: true },
+      blur: { ...DEFAULT_CLIP_BLUR, intensity: 1 },
+      note: "Review", labelColor: "#012AbC",
+    });
+    const maskedDetailed = { ...detailed, masks };
+    const primary = row("video", maskedDetailed, plain, empty);
+    const overlay = { ...row("video", masked), id: "overlay" };
+    const untouched = { ...row("video", plain, empty), id: "untouched" };
+    const rows = [primary, overlay, untouched, audio];
+
+    const result = clearAllClipMasks(rows);
+
+    expect(result).toMatchObject({ clearedCount: 2, skippedLockedCount: 0 });
+    expect(result.tracks).not.toBe(rows);
+    const [nextPrimary, nextOverlay, nextUntouched, nextAudio] = result.tracks;
+    expect(nextPrimary).not.toBe(primary);
+    expect(nextOverlay).not.toBe(overlay);
+    const [cleared, keptPlain, keptEmpty] = nextPrimary.clips;
+    expect(cleared).not.toBe(maskedDetailed);
+    expect(cleared).toStrictEqual(detailed);
+    expect(cleared.keyframes).toBe(detailed.keyframes);
+    expect(maskedDetailed.masks).toBe(masks);
+    expect(nextOverlay.clips[0]).toStrictEqual(clip("masked"));
+    expect(keptPlain).toBe(plain);
+    expect(keptEmpty).toBe(empty);
+    expect(nextUntouched).toBe(untouched);
+    expect(nextAudio).toBe(audio);
+    expect(selectClipsWithMasks(result.tracks).size).toBe(0);
+  });
+
+  it("counts each masked clip on a locked video track once and ignores locked audio", () => {
+    const result = clearAllClipMasks([row("video", masked), lockedVideo, lockedAudio]);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks[1]).toBe(lockedVideo);
+    expect(result.tracks[2]).toBe(lockedAudio);
+    expect(selectClipsWithMasks(result.tracks).size).toBe(0);
+  });
+
+  it.each([
+    { rows: [row("video", plain, empty)], skippedLockedCount: 0 },
+    { rows: [row("video", plain, empty), lockedVideo, lockedAudio], skippedLockedCount: 1 },
+  ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipMasks(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 

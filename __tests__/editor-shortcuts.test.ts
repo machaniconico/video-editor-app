@@ -72,6 +72,10 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥K", true, ["clearAllClipKeyframes"]],
     ["Cmd+Alt+K", true, ["clearAllClipKeyframes"]],
     ["Ctrl+Alt+K", false, ["clearAllClipKeyframes"]],
+    ["全クリップのマスクを一括解除", true, ["clearAllClipMasks"]],
+    ["⌘⌥O", true, ["clearAllClipMasks"]],
+    ["Cmd+Alt+O", true, ["clearAllClipMasks"]],
+    ["Ctrl+Alt+O", false, ["clearAllClipMasks"]],
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
@@ -722,6 +726,9 @@ const shortcuts = [
   ["clearAllClipKeyframes", { key: "k", metaKey: true, altKey: true }],
   ["clearAllClipKeyframes", { key: "˚", metaKey: true, altKey: true }],
   ["clearAllClipKeyframes", { key: "K", ctrlKey: true, altKey: true }],
+  ["clearAllClipMasks", { key: "o", metaKey: true, altKey: true }],
+  ["clearAllClipMasks", { key: "ø", metaKey: true, altKey: true }],
+  ["clearAllClipMasks", { key: "O", ctrlKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -1518,9 +1525,10 @@ describe("extended editor shortcuts", () => {
 
   it.each([
     ["MacIntel", "ø", "Ø", { metaKey: true }],
+    ["MacIntel", "o", "O", { metaKey: true }],
     ["Win32", "o", "O", { ctrlKey: true }],
     ["Linux", "o", "O", { ctrlKey: true }],
-  ] as const)("keeps all O shortcuts distinct on %s", (platform, optionO, optionShiftO, modifier) => {
+  ] as const)("keeps all O shortcuts distinct on %s (%s/%s)", (platform, optionO, optionShiftO, modifier) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
@@ -1529,6 +1537,7 @@ describe("extended editor shortcuts", () => {
       toggleSelectedClipChromaKey: () => run("toggle"),
       cycleSelectedClipChromaKeyColor: () => run("cycle"),
       selectClipsWithMasks: () => run("masks"),
+      clearAllClipMasks: () => run("clear masks"),
       resetClipCrop: () => run("crop"),
     });
 
@@ -1545,9 +1554,11 @@ describe("extended editor shortcuts", () => {
     release(optionShiftO);
     expect(press({ ...chord, ...modifier }).preventDefault).toHaveBeenCalledOnce();
     release(optionShiftO);
+    expect(press({ key: optionO, altKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
+    release(optionO);
     expect(press({ key: "O", shiftKey: true, ...modifier }).preventDefault).toHaveBeenCalledOnce();
     release("O");
-    expect(run.mock.calls.flat()).toEqual(["mark", "jump", "toggle", "cycle", "cycle", "masks", "crop"]);
+    expect(run.mock.calls.flat()).toEqual(["mark", "jump", "toggle", "cycle", "cycle", "masks", "clear masks", "crop"]);
   });
 
   it.each([
@@ -3611,6 +3622,10 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[enableAllClipsIndex + 5]).toMatchObject({
       id: "clearAllClipKeyframes", label: "全クリップのキーフレームを一括解除",
       keysApple: ["⌘⌥K"], keysOther: ["Ctrl+Alt+K"],
+    });
+    expect(editing?.items[enableAllClipsIndex + 6]).toMatchObject({
+      id: "clearAllClipMasks", label: "全クリップのマスクを一括解除",
+      keysApple: ["⌘⌥O"], keysOther: ["Ctrl+Alt+O"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

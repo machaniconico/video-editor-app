@@ -170,6 +170,31 @@ export function selectClipsWithMasks(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(track => track.type === "video"), hasActiveMasks);
 }
 
+export function clearAllClipMasks(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (track.type !== "video") return track;
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(hasActiveMasks).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!hasActiveMasks(clip)) return clip;
+      const next = { ...clip };
+      delete next.masks;
+      clearedCount++;
+      return next;
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
+}
+
 export function selectClipsWithAudioProcessing(tracks: Tracks): Map<string, Set<string>> {
   return collectSelection(tracks.filter(isMixerTrack), hasActiveAudioProcessing);
 }

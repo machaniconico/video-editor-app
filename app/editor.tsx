@@ -42,7 +42,7 @@ import {
   hasSpeedModification, selectSpeedModifiedClips,
   clearAllClipKeyframes, hasActiveKeyframes, selectClipsWithKeyframes, selectCompoundClips,
   hasActiveEffects, selectClipsWithEffects,
-  hasActiveMasks, selectClipsWithMasks,
+  clearAllClipMasks, hasActiveMasks, selectClipsWithMasks,
   hasActiveAudioProcessing, selectClipsWithAudioProcessing,
   clearAllClipNotes, hasClipNote, selectClipsWithNotes,
   hasActiveTransform, selectClipsWithTransform,
@@ -3251,6 +3251,18 @@ export default function EditorScreen() {
     showToast(`${result.clearedCount}件のクリップのキーフレームを解除しました${note}`, "success");
   }
 
+  function handleClearAllClipMasks() {
+    const result = clearAllClipMasks(tracks);
+    if (result.clearedCount === 0) {
+      showToast(result.skippedLockedCount > 0 ? "ロック中のトラックのクリップは変更できません" : "マスク付きクリップはありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : clearAllClipMasks(prev).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLockedCount ? `（ロック中${result.skippedLockedCount}件をスキップ）` : "";
+    showToast(`${result.clearedCount}件のクリップのマスクを解除しました${note}`, "success");
+  }
+
   function handleAddTrack(type: "video" | "audio") {
     const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
     const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
@@ -3546,6 +3558,7 @@ export default function EditorScreen() {
     clearAllClipLabelColors: isFullscreenPreview ? undefined : handleClearAllClipLabelColors,
     clearAllClipNotes: isFullscreenPreview ? undefined : handleClearAllClipNotes,
     clearAllClipKeyframes: isFullscreenPreview ? undefined : handleClearAllClipKeyframes,
+    clearAllClipMasks: isFullscreenPreview ? undefined : handleClearAllClipMasks,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,
