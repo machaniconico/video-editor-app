@@ -179,6 +179,7 @@ export interface EditorShortcutActions {
   swapClipNext?: () => void;
   alignClipStartToPlayhead?: () => void;
   alignClipEndToPlayhead?: () => void;
+  alignClipMidpointToPlayhead?: () => void;
   slipClipFrameBackward?: () => void;
   slipClipFrameForward?: () => void;
   slipClipCoarseBackward?: () => void;
@@ -458,6 +459,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("swapClipNext", "選択クリップを次のクリップと入替", ["."], false, false, true),
     binding("alignClipStartToPlayhead", "選択クリップの先頭を再生位置へ", ["["]),
     binding("alignClipEndToPlayhead", "選択クリップの末尾を再生位置へ", ["]"]),
+    binding("alignClipMidpointToPlayhead", "選択クリップの中央を再生位置へ", ["H"], false, true, true),
     binding("slipClipFrameBackward", "選択クリップを1フレーム前へスリップ", ["["], false, false, true),
     binding("slipClipFrameForward", "選択クリップを1フレーム後へスリップ", ["]"], false, false, true),
     binding("slipClipCoarseBackward", "選択クリップを0.5秒前へスリップ", ["["], false, true, true),

@@ -1938,7 +1938,10 @@ export default function EditorScreen() {
       }
     }
     setTracks(prev => prev === tracks ? result.tracks : apply(prev).tracks, "separate");
-    showToast(edge === "start" ? `クリップ先頭を ${result.nextOffset.toFixed(2)}s へ揃えました` : "クリップ末尾を再生位置へ揃えました", "success");
+    const message = edge === "start"
+      ? `クリップ先頭を ${result.nextOffset.toFixed(2)}s へ揃えました`
+      : edge === "center" ? "クリップ中央を再生位置へ揃えました" : "クリップ末尾を再生位置へ揃えました";
+    showToast(message, "success");
   };
   const handleSwapClip = (direction: ClipSwapDirection) => {
     if (!selected) return;
@@ -3872,6 +3875,7 @@ export default function EditorScreen() {
     swapClipNext: !isFullscreenPreview && selected ? () => handleSwapClip("next") : undefined,
     alignClipStartToPlayhead: selected ? () => handleAlignClipToPlayhead("start") : undefined,
     alignClipEndToPlayhead: selected ? () => handleAlignClipToPlayhead("end") : undefined,
+    alignClipMidpointToPlayhead: selected ? () => handleAlignClipToPlayhead("center") : undefined,
     slipClipFrameBackward: isFullscreenPreview ? undefined : () => handleSlipClip(-nudgeFrameStepSec),
     slipClipFrameForward: isFullscreenPreview ? undefined : () => handleSlipClip(nudgeFrameStepSec),
     slipClipCoarseBackward: isFullscreenPreview ? undefined : () => handleSlipClip(-SLIP_STEP_SECONDS),

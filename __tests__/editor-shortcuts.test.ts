@@ -28,6 +28,15 @@ describe("filterShortcutGroups", () => {
     expect(matchingIds("Alt+Shift+W", false)).toEqual(["jumpWorkAreaMidpoint"]);
   });
 
+  it.each([["⌥⇧H", true], ["Alt+Shift+H", false]] as const)(
+    "finds the clip midpoint binding by label and %s",
+    (chord, isApple) => {
+      const label = "選択クリップの中央を再生位置へ";
+      expect(matchingIds(label)).toEqual(["alignClipMidpointToPlayhead"]);
+      expect(matchingIds(chord, isApple)).toContain("alignClipMidpointToPlayhead");
+    },
+  );
+
   it.each(["履歴 トラック 削除", "　履歴　トラック　削除　", "削除 履歴 トラック"])(
     "matches every token across the title and action label for %j",
     query => {
@@ -984,6 +993,7 @@ const shortcuts = [
   ["swapClipNext", { key: ".", altKey: true }],
   ["alignClipStartToPlayhead", { key: "[" }],
   ["alignClipEndToPlayhead", { key: "]" }],
+  ["alignClipMidpointToPlayhead", { key: "H", altKey: true, shiftKey: true }],
   ["slipClipFrameBackward", { key: "[", altKey: true }],
   ["slipClipFrameForward", { key: "]", altKey: true }],
   ["slipClipCoarseBackward", { key: "[", altKey: true, shiftKey: true }],
@@ -2083,26 +2093,40 @@ describe("extended editor shortcuts", () => {
     ["MacIntel", { metaKey: true }, "˙", ["H", "Ó"]],
     ["Win32", { ctrlKey: true }, "h", ["H"]],
     ["Linux", { ctrlKey: true }, "h", ["H"]],
-  ] as const)("keeps locking other tracks distinct from other H shortcuts on %s", (platform, modifier, alt, lockKeys) => {
+  ] as const)("keeps clip midpoint alignment distinct from other H shortcuts on %s", (platform, modifier, alt, shiftedKeys) => {
     const { actions, press } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
       toggleClipFlipH: () => run("toggleClipFlipH"),
       toggleClipFlipV: () => run("toggleClipFlipV"),
       cycleMarkerColorAtPlayhead: () => run("cycleMarkerColorAtPlayhead"),
+      alignClipMidpointToPlayhead: () => run("alignClipMidpointToPlayhead"),
       toggleLockOtherTracks: () => run("toggleLockOtherTracks"),
     });
 
     expect(press({ key: "h" }).preventDefault).toHaveBeenCalledOnce();
     expect(press({ key: "H", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     expect(press({ key: alt, altKey: true }).preventDefault).toHaveBeenCalledOnce();
-    for (const key of lockKeys) {
+    for (const key of shiftedKeys) {
+      expect(press({ key, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
       expect(press({ key, ...modifier, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
     }
     expect(run.mock.calls).toEqual([
       ["toggleClipFlipH"], ["toggleClipFlipV"], ["cycleMarkerColorAtPlayhead"],
-      ...lockKeys.map(() => ["toggleLockOtherTracks"]),
+      ...shiftedKeys.flatMap(() => [["alignClipMidpointToPlayhead"], ["toggleLockOtherTracks"]]),
     ]);
+  });
+
+  it.each(["Ó", "H"])("releases Apple clip midpoint repeat ownership when keyup reports %s", releaseKey => {
+    const { actions, press, release } = setup();
+    const alignClipMidpointToPlayhead = vi.fn();
+    Object.assign(actions, { alignClipMidpointToPlayhead });
+    const chord = { key: "Ó", altKey: true, shiftKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(release(releaseKey).preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(alignClipMidpointToPlayhead).toHaveBeenCalledOnce();
   });
 
   it("lists the lock-other-tracks shortcut after hide-other-video with both platform labels", () => {

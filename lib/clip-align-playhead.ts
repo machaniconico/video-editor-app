@@ -3,7 +3,7 @@ import { clipEndTime, sanitizeClipTiming } from "./timeline-seek";
 import { resolveSelectedClip } from "./timeline-slip";
 import { isTrackLocked } from "./track-lock";
 
-export type ClipAlignEdge = "start" | "end";
+export type ClipAlignEdge = "start" | "center" | "end";
 export type ClipAlignBlockReason = "not-found" | "locked" | "invalid-time" | "before-start" | "already-aligned" | "overlap";
 export type ClipAlignResult = {
   tracks: TimelineTrack[];
@@ -27,7 +27,7 @@ export function alignClipToPlayhead(
   const currentStart = sanitizeClipTiming(clip).timelineOffset;
   const currentEnd = clipEndTime(clip);
   const duration = Math.max(0, currentEnd - currentStart);
-  const rawTarget = edge === "start" ? playheadTime : playheadTime - duration;
+  const rawTarget = edge === "start" ? playheadTime : edge === "center" ? playheadTime - duration / 2 : playheadTime - duration;
   if (rawTarget < -1e-4) return blocked("before-start");
   const nextOffset = Math.max(0, Math.round(rawTarget * 1000) / 1000);
   if (!Number.isFinite(nextOffset)) return blocked("invalid-time");

@@ -34,12 +34,32 @@ describe("alignClipToPlayhead", () => {
     expect(result.tracks[0].clips).toEqual([{ ...selected, timelineOffset: nextOffset }]);
   });
 
+  it("aligns the midpoint of a trimmed, sped-up clip to millisecond precision and sorts the track", () => {
+    const selected = { ...clip("x", 0), trimStart: 0.25, speed: 2 };
+    const other = clip("other", 2);
+    const playheadTime = 5.5611;
+    const result = alignClipToPlayhead([row("a", [selected, other])], "x", playheadTime, "center");
+    expect(result).toMatchObject({ aligned: true, nextOffset: 5.124 });
+    expect(result.tracks[0].clips).toEqual([other, { ...selected, timelineOffset: 5.124 }]);
+    expect(result.tracks[0].clips[1].timelineOffset + 0.875 / 2).toBeCloseTo(playheadTime, 3);
+  });
+
+  it("places the clip at zero when the playhead is exactly half a clip duration from the start", () => {
+    const tracks = [row("a", [clip("x", 2)])];
+    const result = alignClipToPlayhead(tracks, "x", 1, "center");
+    expect(result).toMatchObject({ aligned: true, nextOffset: 0 });
+    expect(result.tracks[0].clips[0].timelineOffset).toBe(0);
+  });
+
   it.each([
     ["x", 1.999, "end", "before-start"], ["x", 2, "start", "already-aligned"],
     ["x", 4, "end", "already-aligned"], ["missing", 1, "start", "not-found"],
     ["x", NaN, "start", "invalid-time"], ["x", -1, "end", "invalid-time"],
     ["x", Infinity, "start", "invalid-time"], ["x", 1, "start", "locked"],
     ["x", 4.002, "start", "overlap"], ["x", 7.998, "start", "overlap"],
+    ["x", 0.999, "center", "before-start"], ["x", 3, "center", "already-aligned"],
+    ["x", 6, "center", "overlap"], ["x", 2, "center", "locked"],
+    ["x", NaN, "center", "invalid-time"], ["missing", 2, "center", "not-found"],
   ] as const)("blocks %s at %s (%s) with %s and preserves identity", (id, time, edge, reason) => {
     const tracks = [{ ...row("a", [clip("x", 2), clip("other", 6)]), isLocked: reason === "locked" }];
     const result = alignClipToPlayhead(tracks, id, time, edge);
