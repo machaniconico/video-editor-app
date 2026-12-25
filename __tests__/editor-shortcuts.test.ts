@@ -952,6 +952,10 @@ const shortcuts = [
   ["moveSelectedTrackUp", { key: "ArrowUp", ctrlKey: true, altKey: true }],
   ["moveSelectedTrackDown", { key: "ArrowDown", metaKey: true, altKey: true }],
   ["moveSelectedTrackDown", { key: "ArrowDown", ctrlKey: true, altKey: true }],
+  ["moveSelectedTrackToTop", { key: "PageUp", metaKey: true, altKey: true, shiftKey: true }],
+  ["moveSelectedTrackToTop", { key: "PageUp", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["moveSelectedTrackToBottom", { key: "PageDown", metaKey: true, altKey: true, shiftKey: true }],
+  ["moveSelectedTrackToBottom", { key: "PageDown", ctrlKey: true, altKey: true, shiftKey: true }],
   ["swapClipPrev", { key: ",", altKey: true }],
   ["swapClipNext", { key: ".", altKey: true }],
   ["alignClipStartToPlayhead", { key: "[" }],
@@ -2988,6 +2992,43 @@ describe("extended editor shortcuts", () => {
       expect(run.mock.calls).toEqual([[id]]);
       run.mockClear();
     }
+  });
+
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+    ["Linux", "ctrlKey"],
+  ] as const)("dispatches track edge moves separately from other Page shortcuts on %s", (platform, modifier) => {
+    const { actions, press } = setup({ platform });
+    const chords = [
+      ["moveSelectedTrackToTop", { key: "PageUp", altKey: true, shiftKey: true, [modifier]: true }],
+      ["moveSelectedTrackToBottom", { key: "PageDown", altKey: true, shiftKey: true, [modifier]: true }],
+      ["trackVolumeFineUp", { key: "PageUp", altKey: true, [modifier]: true }],
+      ["trackVolumeFineDown", { key: "PageDown", altKey: true, [modifier]: true }],
+      ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
+      ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
+      ["selectPrevTrack", { key: "PageUp", altKey: true }],
+      ["selectNextTrack", { key: "PageDown", altKey: true }],
+      ...pageSeekShortcuts.map(([id, chord]) => [id, chord] as const),
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+
+    for (const [id, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([[id]]);
+      run.mockClear();
+    }
+  });
+
+  it("lists track edge moves immediately after adjacent track moves in editing", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const moveDownIndex = editing?.items.findIndex(item => item.id === "moveSelectedTrackDown") ?? -1;
+    expect(moveDownIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items.slice(moveDownIndex + 1, moveDownIndex + 3)).toMatchObject([
+      { id: "moveSelectedTrackToTop", label: "選択トラックを最上段へ移動", keysApple: ["⌘⌥⇧PgUp"], keysOther: ["Ctrl+Alt+Shift+PgUp"] },
+      { id: "moveSelectedTrackToBottom", label: "選択トラックを最下段へ移動", keysApple: ["⌘⌥⇧PgDn"], keysOther: ["Ctrl+Alt+Shift+PgDn"] },
+    ]);
   });
 
   it("lists fine volume shortcuts after the regular volume shortcuts in editing", () => {

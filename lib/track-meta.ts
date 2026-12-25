@@ -29,6 +29,7 @@ export function defaultTrackLabel(type: TrackType, index: number): string {
 }
 
 export type TrackMoveDirection = "up" | "down";
+export type TrackMoveEdge = "top" | "bottom";
 
 export type TrackReorderInfo = {
   index: number;
@@ -64,6 +65,27 @@ export function moveTrack(tracks: TimelineTrack[], trackId: string, direction: T
     return next;
   }
   return tracks;
+}
+
+export function moveTrackToEdge(tracks: TimelineTrack[], trackId: string, edge: TrackMoveEdge): TimelineTrack[] {
+  const index = tracks.findIndex(track => track.id === trackId);
+  if (index < 0) return tracks;
+
+  const section = trackSection(tracks[index].type);
+  const slots: number[] = [];
+  tracks.forEach((track, slot) => {
+    if (trackSection(track.type) === section) slots.push(slot);
+  });
+  const from = slots.indexOf(index);
+  const to = edge === "top" ? 0 : slots.length - 1;
+  if (from === to) return tracks;
+
+  const sectionTracks = slots.map(slot => tracks[slot]);
+  sectionTracks.splice(from, 1);
+  sectionTracks.splice(to, 0, tracks[index]);
+  const next = [...tracks];
+  slots.forEach((slot, position) => { next[slot] = sectionTracks[position]; });
+  return next;
 }
 
 export function sanitizeTrackLabel(raw: unknown, fallback: string): string {

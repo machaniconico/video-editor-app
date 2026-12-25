@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createDefaultTracks, getNextTrackColor } from "../lib/editor-context";
 import {
   defaultTrackColor, defaultTrackLabel, getTrackReorderInfo, isValidTrackColor, MAX_TRACK_LABEL_LENGTH,
-  moveTrack, sanitizeTrackLabel, TRACK_COLOR_PALETTE, trackSection, updateTrackMeta,
+  moveTrack, moveTrackToEdge, sanitizeTrackLabel, TRACK_COLOR_PALETTE, trackSection, updateTrackMeta,
 } from "../lib/track-meta";
 
 describe("track metadata", () => {
@@ -133,5 +133,59 @@ describe("track reorder", () => {
     expect(secondMove).toEqual([bgm, video, secondAudio, audio]);
     expect(moveTrack(secondMove, audio.id, "down")).toBe(secondMove);
     expect(moveTrack(secondMove, audio.id, "up")).toEqual(firstMove);
+  });
+});
+
+describe("moveTrackToEdge", () => {
+  it("moves a video track to either edge while preserving the other tracks' order and references", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const secondVideo = { ...video, id: "v2" };
+    const thirdVideo = { ...video, id: "v3" };
+    const fourthVideo = { ...video, id: "v4" };
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const };
+    const original = [video, audio, secondVideo, thirdVideo, bgm, fourthVideo];
+    const tracks = [...original];
+
+    const top = moveTrackToEdge(tracks, thirdVideo.id, "top");
+    const bottom = moveTrackToEdge(tracks, secondVideo.id, "bottom");
+    expect(top).not.toBe(tracks);
+    expect(bottom).not.toBe(tracks);
+    [thirdVideo, audio, video, secondVideo, bgm, fourthVideo].forEach((track, index) => {
+      expect(top[index]).toBe(track);
+    });
+    [video, audio, thirdVideo, fourthVideo, bgm, secondVideo].forEach((track, index) => {
+      expect(bottom[index]).toBe(track);
+    });
+    original.forEach((track, index) => expect(tracks[index]).toBe(track));
+  });
+
+  it("moves audio and BGM within their shared section across fixed video slots", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const secondVideo = { ...video, id: "v2" };
+    const secondAudio = { ...audio, id: "a2" };
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const };
+    const tracks = [audio, video, secondAudio, secondVideo, bgm];
+
+    const top = moveTrackToEdge(tracks, bgm.id, "top");
+    const bottom = moveTrackToEdge(tracks, audio.id, "bottom");
+    [bgm, video, audio, secondVideo, secondAudio].forEach((track, index) => {
+      expect(top[index]).toBe(track);
+    });
+    [secondAudio, video, bgm, secondVideo, audio].forEach((track, index) => {
+      expect(bottom[index]).toBe(track);
+    });
+  });
+
+  it("returns the original array for missing tracks and tracks already at an edge", () => {
+    const [video, audio] = createDefaultTracks("main", 10);
+    const bgm = { ...audio, id: "bgm", type: "bgm" as const };
+    const tracks = [audio, video, bgm];
+
+    expect(moveTrackToEdge(tracks, audio.id, "top")).toBe(tracks);
+    expect(moveTrackToEdge(tracks, bgm.id, "bottom")).toBe(tracks);
+    for (const edge of ["top", "bottom"] as const) {
+      expect(moveTrackToEdge(tracks, video.id, edge)).toBe(tracks);
+      expect(moveTrackToEdge(tracks, "missing", edge)).toBe(tracks);
+    }
   });
 });

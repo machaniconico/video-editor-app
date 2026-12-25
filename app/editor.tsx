@@ -135,7 +135,7 @@ import { getClipTrackMoveAvailability, moveClipBetweenTracks } from "@/lib/clip-
 import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhead";
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
-import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
+import { moveTrack, moveTrackToEdge, type TrackMoveDirection, type TrackMoveEdge } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
@@ -3458,6 +3458,21 @@ export default function EditorScreen() {
     showToast(direction === "up" ? "トラックを上へ移動しました" : "トラックを下へ移動しました", "success");
   }
 
+  function handleMoveSelectedTrackToEdge(edge: TrackMoveEdge) {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const next = moveTrackToEdge(tracks, trackId, edge);
+    if (next === tracks) {
+      return showToast(edge === "top" ? "すでに最上段です" : "すでに最下段です");
+    }
+
+    setTracks(prev => prev === tracks ? next : moveTrackToEdge(prev, trackId, edge), "separate");
+    void Haptics.selectionAsync();
+    showToast(edge === "top" ? "トラックを最上段へ移動しました" : "トラックを最下段へ移動しました", "success");
+  }
+
   function handleCleanEmptyTracks() {
     const result = removeEmptyTracks(tracks);
     if (!result.removedCount) return showToast("削除できる空トラックはありません");
@@ -3736,6 +3751,8 @@ export default function EditorScreen() {
     deleteSelectedTrack: isFullscreenPreview ? undefined : handleDeleteSelectedTrack,
     moveSelectedTrackUp: isFullscreenPreview ? undefined : () => handleMoveSelectedTrack("up"),
     moveSelectedTrackDown: isFullscreenPreview ? undefined : () => handleMoveSelectedTrack("down"),
+    moveSelectedTrackToTop: isFullscreenPreview ? undefined : () => handleMoveSelectedTrackToEdge("top"),
+    moveSelectedTrackToBottom: isFullscreenPreview ? undefined : () => handleMoveSelectedTrackToEdge("bottom"),
     cleanEmptyTracks: isFullscreenPreview ? undefined : handleCleanEmptyTracks,
     toggleSelectedTrackMute: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isMuted"),
     toggleSelectedTrackSolo: isFullscreenPreview ? undefined : () => handleToggleSelectedTrackFlag("isSolo"),

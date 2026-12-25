@@ -168,6 +168,8 @@ export interface EditorShortcutActions {
   moveClipTrackDown?: () => void;
   moveSelectedTrackUp?: () => void;
   moveSelectedTrackDown?: () => void;
+  moveSelectedTrackToTop?: () => void;
+  moveSelectedTrackToBottom?: () => void;
   swapClipPrev?: () => void;
   swapClipNext?: () => void;
   alignClipStartToPlayhead?: () => void;
@@ -395,6 +397,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("deleteSelectedTrack", "選択トラックを削除", ["Backspace"], false, true, true),
     binding("moveSelectedTrackUp", "選択トラックを上へ移動", ["ArrowUp"], true, false, true),
     binding("moveSelectedTrackDown", "選択トラックを下へ移動", ["ArrowDown"], true, false, true),
+    binding("moveSelectedTrackToTop", "選択トラックを最上段へ移動", ["PageUp"], true, true, true),
+    binding("moveSelectedTrackToBottom", "選択トラックを最下段へ移動", ["PageDown"], true, true, true),
     binding("toggleSelectedTrackMute", "選択トラックのミュート切替", ["M"], false, true, true),
     binding("toggleSelectedTrackSolo", "選択トラックのソロ切替", ["S"], false, true, true),
     binding("panSelectedTrackLeft", "選択トラックのパンを左へ10%", [","], false, true, true),
