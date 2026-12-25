@@ -145,7 +145,8 @@ import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/trac
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  centerWorkAreaAtPlayhead, computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget,
+  centerWorkAreaAtPlayhead, computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaEndToPlayhead, moveWorkAreaToPlayhead,
+  normalizeWorkArea, resolvePlayRangeTarget,
   setWorkAreaAll, setWorkAreaBetweenMarkers, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime,
   WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
@@ -2062,6 +2063,9 @@ export default function EditorScreen() {
   const handleCenterWorkAreaAtPlayhead = () => {
     applyWorkAreaShift(centerWorkAreaAtPlayhead(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration));
   };
+  const handleMoveWorkAreaEndToPlayhead = () => {
+    applyWorkAreaShift(moveWorkAreaEndToPlayhead(normalizedWorkArea, currentPlaybackTime, timelineTotalDuration));
+  };
   const editWorkArea = (edit: typeof liftWorkAreaRange) => {
     if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     const result = edit(tracks, normalizedWorkArea);
@@ -3850,6 +3854,7 @@ export default function EditorScreen() {
     nudgeWorkAreaFiveFramesForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(5 * nudgeFrameStepSec),
     moveWorkAreaToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaToPlayhead,
     centerWorkAreaAtPlayhead: isFullscreenPreview ? undefined : handleCenterWorkAreaAtPlayhead,
+    moveWorkAreaEndToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaEndToPlayhead,
     shuttleReverse: handleShuttleReverse, shuttleStop: handleShuttleStop, shuttleForward: handleShuttleForward,
     togglePlay, undo, redo, canUndo, canRedo,
     stepBackward: () => seekBy(-1),

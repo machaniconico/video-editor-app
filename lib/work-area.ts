@@ -84,19 +84,29 @@ export function shiftWorkArea(
   return { workArea: range(nextIn, nextOut, area.loop), shifted: true };
 }
 
-export function moveWorkAreaToPlayhead(
+function alignWorkAreaToPlayhead(
   current: TimelineWorkArea | undefined,
   playheadTime: number,
   duration: number,
+  anchor: (area: TimelineWorkArea) => number,
 ): ShiftWorkAreaResult {
   const area = normalizeWorkArea(current, duration);
   if (!area || !Number.isFinite(playheadTime)) {
     return { workArea: current, shifted: false, reason: "no-work-area" };
   }
-  if (Math.abs(playheadTime - area.inPoint) <= 1e-6) {
+  const delta = playheadTime - anchor(area);
+  if (Math.abs(delta) <= 1e-6) {
     return { workArea: area, shifted: false, reason: "boundary" };
   }
-  return shiftWorkArea(area, playheadTime - area.inPoint, duration);
+  return shiftWorkArea(area, delta, duration);
+}
+
+export function moveWorkAreaToPlayhead(
+  current: TimelineWorkArea | undefined,
+  playheadTime: number,
+  duration: number,
+): ShiftWorkAreaResult {
+  return alignWorkAreaToPlayhead(current, playheadTime, duration, area => area.inPoint);
 }
 
 export function centerWorkAreaAtPlayhead(
@@ -104,16 +114,15 @@ export function centerWorkAreaAtPlayhead(
   playheadTime: number,
   duration: number,
 ): ShiftWorkAreaResult {
-  const area = normalizeWorkArea(current, duration);
-  if (!area || !Number.isFinite(playheadTime)) {
-    return { workArea: current, shifted: false, reason: "no-work-area" };
-  }
-  const midpoint = (area.inPoint + area.outPoint) / 2;
-  const delta = playheadTime - midpoint;
-  if (Math.abs(delta) <= 1e-6) {
-    return { workArea: area, shifted: false, reason: "boundary" };
-  }
-  return shiftWorkArea(area, delta, duration);
+  return alignWorkAreaToPlayhead(current, playheadTime, duration, area => (area.inPoint + area.outPoint) / 2);
+}
+
+export function moveWorkAreaEndToPlayhead(
+  current: TimelineWorkArea | undefined,
+  playheadTime: number,
+  duration: number,
+): ShiftWorkAreaResult {
+  return alignWorkAreaToPlayhead(current, playheadTime, duration, area => area.outPoint);
 }
 
 export function setWorkAreaRange(

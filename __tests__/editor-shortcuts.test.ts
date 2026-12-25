@@ -34,6 +34,12 @@ describe("filterShortcutGroups", () => {
     expect(matchingIds("Alt+Shift+Z", false)).toEqual(["centerWorkAreaAtPlayhead"]);
   });
 
+  it("finds only the work area end alignment by label and either platform chord", () => {
+    expect(matchingIds("イン／アウト範囲の末尾を再生位置へ移動")).toEqual(["moveWorkAreaEndToPlayhead"]);
+    expect(matchingIds("⌥⇧Q")).toEqual(["moveWorkAreaEndToPlayhead"]);
+    expect(matchingIds("Alt+Shift+Q", false)).toEqual(["moveWorkAreaEndToPlayhead"]);
+  });
+
   it.each([["⌥⇧H", true], ["Alt+Shift+H", false]] as const)(
     "finds the clip midpoint binding by label and %s",
     (chord, isApple) => {
@@ -704,6 +710,7 @@ const shortcuts = [
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
   ["moveWorkAreaToPlayhead", { key: "≈", altKey: true }],
   ["centerWorkAreaAtPlayhead", { key: "¸", altKey: true, shiftKey: true }],
+  ["moveWorkAreaEndToPlayhead", { key: "Œ", altKey: true, shiftKey: true }],
   ["copySelectedClips", { key: "c", metaKey: true }],
   ["copySelectedClips", { key: "c", ctrlKey: true }],
   ["cutSelectedClips", { key: "x", metaKey: true }],
@@ -1876,6 +1883,7 @@ describe("extended editor shortcuts", () => {
     ["shiftWorkAreaForward", "⌥⇧End", "Alt+Shift+End"],
     ["moveWorkAreaToPlayhead", "⌥X", "Alt+X"],
     ["centerWorkAreaAtPlayhead", "⌥⇧Z", "Alt+Shift+Z"],
+    ["moveWorkAreaEndToPlayhead", "⌥⇧Q", "Alt+Shift+Q"],
   ])("lists %s in playback on both platforms", (id, apple, other) => {
     const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
     expect(playback?.items.find(item => item.id === id)).toMatchObject({ keysApple: [apple], keysOther: [other] });
@@ -2664,11 +2672,11 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "„", "œ", "∑"],
-    ["MacIntel", "W", "œ", "∑"],
-    ["Win32", "W", "q", "w"],
-    ["Linux x86_64", "W", "q", "w"],
-  ])("dispatches extend, trim and midpoint shortcuts separately on %s with midpoint key %s", (platform, midpointKey, altQ, altW) => {
+    ["MacIntel", "Œ", "„", "œ", "∑"],
+    ["MacIntel", "Q", "W", "œ", "∑"],
+    ["Win32", "Q", "W", "q", "w"],
+    ["Linux x86_64", "Q", "W", "q", "w"],
+  ])("dispatches Q and W shortcuts separately on %s with Alt+Shift keys %s and %s", (platform, workAreaEndKey, midpointKey, altQ, altW) => {
     const { press, release, actions } = setup({ platform });
     const chords = [
       ["trimStartToPlayhead", { key: altQ, altKey: true }],
@@ -2677,6 +2685,7 @@ describe("extended editor shortcuts", () => {
       ["rippleTrimEnd", { key: "w" }],
       ["extendClipStartToPlayhead", { key: "Q", shiftKey: true }],
       ["extendClipEndToPlayhead", { key: "W", shiftKey: true }],
+      ["moveWorkAreaEndToPlayhead", { key: workAreaEndKey, altKey: true, shiftKey: true }],
       ["jumpWorkAreaMidpoint", { key: midpointKey, altKey: true, shiftKey: true }],
     ] as const;
     const onShortcut = vi.fn();
@@ -2686,6 +2695,23 @@ describe("extended editor shortcuts", () => {
       release(chord.key);
     }
     expect(onShortcut.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it.each([
+    ["Œ", undefined], ["œ", "Shift"], ["Q", "Alt"],
+  ])("releases Apple work area end repeat when Q keyup reports %s", (keyupKey, earlyRelease) => {
+    const { press, release, actions } = setup();
+    const moveWorkAreaEndToPlayhead = vi.fn();
+    Object.assign(actions, { moveWorkAreaEndToPlayhead });
+    const chord = { key: "Œ", code: "KeyQ", altKey: true, shiftKey: true };
+    const repeat = { ...chord, repeat: true };
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    if (earlyRelease) release(earlyRelease);
+    expect(release(keyupKey, "KeyQ").preventDefault).not.toHaveBeenCalled();
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(moveWorkAreaEndToPlayhead).toHaveBeenCalledOnce();
   });
 
   it("releases the Apple midpoint repeat when Option goes up before W", () => {
