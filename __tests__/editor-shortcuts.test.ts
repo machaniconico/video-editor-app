@@ -656,6 +656,9 @@ const shortcuts = [
   ["jumpSelectedClipMidpoint", { key: "÷", code: "Slash", altKey: true }],
   ["clearWorkArea", { key: "x" }],
   ["markSelection", { key: "X", shiftKey: true }],
+  ["markBetweenMarkers", { key: "/", code: "Slash", metaKey: true, altKey: true }],
+  ["markBetweenMarkers", { key: "÷", code: "Slash", metaKey: true, altKey: true }],
+  ["markBetweenMarkers", { key: "/", code: "Slash", ctrlKey: true, altKey: true }],
   ["shiftWorkAreaBackward", { key: "Home", altKey: true, shiftKey: true }],
   ["shiftWorkAreaForward", { key: "End", altKey: true, shiftKey: true }],
   ["moveWorkAreaToPlayhead", { key: "x", altKey: true }],
@@ -1107,6 +1110,28 @@ describe("extended editor shortcuts", () => {
       expect(toggleShortcutsHelp).toHaveBeenCalledOnce();
     },
   );
+
+  it.each([
+    ["MacIntel", { key: "÷", metaKey: true }, "÷"],
+    ["Win32", { key: "/", ctrlKey: true }, "/"],
+    ["Linux", { key: "/", ctrlKey: true }, "/"],
+  ] as const)("dispatches the mark-between-markers chord separately on %s", (platform, chord, altSlash) => {
+    const { press, actions } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      markBetweenMarkers: () => run("markBetweenMarkers"),
+      jumpSelectedClipMidpoint: () => run("jumpSelectedClipMidpoint"),
+      playWorkAreaOrSelection: () => run("playWorkAreaOrSelection"),
+      toggleShortcutsHelp: () => run("toggleShortcutsHelp"),
+    });
+    expect(press({ ...chord, code: "Slash", altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: altSlash, code: "Slash", altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "/", code: "Slash" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "?", code: "Slash", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([
+      ["markBetweenMarkers"], ["jumpSelectedClipMidpoint"], ["playWorkAreaOrSelection"], ["toggleShortcutsHelp"],
+    ]);
+  });
 
   it("clears midpoint key ownership when Option is released before ÷ on macOS", () => {
     const { actions, press, release } = setup({ platform: "MacIntel" });
@@ -3968,6 +3993,18 @@ describe("extended editor shortcuts", () => {
     const playback = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback");
     expect(playback?.items.find(item => item.id === "jumpSelectedClipMidpoint")).toMatchObject({
       label: "選択クリップの中央へ移動", keysApple: ["⌥/"], keysOther: ["Alt+/"],
+    });
+  });
+
+  it("lists the marker interval shortcut after mark selection with both platform labels", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "playback")?.items ?? [];
+    const selectionIndex = items.findIndex(item => item.id === "markSelection");
+    expect(selectionIndex).toBeGreaterThanOrEqual(0);
+    expect(items[selectionIndex + 1]).toMatchObject({
+      id: "markBetweenMarkers",
+      label: "前後のマーカー間をイン／アウトに設定",
+      keysApple: ["⌘⌥/"],
+      keysOther: ["Ctrl+Alt+/"],
     });
   });
 });

@@ -1,10 +1,15 @@
 import type { TimelineWorkArea } from "./editor-context";
 import { EDITOR_FPS } from "./editor-timing";
+import { markerSnapTimes } from "./timeline-markers";
 
 export const MIN_WORK_AREA_SPAN = 1 / EDITOR_FPS;
 export const WORK_AREA_SHIFT_STEP_SEC = 1;
 
 export type PlayRangeTarget = { startTime: number; source: "work-area" | "clip" };
+
+export type MarkBetweenMarkersResult =
+  | { workArea: TimelineWorkArea; reason?: never }
+  | { workArea: undefined; reason: "no-markers" | "too-short" };
 
 export type ShiftWorkAreaResult = {
   workArea: TimelineWorkArea | undefined;
@@ -109,6 +114,35 @@ export function setWorkAreaRange(
   const loop = current?.loop ?? false;
   const area = normalizeWorkArea({ inPoint, outPoint, loop }, duration);
   return area && { ...area, loop };
+}
+
+export function setWorkAreaBetweenMarkers(
+  current: TimelineWorkArea | undefined,
+  markers: unknown,
+  playheadTime: number,
+  duration: number,
+): MarkBetweenMarkersResult {
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(playheadTime)) {
+    return { workArea: undefined, reason: "no-markers" };
+  }
+  const times = markerSnapTimes(markers, duration);
+  if (!times.length) return { workArea: undefined, reason: "no-markers" };
+
+  const epsilon = 1e-6;
+  const time = clamp(playheadTime, duration);
+  const nextIndex = times.findIndex(markerTime => markerTime > time + epsilon);
+  const leftIndex = (nextIndex === -1 ? times.length : nextIndex) - 1;
+  let startTime = times[leftIndex] ?? 0;
+  let endTime = times[leftIndex + 1] ?? duration;
+
+  if (leftIndex >= 0 && endTime === duration && Math.abs(time - startTime) <= epsilon &&
+    endTime - startTime < MIN_WORK_AREA_SPAN) {
+    endTime = startTime;
+    startTime = times[leftIndex - 1] ?? 0;
+  }
+
+  const workArea = setWorkAreaRange(current, startTime, endTime, duration);
+  return workArea ? { workArea } : { workArea: undefined, reason: "too-short" };
 }
 
 export function setWorkAreaIn(current: TimelineWorkArea | undefined, time: number, duration: number) {

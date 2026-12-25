@@ -4,7 +4,8 @@ import { computeSelectionTimeRange } from "../lib/timeline-ruler";
 import { extractWorkAreaRange, isEditableWorkArea } from "../lib/work-area-edit";
 import {
   MIN_WORK_AREA_SPAN as frame, WORK_AREA_SHIFT_STEP_SEC, computeRangeMidpoint, formatWorkAreaDuration, formatWorkAreaLabel,
-  moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange,
+  moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaBetweenMarkers, setWorkAreaIn,
+  setWorkAreaOut, setWorkAreaRange,
   shiftWorkArea, shouldLoopWorkArea,
   toggleWorkAreaLoop, workAreaPlaybackStartTime, workAreaSnapTimes,
 } from "../lib/work-area";
@@ -85,6 +86,72 @@ describe("resolvePlayRangeTarget", () => {
   it.each([0, -1, NaN, Infinity])("returns null for timeline duration %s", duration => {
     expect(resolvePlayRangeTarget(area, selectionRange, duration)).toBeNull();
     expect(resolvePlayRangeTarget(null, selectionRange, duration)).toBeNull();
+  });
+});
+
+describe("mark between markers", () => {
+  const markers = [{ time: 6 }, { time: 2 }, { time: 4 }];
+
+  it.each([
+    [3, 2, 4],
+    [1, 0, 2],
+    [7, 6, 10],
+    [4, 4, 6],
+    [4 - 0.5e-6, 4, 6],
+    [4 - 2e-6, 2, 4],
+    [-1, 0, 2],
+    [11, 6, 10],
+  ])("marks the interval around %s as [%s, %s]", (playhead, inPoint, outPoint) => {
+    expect(setWorkAreaBetweenMarkers(undefined, markers, playhead, 10))
+      .toStrictEqual({ workArea: { inPoint, outPoint, loop: false } });
+  });
+
+  it.each([10, 10 - frame / 2])("falls back to the preceding interval at the terminal marker %s", time => {
+    expect(setWorkAreaBetweenMarkers(undefined, [...markers, { time }, { time }], time, 10))
+      .toStrictEqual({ workArea: { inPoint: 6, outPoint: time, loop: false } });
+  });
+
+  it("uses the timeline start when the only marker is at the end", () => {
+    expect(setWorkAreaBetweenMarkers(undefined, [{ time: 10 }], 10, 10))
+      .toStrictEqual({ workArea: { inPoint: 0, outPoint: 10, loop: false } });
+  });
+
+  it("ignores duplicate and out-of-timeline marker times", () => {
+    const mixedMarkers = [...markers, { time: 4 }, { time: -1 }, { time: 11 }, { time: "5" }];
+    expect(setWorkAreaBetweenMarkers(undefined, mixedMarkers, 4, 10))
+      .toStrictEqual({ workArea: { inPoint: 4, outPoint: 6, loop: false } });
+    expect(setWorkAreaBetweenMarkers(undefined, mixedMarkers, 8, 10))
+      .toStrictEqual({ workArea: { inPoint: 6, outPoint: 10, loop: false } });
+  });
+
+  it.each([
+    { invalidMarkers: undefined },
+    { invalidMarkers: [] },
+    { invalidMarkers: [{ time: -1 }, { time: 11 }, { time: NaN }] },
+  ])(
+    "reports no markers for $invalidMarkers", ({ invalidMarkers }) => {
+      expect(setWorkAreaBetweenMarkers(area, invalidMarkers, 4, 10))
+        .toStrictEqual({ workArea: undefined, reason: "no-markers" });
+    },
+  );
+
+  it.each([[NaN, 10], [Infinity, 10], [2, 0], [2, -1], [2, NaN], [2, Infinity]])(
+    "reports no markers for playhead %s and duration %s", (playhead, duration) => {
+      expect(setWorkAreaBetweenMarkers(area, markers, playhead, duration))
+        .toStrictEqual({ workArea: undefined, reason: "no-markers" });
+    },
+  );
+
+  it("reports short intervals, including when the preceding terminal interval is also short", () => {
+    expect(setWorkAreaBetweenMarkers(area, [{ time: 2 }, { time: 2 + frame / 2 }], 2, 10))
+      .toStrictEqual({ workArea: undefined, reason: "too-short" });
+    expect(setWorkAreaBetweenMarkers(area, [{ time: 10 - frame / 2 }, { time: 10 }], 10, 10))
+      .toStrictEqual({ workArea: undefined, reason: "too-short" });
+  });
+
+  it.each([true, false])("preserves loop=%s", loop => {
+    expect(setWorkAreaBetweenMarkers({ ...area, loop }, markers, 3, 10))
+      .toStrictEqual({ workArea: { inPoint: 2, outPoint: 4, loop } });
   });
 });
 

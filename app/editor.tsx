@@ -145,8 +145,9 @@ import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/trac
 import { applyRoll, KEYBOARD_ROLL_BLOCK_MESSAGES, planKeyboardRoll, ROLL_STEP_SECONDS } from "@/lib/timeline-roll";
 import { applySlide, planKeyboardSlide, SLIDE_BLOCK_MESSAGES, SLIDE_STEP_SECONDS, type SlideCommand } from "@/lib/timeline-slide";
 import {
-  computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget, setWorkAreaIn,
-  setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea, toggleWorkAreaLoop, workAreaPlaybackStartTime,
+  computeRangeMidpoint, formatWorkAreaLabel, moveWorkAreaToPlayhead, normalizeWorkArea, resolvePlayRangeTarget,
+  setWorkAreaBetweenMarkers, setWorkAreaIn, setWorkAreaOut, setWorkAreaRange, shiftWorkArea, shouldLoopWorkArea,
+  toggleWorkAreaLoop, workAreaPlaybackStartTime,
   WORK_AREA_SHIFT_STEP_SEC, type ShiftWorkAreaResult,
 } from "@/lib/work-area";
 import { findAdjacentClip, findClipAtPlayhead, selectBoundaryClip } from "@/lib/playhead-select";
@@ -2689,6 +2690,18 @@ export default function EditorScreen() {
     showToast("選択範囲をイン／アウトに設定しました", "success");
   }
 
+  function handleMarkBetweenMarkers() {
+    const result = setWorkAreaBetweenMarkers(normalizedWorkArea, project?.markers, currentPlaybackTime, timelineTotalDuration);
+    if (!result.workArea) {
+      return showToast(result.reason === "no-markers"
+        ? "マーカーがありません"
+        : "範囲が短すぎるためイン／アウトを設定できません");
+    }
+    updateProject(result.workArea);
+    void Haptics.selectionAsync();
+    showToast("前後のマーカー間をイン／アウトに設定しました", "success");
+  }
+
   function handleZoomToSelection() {
     if (!zoomToSelectionRange) return showToast("クリップを選択してください");
     setZoomToSelectionTrigger(value => value + 1);
@@ -3745,6 +3758,7 @@ export default function EditorScreen() {
     clearWorkArea: handleClearWorkArea, toggleWorkAreaLoop: handleToggleWorkAreaLoop,
     playWorkAreaOrSelection: handlePlayWorkAreaOrSelection,
     markSelection: isFullscreenPreview ? undefined : handleMarkSelection,
+    markBetweenMarkers: isFullscreenPreview ? undefined : handleMarkBetweenMarkers,
     shiftWorkAreaBackward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(-WORK_AREA_SHIFT_STEP_SEC),
     shiftWorkAreaForward: isFullscreenPreview ? undefined : () => handleShiftWorkArea(WORK_AREA_SHIFT_STEP_SEC),
     moveWorkAreaToPlayhead: isFullscreenPreview ? undefined : handleMoveWorkAreaToPlayhead,
