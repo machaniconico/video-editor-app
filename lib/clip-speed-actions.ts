@@ -56,6 +56,26 @@ export function resetSelectionSpeed(
   return editSelectionSpeed(tracks, selection, resetClipSpeedOnly);
 }
 
+export function resetAllClipSpeeds(tracks: readonly TimelineTrack[]): SpeedEditResult {
+  let updatedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(clip => hasResettableSpeed(clip)).length;
+      return track;
+    }
+
+    const before = updatedCount;
+    const clips = track.clips.map(clip => {
+      const next = resetClipSpeedOnly(clip);
+      if (next !== clip) updatedCount++;
+      return next;
+    });
+    return updatedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: updatedCount ? nextTracks : tracks as TimelineTrack[], updatedCount, skippedLockedCount };
+}
+
 export function adjustSelectionSpeed(
   tracks: readonly TimelineTrack[], selection: TrackSelection, delta: number,
 ): SpeedStepResult {

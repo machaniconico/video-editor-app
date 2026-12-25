@@ -25,7 +25,7 @@ import {
   type AttributeCategory, type CopiedClipAttributes,
 } from "@/lib/clip-attributes";
 import { copySelectedClips, cutSelectedClips, pasteClipsAtPlayhead, type ClipClipboardPayload } from "@/lib/clip-clipboard";
-import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
+import { adjustSelectionSpeed, CLIP_SPEED_STEP, resetAllClipSpeeds, resetSelectionSpeed, toggleSelectionReverse } from "@/lib/clip-speed-actions";
 import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
@@ -3176,6 +3176,18 @@ export default function EditorScreen() {
     showToast(`${result.count}件のクリップのミュートを解除しました${note}`, "success");
   }
 
+  function handleResetAllClipSpeeds() {
+    const result = resetAllClipSpeeds(tracks);
+    if (result.updatedCount === 0) {
+      showToast(result.skippedLockedCount > 0 ? "ロック中のトラックのクリップは変更できません" : "速度が変更されたクリップはありません");
+      return;
+    }
+    setTracks(prev => prev === tracks ? result.tracks : resetAllClipSpeeds(prev).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLockedCount ? `（ロック中${result.skippedLockedCount}件をスキップ）` : "";
+    showToast(`${result.updatedCount}件のクリップの速度を1.0xにリセットしました${note}`, "success");
+  }
+
   function handleAddTrack(type: "video" | "audio") {
     const id = `track_keyboard_${Date.now()}_${++addTrackSequence.current}`;
     const { tracks: nextTracks, newTrack } = createTrack(tracks, type, () => id);
@@ -3466,6 +3478,7 @@ export default function EditorScreen() {
     showAllTracks: handleShowAllTracks,
     enableAllClips: isFullscreenPreview ? undefined : handleEnableAllClips,
     unmuteAllClips: isFullscreenPreview ? undefined : handleUnmuteAllClips,
+    resetAllClipSpeeds: isFullscreenPreview ? undefined : handleResetAllClipSpeeds,
     addVideoTrack: isFullscreenPreview ? undefined : () => handleAddTrack("video"),
     addAudioTrack: isFullscreenPreview ? undefined : () => handleAddTrack("audio"),
     duplicateSelectedTrack: isFullscreenPreview ? undefined : handleDuplicateSelectedTrack,

@@ -56,6 +56,10 @@ describe("filterShortcutGroups", () => {
     ["全マーカーを一括削除", true, ["clearAllMarkers"]],
     ["⌘⇧G", true, ["clearAllMarkers"]],
     ["Ctrl+Shift+G", false, ["clearAllMarkers"]],
+    ["全クリップの速度を1.0xにリセット", true, ["resetAllClipSpeeds"]],
+    ["⌘⇧E", true, ["resetAllClipSpeeds"]],
+    ["Cmd+Shift+E", true, ["resetAllClipSpeeds"]],
+    ["Ctrl+Shift+E", false, ["resetAllClipSpeeds"]],
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
@@ -691,6 +695,8 @@ const shortcuts = [
   ["enableAllClips", { key: "∂", altKey: true }],
   ["unmuteAllClips", { key: "U", metaKey: true, shiftKey: true }],
   ["unmuteAllClips", { key: "U", ctrlKey: true, shiftKey: true }],
+  ["resetAllClipSpeeds", { key: "E", metaKey: true, shiftKey: true }],
+  ["resetAllClipSpeeds", { key: "E", ctrlKey: true, shiftKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -1739,25 +1745,28 @@ describe("extended editor shortcuts", () => {
   it.each([
     ["MacIntel", { metaKey: true }, "´"],
     ["Win32", { ctrlKey: true }, "E"],
-  ] as const)("dispatches speed, export and effects reset separately on %s", (platform, modifier, resetKey) => {
+    ["Linux", { ctrlKey: true }, "E"],
+  ] as const)("dispatches the four E shortcuts distinctly on %s", (platform, modifier, resetKey) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
       toggleSpeedPanel: () => run("speed"),
       openExport: () => run("export"),
       resetClipEffects: () => run("reset effects"),
+      resetAllClipSpeeds: () => run("reset all speeds"),
     });
     expect(press({ key: "e" }).preventDefault).toHaveBeenCalledOnce();
     expect(press({ key: "e", ...modifier }).preventDefault).toHaveBeenCalledOnce();
     const resetChord = { key: resetKey, altKey: true, shiftKey: true };
-    if (platform === "Win32") {
+    if (platform !== "MacIntel") {
       expect(press({ ...resetChord, key: "´", code: "KeyE" }).preventDefault).not.toHaveBeenCalled();
     }
     expect(press(resetChord).preventDefault).toHaveBeenCalledOnce();
     expect(press({ ...resetChord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
     expect(release(resetKey).preventDefault).not.toHaveBeenCalled();
     expect(press({ ...resetChord, repeat: true }).preventDefault).not.toHaveBeenCalled();
-    expect(run.mock.calls).toEqual([["speed"], ["export"], ["reset effects"]]);
+    expect(press({ key: "E", ...modifier, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(run.mock.calls).toEqual([["speed"], ["export"], ["reset effects"], ["reset all speeds"]]);
   });
 
   it.each([
@@ -3528,6 +3537,10 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[enableAllClipsIndex + 1]).toMatchObject({
       id: "unmuteAllClips", label: "ミュートした全クリップのミュートを解除",
       keysApple: ["⌘⇧U"], keysOther: ["Ctrl+Shift+U"],
+    });
+    expect(editing?.items[enableAllClipsIndex + 2]).toMatchObject({
+      id: "resetAllClipSpeeds", label: "全クリップの速度を1.0xにリセット",
+      keysApple: ["⌘⇧E"], keysOther: ["Ctrl+Shift+E"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

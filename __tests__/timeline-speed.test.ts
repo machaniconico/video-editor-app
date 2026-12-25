@@ -1,4 +1,95 @@
 import { describe, it, expect } from "vitest";
+import { resetAllClipSpeeds } from "../lib/clip-speed-actions";
+import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
+
+describe("resetAllClipSpeeds", () => {
+  const points = [{ position: 0, speed: 0.5 }, { position: 1, speed: 2 }];
+  const speedCurve = { name: "custom", points };
+  const speedRamp = { preset: "custom", points } as const;
+
+  function clip(id: string, overrides: Partial<TimelineClip> = {}): TimelineClip {
+    return {
+      id, name: id, sourceUri: `file:///${id}`, duration: 8,
+      trimStart: 1, trimEnd: 5, timelineOffset: 3, speed: 1, volume: 1, ...overrides,
+    };
+  }
+
+  function track(id: string, type: TimelineTrack["type"], clips: TimelineClip[], isLocked = false): TimelineTrack {
+    return { id, type, clips, isLocked, label: id, isMuted: false, isSolo: false, volume: 1, color: "#000" };
+  }
+
+  it("resets constant and variable speeds across unlocked video and audio tracks", () => {
+    const fast = clip("fast", {
+      speed: 2, volume: 0.4, isReversed: true, isDisabled: true, note: "Keep this note",
+      transition: { type: "fade", duration: 0.5 },
+    });
+    const slow = clip("slow", { speed: 0.5 });
+    const curved = clip("curved", { speedCurve });
+    const ramped = clip("ramped", { speedRamp });
+    const standard = clip("standard");
+    const video = track("video", "video", [fast, standard, curved]);
+    const audio = track("audio", "audio", [slow, ramped]);
+    const unchanged = track("unchanged", "video", [clip("other standard")]);
+    const tracks = [video, audio, unchanged];
+
+    const result = resetAllClipSpeeds(tracks);
+
+    expect(result).toMatchObject({ updatedCount: 4, skippedLockedCount: 0 });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks[0]).not.toBe(video);
+    expect(result.tracks[1]).not.toBe(audio);
+    expect(result.tracks[2]).toBe(unchanged);
+    expect(result.tracks[0].clips[1]).toBe(standard);
+    expect(result.tracks[0].clips[0]).toEqual({ ...fast, speed: 1 });
+    expect(result.tracks[0].clips[2]).toEqual({ ...curved, speedCurve: undefined });
+    expect(result.tracks[1].clips[0]).toEqual({ ...slow, speed: 1 });
+    expect(result.tracks[1].clips[1]).toEqual({ ...ramped, speedRamp: undefined });
+  });
+
+  it("counts only modified clips on locked tracks and preserves their references", () => {
+    const locked = track("locked", "audio", [
+      clip("standard at first index"), clip("standard at second index"), clip("locked curve", { speedCurve }),
+      clip("locked ramp", { speedRamp }), clip("locked constant", { speed: 2 }),
+    ], true);
+    const editable = track("editable", "video", [clip("editable fast", { speed: 2 })]);
+
+    const result = resetAllClipSpeeds([locked, editable]);
+
+    expect(result).toMatchObject({ updatedCount: 1, skippedLockedCount: 3 });
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[1].clips[0].speed).toBe(1);
+  });
+
+  it.each([
+    { speed: 1, skippedLockedCount: 0 },
+    { speed: 2, skippedLockedCount: 1 },
+  ])("returns the original tracks with $skippedLockedCount modified locked clips", ({ speed, skippedLockedCount }) => {
+    const tracks = [
+      track("editable", "video", [clip("standard")]),
+      track("locked", "audio", [clip("locked standard"), clip("locked speed", { speed })], true),
+    ];
+    const result = resetAllClipSpeeds(tracks);
+
+    expect(result.tracks).toBe(tracks);
+    expect(result).toMatchObject({ updatedCount: 0, skippedLockedCount });
+  });
+
+  it("fits the freeze frame, fades, and volume keyframes to the reset duration", () => {
+    const slow = clip("slow", {
+      speed: 0.5, freezeFrameAt: 7, audioFadeIn: 6, audioFadeOut: 2,
+      volumeKeyframes: [{ time: 4, volume: 0.5, easing: "linear" }, { time: 8, volume: 1, easing: "linear" }],
+    });
+    const result = resetAllClipSpeeds([track("video", "video", [slow])]);
+    const updated = result.tracks[0].clips[0];
+
+    expect(updated).toMatchObject({
+      speed: 1, freezeFrameAt: 4, audioFadeIn: 3, audioFadeOut: 1,
+      volumeKeyframes: [{ time: 2, volume: 0.5 }, { time: 4, volume: 1 }],
+    });
+    expect(slow.freezeFrameAt).toBe(7);
+    expect(slow.volumeKeyframes?.map(key => key.time)).toEqual([4, 8]);
+  });
+});
 
 describe("Speed Presets", () => {
   const SPEED_PRESETS = [
