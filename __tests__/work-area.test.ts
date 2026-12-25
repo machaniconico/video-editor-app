@@ -26,6 +26,21 @@ describe("computeRangeMidpoint", () => {
     expect(computeRangeMidpoint({ startTime, endTime }, 10)).toBe(expected);
   });
 
+  it.each([
+    [{ inPoint: 2, outPoint: 7.25 }, 4.625],
+    [{ inPoint: -3, outPoint: 6 }, 3],
+    [{ inPoint: 2, outPoint: 15 }, 6],
+  ])("returns the exact midpoint of normalized work area %o", (workArea, expected) => {
+    const duration = 10;
+    const normalized = normalizeWorkArea(workArea, duration);
+    expect(normalized).toBeDefined();
+    const midpoint = normalized && computeRangeMidpoint({
+      startTime: normalized.inPoint,
+      endTime: normalized.outPoint,
+    }, duration);
+    expect(midpoint).toBe(expected);
+  });
+
   it("rejects an inverted range before clamping", () => {
     expect(computeRangeMidpoint({ startTime: -1, endTime: -2 }, 10)).toBeNull();
   });

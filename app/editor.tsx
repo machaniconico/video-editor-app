@@ -2013,6 +2013,15 @@ export default function EditorScreen() {
     if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
     seekToTimelineTime(normalizedWorkArea.outPoint);
   };
+  const handleJumpWorkAreaMidpoint = () => {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲が設定されていません");
+    const midpoint = computeRangeMidpoint({
+      startTime: normalizedWorkArea.inPoint,
+      endTime: normalizedWorkArea.outPoint,
+    }, timelineTotalDuration);
+    if (midpoint === null) return;
+    seekToTimelineTime(midpoint);
+  };
   const handlePlayWorkAreaOrSelection = () => {
     const target = resolvePlayRangeTarget(normalizedWorkArea, resolvePlaybackSelectionRange(), timelineTotalDuration);
     if (!target) {
@@ -3814,6 +3823,7 @@ export default function EditorScreen() {
     captureStillFrame: handleCaptureStillFrame,
     markIn: handleMarkIn, markOut: handleMarkOut,
     jumpWorkAreaIn: handleJumpWorkAreaIn, jumpWorkAreaOut: handleJumpWorkAreaOut,
+    jumpWorkAreaMidpoint: handleJumpWorkAreaMidpoint,
     jumpSelectedClipStart: () => handleJumpSelectedClipEdge("start"),
     jumpSelectedClipEnd: () => handleJumpSelectedClipEdge("end"),
     jumpSelectedClipMidpoint: handleJumpSelectedClipMidpoint,

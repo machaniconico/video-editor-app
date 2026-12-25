@@ -22,6 +22,12 @@ describe("filterShortcutGroups", () => {
     expect(filterShortcutGroups(groups, "シーク", false)).toEqual([groups[0]]);
   });
 
+  it("finds the work area midpoint by label and platform chord", () => {
+    expect(matchingIds("イン／アウト範囲の中央へ移動")).toEqual(["jumpWorkAreaMidpoint"]);
+    expect(matchingIds("⌥⇧W")).toEqual(["jumpWorkAreaMidpoint"]);
+    expect(matchingIds("Alt+Shift+W", false)).toEqual(["jumpWorkAreaMidpoint"]);
+  });
+
   it.each(["履歴 トラック 削除", "　履歴　トラック　削除　", "削除 履歴 トラック"])(
     "matches every token across the title and action label for %j",
     query => {
@@ -653,6 +659,8 @@ const shortcuts = [
   ["markOut", { key: "O" }],
   ["jumpWorkAreaIn", { key: "I", shiftKey: true }],
   ["jumpWorkAreaOut", { key: "O", shiftKey: true }],
+  ["jumpWorkAreaMidpoint", { key: "W", altKey: true, shiftKey: true }],
+  ["jumpWorkAreaMidpoint", { key: "„", altKey: true, shiftKey: true }],
   ["jumpSelectedClipStart", { key: "{" }],
   ["jumpSelectedClipStart", { key: "{", shiftKey: true }],
   ["jumpSelectedClipEnd", { key: "}" }],
@@ -2611,10 +2619,11 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "œ", "∑"],
-    ["Win32", "q", "w"],
-    ["Linux x86_64", "q", "w"],
-  ])("dispatches extend edits and both types of trim separately on %s", (platform, altQ, altW) => {
+    ["MacIntel", "„", "œ", "∑"],
+    ["MacIntel", "W", "œ", "∑"],
+    ["Win32", "W", "q", "w"],
+    ["Linux x86_64", "W", "q", "w"],
+  ])("dispatches extend, trim and midpoint shortcuts separately on %s with midpoint key %s", (platform, midpointKey, altQ, altW) => {
     const { press, release, actions } = setup({ platform });
     const chords = [
       ["trimStartToPlayhead", { key: altQ, altKey: true }],
@@ -2623,6 +2632,7 @@ describe("extended editor shortcuts", () => {
       ["rippleTrimEnd", { key: "w" }],
       ["extendClipStartToPlayhead", { key: "Q", shiftKey: true }],
       ["extendClipEndToPlayhead", { key: "W", shiftKey: true }],
+      ["jumpWorkAreaMidpoint", { key: midpointKey, altKey: true, shiftKey: true }],
     ] as const;
     const onShortcut = vi.fn();
     for (const [id] of chords) Object.assign(actions, { [id]: () => onShortcut(id) });
@@ -2631,6 +2641,19 @@ describe("extended editor shortcuts", () => {
       release(chord.key);
     }
     expect(onShortcut.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
+  it("releases the Apple midpoint repeat when Option goes up before W", () => {
+    const { press, release, actions } = setup();
+    const jumpWorkAreaMidpoint = vi.fn();
+    Object.assign(actions, { jumpWorkAreaMidpoint });
+    const chord = { key: "„", altKey: true, shiftKey: true };
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ ...chord, repeat: true }).preventDefault).toHaveBeenCalledOnce();
+    release("Alt");
+    expect(release("„").preventDefault).not.toHaveBeenCalled();
+    expect(press({ ...chord, repeat: true }).preventDefault).not.toHaveBeenCalled();
+    expect(jumpWorkAreaMidpoint).toHaveBeenCalledOnce();
   });
 
   it.each(shortcuts)("dispatches %s once for %o only when available", (id, chord) => {

@@ -9,6 +9,7 @@ export interface EditorShortcutActions {
   markOut?: () => void;
   jumpWorkAreaIn?: () => void;
   jumpWorkAreaOut?: () => void;
+  jumpWorkAreaMidpoint?: () => void;
   jumpSelectedClipStart?: () => void;
   jumpSelectedClipEnd?: () => void;
   jumpSelectedClipMidpoint?: () => void;
@@ -306,6 +307,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("markOut", "アウト点を設定", ["O"]),
     binding("jumpWorkAreaIn", "イン点へ移動", ["I"], false, true),
     binding("jumpWorkAreaOut", "アウト点へ移動", ["O"], false, true),
+    binding("jumpWorkAreaMidpoint", "イン／アウト範囲の中央へ移動", ["W"], false, true, true),
     binding("jumpSelectedClipStart", "選択クリップの先頭へ移動", ["{"]),
     binding("jumpSelectedClipEnd", "選択クリップの末尾へ移動", ["}"]),
     binding("jumpSelectedClipMidpoint", "選択クリップの中央へ移動", ["/"], false, false, true),
@@ -644,7 +646,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
     "©": "g", "˝": "g", "∂": "d", "Î": "d", "∫": "b", "ı": "b", "Ω": "z", "˙": "h", "Ó": "h",
-    "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w",
+    "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w", "„": "w",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",
     "“": "[", "‘": "]", "”": "[", "’": "]",
