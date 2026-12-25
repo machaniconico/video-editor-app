@@ -1,6 +1,9 @@
-import type { TimelineTrack } from "./editor-context";
+import type { TimelineTrack, TimelineWorkArea } from "./editor-context";
 import { clipEndTime, sanitizeClipTiming } from "./timeline-seek";
 import { isTrackLocked } from "./track-lock";
+import { isEditableWorkArea } from "./work-area-edit";
+
+const WORK_AREA_EDGE_TOLERANCE = 1e-6;
 
 export interface TimelineGap {
   start: number;
@@ -119,12 +122,12 @@ export function countEditableGaps(tracks: readonly TimelineTrack[], epsilon = 0.
   return count;
 }
 
-function compactTrackGaps(track: TimelineTrack, epsilon: number) {
+function compactTrackGaps(track: TimelineTrack, epsilon: number, shouldCloseGap?: (gap: TimelineGap) => boolean) {
   let totalClosedSec = 0;
   let closedGapCount = 0;
   let clips = track.clips;
   for (const { clip, index, start, gap } of scanTrack(track, epsilon)) {
-    if (gap) {
+    if (gap && (!shouldCloseGap || shouldCloseGap(gap))) {
       totalClosedSec += gap.duration;
       closedGapCount++;
     }
@@ -151,16 +154,34 @@ export function closeTrackGaps(tracks: TimelineTrack[], trackId: string, epsilon
 }
 
 export function closeAllGaps(tracks: TimelineTrack[], epsilon = 0.01): CloseGapsResult {
+  return compactGapsAcrossTracks(tracks, epsilon);
+}
+
+export function closeGapsInWorkArea(
+  tracks: TimelineTrack[], area: TimelineWorkArea | null | undefined, epsilon = 0.01,
+): CloseGapsResult {
+  if (!isEditableWorkArea(area)) {
+    return { tracks, closedGapCount: 0, totalClosedSec: 0, skippedLockedTracks: 0 };
+  }
+  const { inPoint, outPoint } = area;
+  return compactGapsAcrossTracks(tracks, epsilon, gap =>
+    gap.start >= inPoint - WORK_AREA_EDGE_TOLERANCE && gap.end <= outPoint + WORK_AREA_EDGE_TOLERANCE,
+  );
+}
+
+function compactGapsAcrossTracks(
+  tracks: TimelineTrack[], epsilon: number, shouldCloseGap?: (gap: TimelineGap) => boolean,
+): CloseGapsResult {
   let nextTracks = tracks;
   let closedGapCount = 0;
   let totalClosedSec = 0;
   let skippedLockedTracks = 0;
   tracks.forEach((track, trackIndex) => {
     if (isTrackLocked(track)) {
-      if (findTrackGaps(track, epsilon).length > 0) skippedLockedTracks++;
+      if (findTrackGaps(track, epsilon).some(gap => !shouldCloseGap || shouldCloseGap(gap))) skippedLockedTracks++;
       return;
     }
-    const result = compactTrackGaps(track, epsilon);
+    const result = compactTrackGaps(track, epsilon, shouldCloseGap);
     closedGapCount += result.closedGapCount;
     if (result.track === track) return;
     totalClosedSec += result.totalClosedSec;

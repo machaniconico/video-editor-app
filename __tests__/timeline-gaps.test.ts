@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { closeAllGaps, closeGapAtPlayhead, closeTrackGaps, countEditableGaps, findAdjacentGap, findTrackGaps } from "../lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, closeGapsInWorkArea, closeTrackGaps, countEditableGaps, findAdjacentGap, findTrackGaps } from "../lib/timeline-gaps";
 
 function clip(id: string, timelineOffset: number, sourceLength: number, speed = 1): TimelineClip {
   return {
@@ -195,6 +195,74 @@ describe("closeTrackGaps", () => {
     expect(result.reason).toBe("no-gaps");
     expect(result.tracks).toBe(tracks);
     expect(closeTrackGaps(tracks, "selected").totalClosedSec).toBe(0.125);
+  });
+});
+
+describe("closeGapsInWorkArea", () => {
+  it("closes gaps contained in the original range and shifts later clips while preserving other gaps", () => {
+    const video = track("video", [2, 5, 8, 11, 14, 17].map(start => clip(String(start), start, 1)));
+    const tracks = [video];
+
+    const result = closeGapsInWorkArea(tracks, { inPoint: 4, outPoint: 12.5 });
+
+    expect(result).toMatchObject({ closedGapCount: 2, totalClosedSec: 4, skippedLockedTracks: 0 });
+    expect(result.tracks[0].clips.map(item => item.timelineOffset)).toEqual([2, 5, 6, 7, 10, 13]);
+    expect(result.tracks[0].clips[1]).toBe(video.clips[1]);
+    expect(findTrackGaps(result.tracks[0]).map(({ start, end }) => [start, end])).toEqual([
+      [0, 2], [3, 5], [8, 10], [11, 13],
+    ]);
+    expect(video.clips.map(item => item.timelineOffset)).toEqual([2, 5, 8, 11, 14, 17]);
+  });
+
+  it("compacts each editable track and counts each locked track with eligible gaps once", () => {
+    const video = track("video", [clip("a", 0, 2), clip("b", 4, 1)]);
+    const audio = { ...track("audio", [clip("c", 0, 3), clip("d", 4, 1)]), type: "audio" as const };
+    const locked = track("locked", [clip("e", 0, 2), clip("f", 3, 0.5), clip("g", 4, 1)], true);
+    const lockedOutside = track("lockedOutside", [clip("h", 1, 1)], true);
+    const unchanged = track("unchanged", [clip("i", 0, 2), clip("j", 5, 1)]);
+
+    const result = closeGapsInWorkArea([video, audio, locked, lockedOutside, unchanged], { inPoint: 2, outPoint: 4 });
+
+    expect(result).toMatchObject({ closedGapCount: 2, totalClosedSec: 3, skippedLockedTracks: 1 });
+    expect(result.tracks[0].clips[1].timelineOffset).toBe(2);
+    expect(result.tracks[1].clips[1].timelineOffset).toBe(3);
+    expect(result.tracks[2]).toBe(locked);
+    expect(result.tracks[3]).toBe(lockedOutside);
+    expect(result.tracks[4]).toBe(unchanged);
+  });
+
+  it.each([null, undefined, { inPoint: 4, outPoint: 2 }, { inPoint: NaN, outPoint: 4 }])(
+    "keeps the original tracks for an unset or invalid range %j",
+    area => {
+      const tracks = [track("video", [clip("a", 2, 1)], true)];
+      const result = closeGapsInWorkArea(tracks, area);
+      expect(result).toEqual({ tracks, closedGapCount: 0, totalClosedSec: 0, skippedLockedTracks: 0 });
+      expect(result.tracks).toBe(tracks);
+    },
+  );
+
+  it("keeps the original tracks when no eligible gap can be closed", () => {
+    const editable = track("video", [clip("a", 0, 2), clip("b", 4, 1)]);
+    const locked = track("locked", editable.clips, true);
+    const tracks = [editable, locked];
+
+    const outside = closeGapsInWorkArea(tracks, { inPoint: 5, outPoint: 7 });
+    expect(outside).toEqual({ tracks, closedGapCount: 0, totalClosedSec: 0, skippedLockedTracks: 0 });
+    expect(outside.tracks).toBe(tracks);
+
+    const lockedTracks = [locked];
+    const lockedOnly = closeGapsInWorkArea(lockedTracks, { inPoint: 2, outPoint: 4 });
+    expect(lockedOnly).toEqual({ tracks: lockedTracks, closedGapCount: 0, totalClosedSec: 0, skippedLockedTracks: 1 });
+    expect(lockedOnly.tracks).toBe(lockedTracks);
+  });
+
+  it("only absorbs floating-point error at the range edges independently of the gap threshold", () => {
+    const tracks = [track("video", [clip("a", 0, 2), clip("b", 4, 1)])];
+
+    expect(closeGapsInWorkArea(tracks, { inPoint: 2.0000001, outPoint: 3.9999999 }).closedGapCount).toBe(1);
+    expect(closeGapsInWorkArea(tracks, { inPoint: 2.005, outPoint: 4 }).tracks).toBe(tracks);
+    expect(closeGapsInWorkArea(tracks, { inPoint: 2, outPoint: 3.995 }).tracks).toBe(tracks);
+    expect(closeGapsInWorkArea(tracks, { inPoint: 2, outPoint: 4 }, 2).tracks).toBe(tracks);
   });
 });
 

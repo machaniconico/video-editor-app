@@ -914,6 +914,10 @@ const shortcuts = [
   ["closeSelectedTrackGaps", { key: ";", metaKey: true, altKey: true }],
   ["closeSelectedTrackGaps", { key: "…", metaKey: true, altKey: true }],
   ["closeSelectedTrackGaps", { key: ";", ctrlKey: true, altKey: true }],
+  ["closeGapsInWorkArea", { key: "'", metaKey: true, altKey: true }],
+  ["closeGapsInWorkArea", { key: "æ", metaKey: true, altKey: true }],
+  ["closeGapsInWorkArea", { key: "'", ctrlKey: true, altKey: true }],
+  ["closeGapsInWorkArea", { key: "'", code: "Digit7", ctrlKey: true, altKey: true, shiftKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", metaKey: true, altKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", ctrlKey: true, altKey: true }],
   ["liftWorkArea", { key: ";" }],
@@ -3678,6 +3682,38 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[playheadIndex + 1]).toMatchObject({
       id: "closeSelectedTrackGaps", label: "選択トラックの空白をすべて詰める",
       keysApple: ["⌘⌥;"], keysOther: ["Ctrl+Alt+;"], modifier: true, shift: false, alt: true,
+    });
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", "æ"],
+    ["Win32", "ctrlKey", "'"],
+    ["Linux", "ctrlKey", "'"],
+  ])("distinguishes the work-area gap shortcut from other apostrophe shortcuts on %s", (platform, modifier, altKeyOutput) => {
+    const { actions, press } = setup({ platform });
+    const called = vi.fn();
+    Object.assign(actions, {
+      closeGapsInWorkArea: () => called("closeGapsInWorkArea"),
+      jumpNextGap: () => called("jumpNextGap"),
+      extractWorkArea: () => called("extractWorkArea"),
+    });
+
+    expect(press({ key: altKeyOutput, [modifier]: true, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: altKeyOutput, [modifier]: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: altKeyOutput, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "'" }).preventDefault).toHaveBeenCalledOnce();
+    expect(called.mock.calls).toEqual([
+      ["closeGapsInWorkArea"], ["closeGapsInWorkArea"], ["jumpNextGap"], ["extractWorkArea"],
+    ]);
+  });
+
+  it("lists the work-area gap shortcut after the selected-track shortcut with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const selectedIndex = editing?.items.findIndex(item => item.id === "closeSelectedTrackGaps") ?? -1;
+    expect(selectedIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[selectedIndex + 1]).toMatchObject({
+      id: "closeGapsInWorkArea", label: "イン／アウト範囲内の空白をすべて詰める",
+      keysApple: ["⌘⌥'"], keysOther: ["Ctrl+Alt+'"], modifier: true, shift: false, alt: true,
     });
   });
 

@@ -58,7 +58,7 @@ import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
-import { closeAllGaps, closeGapAtPlayhead, closeTrackGaps, countEditableGaps, findAdjacentGap } from "@/lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, closeGapsInWorkArea, closeTrackGaps, countEditableGaps, findAdjacentGap } from "@/lib/timeline-gaps";
 import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
@@ -2178,6 +2178,19 @@ export default function EditorScreen() {
     void Haptics.selectionAsync();
     showToast(`${result.closedGapCount}件の空白（${result.totalClosedSec.toFixed(1)}秒）を詰めました`, "success");
   };
+  const handleCloseGapsInWorkArea = () => {
+    if (!normalizedWorkArea) return showToast("イン／アウト範囲を設定してください");
+    const result = closeGapsInWorkArea(tracks, normalizedWorkArea);
+    if (result.tracks === tracks) {
+      return showToast(result.skippedLockedTracks > 0
+        ? "範囲内の空白があるトラックはすべてロックされています"
+        : "イン／アウト範囲内に詰める空白がありません");
+    }
+    setTracks(prev => prev === tracks ? result.tracks : closeGapsInWorkArea(prev, normalizedWorkArea).tracks, "separate");
+    void Haptics.selectionAsync();
+    const note = result.skippedLockedTracks > 0 ? `（ロック中${result.skippedLockedTracks}トラックをスキップ）` : "";
+    showToast(`${result.closedGapCount}件の空白（${result.totalClosedSec.toFixed(1)}秒）を詰めました${note}`, "success");
+  };
   const handleToggleWorkAreaLoop = () => {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
@@ -3837,6 +3850,7 @@ export default function EditorScreen() {
     closeAllGaps: isFullscreenPreview ? undefined : handleCloseGaps,
     closeGapAtPlayhead: isFullscreenPreview ? undefined : handleCloseGapAtPlayhead,
     closeSelectedTrackGaps: isFullscreenPreview ? undefined : handleCloseSelectedTrackGaps,
+    closeGapsInWorkArea: isFullscreenPreview ? undefined : handleCloseGapsInWorkArea,
     liftWorkArea: isFullscreenPreview ? undefined : handleLiftWorkArea,
     extractWorkArea: isFullscreenPreview ? undefined : handleExtractWorkArea,
     openTimelineIndex: () => setIndexOpen(true),
