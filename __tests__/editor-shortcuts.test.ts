@@ -767,6 +767,10 @@ const shortcuts = [
   ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
   ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
   ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
+  ["trackVolumeFineUp", { key: "PageUp", altKey: true, metaKey: true }],
+  ["trackVolumeFineDown", { key: "PageDown", altKey: true, metaKey: true }],
+  ["trackVolumeFineUp", { key: "PageUp", altKey: true, ctrlKey: true }],
+  ["trackVolumeFineDown", { key: "PageDown", altKey: true, ctrlKey: true }],
   ["resetSelectedTrackMixer", { key: "R", altKey: true, shiftKey: true }],
   ["resetSelectedTrackMixer", { key: "‰", altKey: true, shiftKey: true }],
   ["resetAllTrackMixers", { key: "®", metaKey: true, altKey: true }],
@@ -2956,6 +2960,44 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items.find(item => item.id === id)).toMatchObject({
       label, keysApple: [`⌥⇧${key}`], keysOther: [`Alt+Shift+${key}`],
     });
+  });
+
+  it.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+    ["Linux", "ctrlKey"],
+  ] as const)("dispatches fine volume and existing Page shortcuts distinctly on %s", (platform, modifier) => {
+    const { actions, press } = setup({ platform });
+    const chords = [
+      ["trackVolumeFineUp", { key: "PageUp", altKey: true, [modifier]: true }],
+      ["trackVolumeFineDown", { key: "PageDown", altKey: true, [modifier]: true }],
+      ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
+      ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
+      ["selectPrevTrack", { key: "PageUp", altKey: true }],
+      ["selectNextTrack", { key: "PageDown", altKey: true }],
+      ["stepFiveFramesBackward", { key: "PageUp", shiftKey: true }],
+      ["stepFiveFramesForward", { key: "PageDown", shiftKey: true }],
+      ["stepCoarseBackward", { key: "PageUp" }],
+      ["stepCoarseForward", { key: "PageDown" }],
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+
+    for (const [id, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      expect(run.mock.calls).toEqual([[id]]);
+      run.mockClear();
+    }
+  });
+
+  it("lists fine volume shortcuts after the regular volume shortcuts in editing", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const trackVolumeDownIndex = editing?.items.findIndex(item => item.id === "trackVolumeDown") ?? -1;
+    expect(trackVolumeDownIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items.slice(trackVolumeDownIndex + 1, trackVolumeDownIndex + 3)).toMatchObject([
+      { id: "trackVolumeFineUp", label: "選択トラックの音量を2%上げる", keysApple: ["⌘⌥PgUp"], keysOther: ["Ctrl+Alt+PgUp"] },
+      { id: "trackVolumeFineDown", label: "選択トラックの音量を2%下げる", keysApple: ["⌘⌥PgDn"], keysOther: ["Ctrl+Alt+PgDn"] },
+    ]);
   });
 
   it.each([

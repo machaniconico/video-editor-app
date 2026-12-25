@@ -4,6 +4,7 @@ import type { TimelineTrack } from "./editor-context";
 export const TRACK_VOLUME_MIN = 0;
 export const TRACK_VOLUME_MAX = 1;
 export const TRACK_VOLUME_STEP = 0.1;
+export const TRACK_VOLUME_FINE_STEP = 0.02;
 
 /** Linear gain as a dB label: "-∞ dB", "0.0 dB", "+3.5 dB", "-6.0 dB". */
 export function volumeToDbLabel(volume: unknown): string {
@@ -19,7 +20,7 @@ export function clampTrackVolume(value: unknown): number {
   return Math.min(TRACK_VOLUME_MAX, Math.max(TRACK_VOLUME_MIN, value));
 }
 
-/** Rounds to a whole percent so repeated 10% steps never drift (0.1 + 0.2 …). */
+/** Rounds to a whole percent so repeated mixer steps never drift. */
 export function snapMixerValue(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -127,6 +128,7 @@ export function stepTrackVolume(
   tracks: TimelineTrack[],
   trackId: string | null | undefined,
   direction: TrackVolumeDirection,
+  stepSize = TRACK_VOLUME_STEP,
 ): StepTrackVolumeResult {
   const track = tracks.find(item => item.id === trackId);
   if (!track) return { tracks, changed: false, volume: 1, reason: "not-found" };
@@ -134,7 +136,8 @@ export function stepTrackVolume(
   if (!isMixerTrack(track)) return { tracks, changed: false, volume: 1, trackLabel, reason: "unsupported" };
 
   const current = snapMixerValue(clampTrackVolume(track.volume));
-  const step = direction === "up" ? TRACK_VOLUME_STEP : -TRACK_VOLUME_STEP;
+  const increment = Number.isFinite(stepSize) && stepSize > 0 ? stepSize : TRACK_VOLUME_STEP;
+  const step = direction === "up" ? increment : -increment;
   const target = snapMixerValue(clampTrackVolume(current + step));
   const nextTracks = updateTrackMixer(tracks, track.id, { volume: target });
   if (nextTracks === tracks) return { tracks, changed: false, volume: current, trackLabel, reason: "unchanged" };

@@ -138,7 +138,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, type TrackMoveDirection } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
+import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleLockOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -3550,14 +3550,14 @@ export default function EditorScreen() {
     showToast(`${result.trackLabel} パン: ${panToSpokenLabel(result.pan)}`, "success");
   }
 
-  function handleStepSelectedTrackVolume(direction: "up" | "down") {
+  function handleStepSelectedTrackVolume(direction: "up" | "down", stepSize?: number) {
     if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
     const trackId = resolveActiveTrackId(
       tracks,
       selection?.size === 1 ? selection.keys().next().value : selected?.track.id,
       selectedTrackId,
     );
-    const result = stepTrackVolume(tracks, trackId, direction);
+    const result = stepTrackVolume(tracks, trackId, direction, stepSize);
     if (!result.changed) {
       if (result.reason === "not-found") return showToast("トラックを選択してください");
       if (result.reason === "unsupported") return showToast("このトラックは音量調整に対応していません");
@@ -3567,7 +3567,7 @@ export default function EditorScreen() {
       return;
     }
 
-    setTracks(prev => prev === tracks ? result.tracks : stepTrackVolume(prev, trackId, direction).tracks, "separate");
+    setTracks(prev => prev === tracks ? result.tracks : stepTrackVolume(prev, trackId, direction, stepSize).tracks, "separate");
     void Haptics.selectionAsync();
     showToast(`${result.trackLabel} 音量: ${Math.round(result.volume * 100)}% (${volumeToDbLabel(result.volume)})`, "success");
   }
@@ -3744,6 +3744,8 @@ export default function EditorScreen() {
     resetSelectedTrackPan: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("reset"),
     trackVolumeUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up"),
     trackVolumeDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down"),
+    trackVolumeFineUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up", TRACK_VOLUME_FINE_STEP),
+    trackVolumeFineDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down", TRACK_VOLUME_FINE_STEP),
     resetSelectedTrackMixer: isFullscreenPreview ? undefined : handleResetSelectedTrackMixer,
     resetAllTrackMixers: isFullscreenPreview ? undefined : handleResetAllTrackMixers,
     soloExclusiveSelectedTrack: isFullscreenPreview ? undefined : () => handleTrackMix("solo"),

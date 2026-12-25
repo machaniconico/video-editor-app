@@ -5,6 +5,7 @@ import {
   resetAllTrackMixers,
   resetTrackMixer,
   stepTrackVolume,
+  TRACK_VOLUME_FINE_STEP,
   updateTrackMixer,
   volumeToDbLabel,
 } from "../lib/audio-mixer";
@@ -122,6 +123,40 @@ describe("stepTrackVolume", () => {
     const result = stepTrackVolume(tracks, "a", "up");
     expect(result).toEqual({ tracks, changed: false, volume: 1, trackLabel: "a", reason: "unsupported" });
     expect(result.tracks).toBe(tracks);
+  });
+
+  it.each([
+    ["up", 0.52],
+    ["down", 0.48],
+  ] as const)("fine steps %s by 2 percentage points", (direction, volume) => {
+    const target = track("a", { volume: 0.5 });
+    const other = track("b");
+    const tracks = [target, other];
+
+    const result = stepTrackVolume(tracks, "a", direction, TRACK_VOLUME_FINE_STEP);
+
+    expect(result).toEqual({ tracks: [{ ...target, volume }, other], changed: true, volume, trackLabel: "a" });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks[1]).toBe(other);
+    expect(target.volume).toBe(0.5);
+  });
+
+  it.each([
+    ["up", 0.99, 1],
+    ["down", 0.01, 0],
+  ] as const)("clamps fine steps %s and reuses the array at the limit", (direction, input, limit) => {
+    const result = stepTrackVolume([track("a", { volume: input })], "a", direction, TRACK_VOLUME_FINE_STEP);
+    expect(result).toMatchObject({ changed: true, volume: limit, tracks: [{ volume: limit }] });
+
+    const atLimit = stepTrackVolume(result.tracks, "a", direction, TRACK_VOLUME_FINE_STEP);
+    expect(atLimit).toMatchObject({ changed: false, volume: limit, reason: "unchanged" });
+    expect(atLimit.tracks).toBe(result.tracks);
+  });
+
+  it.each([0, -0.02, NaN, Infinity, -Infinity])("uses the default step when the step size is %s", stepSize => {
+    const tracks = [track("a", { volume: 0.5 })];
+    expect(stepTrackVolume(tracks, "a", "up", stepSize)).toMatchObject({ changed: true, volume: 0.6 });
+    expect(stepTrackVolume(tracks, "a", "down", stepSize)).toMatchObject({ changed: true, volume: 0.4 });
   });
 });
 

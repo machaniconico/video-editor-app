@@ -107,6 +107,8 @@ export interface EditorShortcutActions {
   resetSelectedTrackPan?: () => void;
   trackVolumeUp?: () => void;
   trackVolumeDown?: () => void;
+  trackVolumeFineUp?: () => void;
+  trackVolumeFineDown?: () => void;
   resetSelectedTrackMixer?: () => void;
   resetAllTrackMixers?: () => void;
   toggleSelectedTrackLock?: () => void;
@@ -400,6 +402,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
     binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
     binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),
+    binding("trackVolumeFineUp", "選択トラックの音量を2%上げる", ["PageUp"], true, false, true),
+    binding("trackVolumeFineDown", "選択トラックの音量を2%下げる", ["PageDown"], true, false, true),
     binding("resetSelectedTrackMixer", "選択トラックのミキサーをリセット", ["R"], false, true, true),
     binding("resetAllTrackMixers", "全トラックのミキサーをリセット", ["R"], true, false, true),
     binding("toggleSelectedTrackLock", "選択トラックのロック切替", ["L"], false, true, true),
