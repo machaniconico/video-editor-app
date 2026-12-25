@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   isTrackAudible,
   resetAllTrackMixers,
+  resetAllTrackPans,
   resetTrackMixer,
   stepTrackPan,
   stepTrackVolume,
@@ -252,6 +253,35 @@ describe("resetAllTrackMixers", () => {
     expect(next[1]).toMatchObject({ id: "m", volume: 1, isMuted: false, isSolo: false });
     expect(next[2].volume).toBe(1);
     expect(tracks[1].volume).toBe(0.4);
+  });
+});
+
+describe("resetAllTrackPans", () => {
+  it("removes off-center pan from mixer tracks and preserves all other fields", () => {
+    const mixerTracks = [
+      track("video", { type: "video", pan: -0.5, volume: 0.4, isHidden: true }),
+      track("audio", { pan: 0.25, volume: 0, isMuted: true }),
+      track("bgm", { type: "bgm", pan: 0.75, volume: 0.8, isSolo: true }),
+    ];
+    const adjustment = track("adjustment", { type: "adjustment" as TimelineTrack["type"], pan: -0.25 });
+    const centered = track("centered", { pan: 0 });
+    const tracks = [...mixerTracks, adjustment, centered];
+
+    const next = resetAllTrackPans(tracks);
+
+    expect(next).not.toBe(tracks);
+    expect(next.slice(0, 3)).toStrictEqual(mixerTracks.map(({ pan, ...rest }) => rest));
+    expect(mixerTracks.map(({ pan }) => pan)).toEqual([-0.5, 0.25, 0.75]);
+    expect(next[3]).toBe(adjustment);
+    expect(next[4]).toBe(centered);
+  });
+
+  it("returns the same array when all mixer tracks have neutral pan", () => {
+    const tracks = [
+      track("audio", { volume: 0.3, isMuted: true }),
+      track("bgm", { type: "bgm", pan: 0, isSolo: true }),
+    ];
+    expect(resetAllTrackPans(tracks)).toBe(tracks);
   });
 });
 

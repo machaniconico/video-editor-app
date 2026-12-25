@@ -114,6 +114,7 @@ export interface EditorShortcutActions {
   panSelectedTrackFineLeft?: () => void;
   panSelectedTrackFineRight?: () => void;
   resetSelectedTrackPan?: () => void;
+  resetAllTrackPans?: () => void;
   trackVolumeUp?: () => void;
   trackVolumeDown?: () => void;
   trackVolumeFineUp?: () => void;
@@ -429,6 +430,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("panSelectedTrackFineLeft", "選択トラックのパンを左へ2%", ["5"], true, false, true),
     binding("panSelectedTrackFineRight", "選択トラックのパンを右へ2%", ["6"], true, false, true),
     binding("resetSelectedTrackPan", "選択トラックのパンを中央にリセット", ["0"], false, true, true),
+    binding("resetAllTrackPans", "全トラックのパンを中央にリセット", ["Y"], false, true, true),
     binding("trackVolumeUp", "選択トラックの音量を10%上げる", ["PageUp"], false, true, true),
     binding("trackVolumeDown", "選択トラックの音量を10%下げる", ["PageDown"], false, true, true),
     binding("trackVolumeFineUp", "選択トラックの音量を2%上げる", ["PageUp"], true, false, true),
@@ -678,6 +680,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
     "“": "[", "‘": "]", "”": "[", "’": "]",
     "…": ";", "æ": "'", "÷": "/", "«": "\\",
     "ø": "o", "Ø": "o", "∆": "j", "Ô": "j", "π": "p", "∏": "p",
+    "Á": "y",
     "≠": "=", "–": "-", "±": "=", "—": "-",
     "º": "0", "‚": "0", "¡": "1", "™": "2", "£": "3", "¢": "4", "∞": "5", "§": "6", "¶": "7", "•": "8",
   };

@@ -116,6 +116,9 @@ describe("filterShortcutGroups", () => {
     ["⌘⇧Y", true, ["clearAllClipLabelColors"]],
     ["Cmd+Shift+Y", true, ["clearAllClipLabelColors"]],
     ["Ctrl+Shift+Y", false, ["clearAllClipLabelColors"]],
+    ["全トラックのパンを中央にリセット", true, ["resetAllTrackPans"]],
+    ["⌥⇧Y", true, ["resetAllTrackPans"]],
+    ["Alt+Shift+Y", false, ["resetAllTrackPans"]],
     ["全クリップのメモを一括削除", true, ["clearAllClipNotes"]],
     ["⌘⌥L", true, ["clearAllClipNotes"]],
     ["Cmd+Alt+L", true, ["clearAllClipNotes"]],
@@ -933,6 +936,7 @@ const shortcuts = [
   ["panSelectedTrackFineLeft", { key: "5", altKey: true, metaKey: true }],
   ["panSelectedTrackFineRight", { key: "6", altKey: true, metaKey: true }],
   ["resetSelectedTrackPan", { key: "0", altKey: true, shiftKey: true }],
+  ["resetAllTrackPans", { key: "Y", altKey: true, shiftKey: true }],
   ["trackVolumeUp", { key: "PageUp", altKey: true, shiftKey: true }],
   ["trackVolumeDown", { key: "PageDown", altKey: true, shiftKey: true }],
   ["trackVolumeFineUp", { key: "PageUp", altKey: true, metaKey: true }],
@@ -3057,28 +3061,46 @@ describe("extended editor shortcuts", () => {
   });
 
   it.each([
-    ["MacIntel", "metaKey", "ctrlKey"],
-    ["Win32", "ctrlKey", "metaKey"],
-    ["Linux", "ctrlKey", "metaKey"],
-  ])("dispatches the three Y shortcuts distinctly on %s", (platform, modifier, otherModifier) => {
+    ["MacIntel", "metaKey", "ctrlKey", "Á"],
+    ["MacIntel", "metaKey", "ctrlKey", "Y"],
+    ["Win32", "ctrlKey", "metaKey", "Y"],
+    ["Linux", "ctrlKey", "metaKey", "Y"],
+  ])("dispatches Y shortcuts distinctly on %s (%s / %s, reset key %s)", (platform, modifier, otherModifier, resetKey) => {
     const { actions, press, release } = setup({ platform });
     const run = vi.fn();
     Object.assign(actions, {
       addAdjustmentLayer: () => run("add layer"),
       toggleAdjustmentPanel: () => run("toggle panel"),
       clearAllClipLabelColors: () => run("clear labels"),
+      resetAllTrackPans: () => run("reset pans"),
     });
 
     for (const chord of [
       { key: "y" },
       { key: "Y", shiftKey: true },
       { key: "Y", shiftKey: true, [modifier]: true },
+      { key: resetKey, altKey: true, shiftKey: true },
     ]) {
       expect(press(chord).preventDefault).toHaveBeenCalledOnce();
       release(chord.key);
     }
     expect(press({ key: "Y", shiftKey: true, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
-    expect(run.mock.calls).toEqual([["add layer"], ["toggle panel"], ["clear labels"]]);
+    expect(run.mock.calls).toEqual([["add layer"], ["toggle panel"], ["clear labels"], ["reset pans"]]);
+  });
+
+  it("consumes Apple pan reset repeats until keyup reports Á", () => {
+    const { actions, press, release } = setup({ platform: "MacIntel" });
+    const resetAllTrackPans = vi.fn();
+    Object.assign(actions, { resetAllTrackPans });
+    const chord = { key: "Á", altKey: true, shiftKey: true };
+    const repeat = { ...chord, repeat: true };
+
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    expect(release("Á").preventDefault).not.toHaveBeenCalled();
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(resetAllTrackPans).toHaveBeenCalledOnce();
   });
 
   it("displays Y for adding adjustment layers on Apple and other platforms", () => {

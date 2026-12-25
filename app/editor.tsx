@@ -139,7 +139,7 @@ import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-
 import { moveTrack, moveTrackToEdge, type TrackMoveDirection, type TrackMoveEdge } from "@/lib/track-meta";
 import { createTrack, duplicateTrack, findAdjacentTrack, findEdgeTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
-import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_PAN_FINE_STEP, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
+import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetAllTrackPans, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_PAN_FINE_STEP, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleLockOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
 import { showAllTracks } from "@/lib/track-visibility";
 import { filterEditableTracks, isTrackLocked, unlockAllTracks } from "@/lib/track-lock";
@@ -3661,6 +3661,15 @@ export default function EditorScreen() {
     showToast("全トラックのミキサーをリセットしました", "success");
   }
 
+  function handleResetAllTrackPans() {
+    const next = resetAllTrackPans(tracks);
+    if (next === tracks) return showToast("リセットするトラックパンがありません");
+
+    setTracks(prev => prev === tracks ? next : resetAllTrackPans(prev), "separate");
+    void Haptics.selectionAsync();
+    showToast("全トラックのパンを中央にリセットしました", "success");
+  }
+
   function handleToggleSelectedTrackFlag(flag: TrackToggleFlag) {
     const targetTrackIds = resolveTargetTrackIds(tracks, selection, selected?.track.id, selectedTrackId);
     if (!targetTrackIds) return showToast("トラックまたはクリップを選択してください");
@@ -3808,6 +3817,7 @@ export default function EditorScreen() {
     panSelectedTrackFineLeft: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("left", TRACK_PAN_FINE_STEP),
     panSelectedTrackFineRight: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("right", TRACK_PAN_FINE_STEP),
     resetSelectedTrackPan: isFullscreenPreview ? undefined : () => handleStepSelectedTrackPan("reset"),
+    resetAllTrackPans: isFullscreenPreview ? undefined : handleResetAllTrackPans,
     trackVolumeUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up"),
     trackVolumeDown: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("down"),
     trackVolumeFineUp: isFullscreenPreview ? undefined : () => handleStepSelectedTrackVolume("up", TRACK_VOLUME_FINE_STEP),
