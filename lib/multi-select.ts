@@ -9,7 +9,7 @@ import { findLinkedAudioClips, isClipMuted, resolveLinkedAudioClip } from "./cli
 import { sanitizeClipLabelColor, sanitizeClipNote } from "./clip-meta";
 import { hasResettableSpeed } from "./clip-speed-actions";
 import { normalizeAudioFade } from "./render-plan/audio-fx";
-import { hasResettableAttribute, resetClipAttributes, supportsAttribute } from "./clip-attributes";
+import { ATTRIBUTE_CATEGORY_LABELS, hasResettableAttribute, resetClipAttributes, supportsAttribute, type AttributeCategory } from "./clip-attributes";
 import {
   AUDIO_FINISHING_PRESETS, AUDIO_NOISE_REDUCTION_PROFILES, DEFAULT_DUCK_AMOUNT, matchAudioFinishingPreset, matchNoiseReductionProfile,
 } from "./audio-pro";
@@ -244,6 +244,38 @@ export function clearAllClipAudioProcessing(
       if (!hasActiveAudioProcessing(clip)) return clip;
       clearedCount++;
       return resetClipAttributes(clip, ["audio"]);
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
+}
+
+export function clearAllClipAttributes(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  const categories = Object.keys(ATTRIBUTE_CATEGORY_LABELS) as AttributeCategory[];
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    const allowed = categories.filter(category => supportsAttribute(track.type, category));
+    const canReset = (clip: TimelineClip) => allowed.some(category => hasResettableAttribute(clip, category));
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(canReset).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!canReset(clip)) return clip;
+      clearedCount++;
+      if (track.type === "video") return resetClipAttributes(clip, allowed);
+
+      // Keep unsupported video animations out of the speed reset's retiming pass.
+      const { keyframes, masks, ...audioClip } = clip;
+      const next = resetClipAttributes(audioClip, allowed);
+      if ("keyframes" in clip) next.keyframes = keyframes;
+      if ("masks" in clip) next.masks = masks;
+      return next;
     });
     return clearedCount === before ? track : { ...track, clips };
   });

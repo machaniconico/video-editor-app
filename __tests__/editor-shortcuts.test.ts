@@ -51,6 +51,8 @@ describe("filterShortcutGroups", () => {
     ["⌥⇧Backspace", true, ["deleteSelectedTrack"]],
     ["⌘+⌥+X", true, ["resetClipAttributes"]],
     ["⌘ + ⌥ + X", true, ["resetClipAttributes"]],
+    ["⌘+⌥+⇧+X", true, ["clearAllClipAttributes"]],
+    ["Ctrl+Alt+Shift+X", false, ["clearAllClipAttributes"]],
     ["⌘⇧X", true, ["clearAllTransitions"]],
     ["Ctrl+Shift+X", false, ["clearAllTransitions"]],
     ["全マーカーを一括削除", true, ["clearAllMarkers"]],
@@ -740,6 +742,7 @@ const shortcuts = [
   ["clearAllClipTransforms", { key: "©", metaKey: true, altKey: true }],
   ["clearAllClipTransforms", { key: "G", ctrlKey: true, altKey: true }],
   ["clearAllClipAudioProcessing", { key: "p", metaKey: true, altKey: true }],
+  ["clearAllClipAttributes", { key: "X", metaKey: true, altKey: true, shiftKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -2015,6 +2018,37 @@ describe("extended editor shortcuts", () => {
     expect(items[transformIndex + 1]).toMatchObject({
       id: "clearAllClipAudioProcessing", label: "全クリップの音量・音声処理を一括リセット",
       keysApple: ["⌘⌥P"], keysOther: ["Ctrl+Alt+P"], modifier: true, shift: false, alt: true,
+    });
+  });
+
+  it.each([
+    ["MacIntel", "X", "metaKey", "≈", "˛"],
+    ["MacIntel", "˛", "metaKey", "≈", "˛"],
+    ["Win32", "X", "ctrlKey", "x", "X"],
+    ["Linux", "X", "ctrlKey", "x", "X"],
+  ] as const)("clears all clip attributes on %s with %s", (platform, key, modifier, altKey, shiftAltKey) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const ids = ["clearAllClipAttributes", "resetClipAttributes", "resetClipTransform", "clearAllTransitions"];
+    for (const id of ids) Object.assign(actions, { [id]: () => run(id) });
+
+    for (const chord of [
+      { key, [modifier]: true, altKey: true, shiftKey: true },
+      { key: altKey, [modifier]: true, altKey: true },
+      { key: shiftAltKey, altKey: true, shiftKey: true },
+      { key: "X", [modifier]: true, shiftKey: true },
+    ]) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(run.mock.calls).toEqual(ids.map(id => [id]));
+  });
+
+  it("lists the all-attribute reset after the audio processing reset on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const audioIndex = items.findIndex(item => item.id === "clearAllClipAudioProcessing");
+    expect(items[audioIndex + 1]).toMatchObject({
+      id: "clearAllClipAttributes", label: "全クリップの属性を一括リセット",
+      keysApple: ["⌘⌥⇧X"], keysOther: ["Ctrl+Alt+Shift+X"], modifier: true, shift: true, alt: true,
     });
   });
 

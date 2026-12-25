@@ -23,7 +23,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  clearAllClipAudioProcessing,
+  clearAllClipAttributes, clearAllClipAudioProcessing,
   clearAllClipEffects, clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
@@ -701,6 +701,79 @@ describe("clearAllClipAudioProcessing", () => {
     { rows: [locked], skippedLockedCount: 2 },
   ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
     const result = clearAllClipAudioProcessing(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
+  });
+});
+
+describe("clearAllClipAttributes", () => {
+  const videoAttributes: Partial<TimelineClip> = {
+    transition: { type: "fade", duration: 0.5 },
+    keyframes: [{ id: "scale", time: 6, property: "scale", value: 120, easing: "linear" }],
+    isFlippedH: true, isFlippedV: true, crop: { top: 1, right: 0, bottom: 0, left: 0 },
+    chromaKey: DEFAULT_CHROMA_KEY, blendMode: "multiply", isStabilized: true, blur: DEFAULT_CLIP_BLUR,
+    masks: [{
+      id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false,
+      keyframes: [{ id: "geometry", time: 6, x: 0, y: 0, width: 50, height: 50, rotation: 0, easing: "linear" }],
+    }],
+  };
+  const speedAndAudioAttributes: Partial<TimelineClip> = {
+    speed: 0.5, speedCurve: { name: "custom", points }, speedRamp: ramp.speedRamp,
+    isReversed: true, freezeFrameAt: 0,
+    volume: 0, volumeKeyframes: [{ time: 1, volume: 0.5, easing: "linear" }],
+    audioFadeIn: 0.25, audioFadeOut: 0.5, audioEq: { lowDb: 2, midDb: 0, highDb: -2 },
+    autoDuck: true, autoDuckAmount: 80,
+  };
+  const metadata = { labelColor: "#012AbC", note: "Review", isMuted: true, isDisabled: true };
+  const unchanged = clip("unchanged", 6, metadata);
+  const lockedVideo = {
+    ...row("video", clip("locked", 0, { ...videoAttributes, ...speedAndAudioAttributes }), unchanged),
+    id: "locked-video", isLocked: true,
+  };
+  const videoOnlyAudio = clip("video-only", 0, videoAttributes);
+  const lockedAudio = { ...row("audio", videoOnlyAudio), id: "locked-audio", isLocked: true };
+
+  it("resets every category on video clips and preserves metadata and unchanged references", () => {
+    const original = clip("video", 2, metadata);
+    const detailed = { ...original, ...videoAttributes, ...speedAndAudioAttributes };
+    const video = row("video", detailed, unchanged);
+    const untouched = row("bgm", unchanged);
+    const rows = [video, lockedVideo, lockedAudio, untouched];
+
+    const result = clearAllClipAttributes(rows);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks).not.toBe(rows);
+    expect(result.tracks[0]).toStrictEqual({ ...video, clips: [original, unchanged] });
+    expect(result.tracks[0].clips[1]).toBe(unchanged);
+    expect(result.tracks[1]).toBe(lockedVideo);
+    expect(result.tracks[2]).toBe(lockedAudio);
+    expect(result.tracks[3]).toBe(untouched);
+    expect(detailed).toMatchObject({ ...videoAttributes, ...speedAndAudioAttributes });
+  });
+
+  it("resets only speed and audio on audio and BGM tracks", () => {
+    const audio = { ...clip("audio", 0, videoAttributes), ...metadata };
+    const bgm = { ...clip("bgm", 0, videoAttributes), ...metadata };
+    const result = clearAllClipAttributes([
+      row("audio", { ...audio, ...speedAndAudioAttributes }, videoOnlyAudio),
+      row("bgm", { ...bgm, speed: 0.5 }),
+    ]);
+
+    expect(result).toMatchObject({ clearedCount: 2, skippedLockedCount: 0 });
+    expect(result.tracks[0].clips).toStrictEqual([audio, videoOnlyAudio]);
+    expect(result.tracks[0].clips[1]).toBe(videoOnlyAudio);
+    expect(result.tracks[1].clips).toStrictEqual([bgm]);
+    expect(result.tracks[1].clips[0].keyframes).toBe(bgm.keyframes);
+    expect(result.tracks[1].clips[0].masks).toBe(bgm.masks);
+  });
+
+  it.each([
+    { rows: [row("video", unchanged), row("audio", videoOnlyAudio)], skippedLockedCount: 0 },
+    { rows: [lockedVideo, lockedAudio], skippedLockedCount: 1 },
+  ])("returns the original tracks when no clips can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipAttributes(rows);
 
     expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
     expect(result.tracks).toBe(rows);
