@@ -58,7 +58,7 @@ import { BGM_TRACKS, FILTERS, type PanelType } from "@/components/editor/editor-
 import { EditorPreview } from "@/components/editor/editor-preview";
 import { editorStyles as styles } from "@/components/editor/editor-styles";
 import { MaskClipTime } from "@/components/editor/mask-fx-panels";
-import { closeAllGaps, closeGapAtPlayhead, countEditableGaps, findAdjacentGap } from "@/lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, closeTrackGaps, countEditableGaps, findAdjacentGap } from "@/lib/timeline-gaps";
 import { clipEndTime, sanitizeClipTiming, splitClipAtPlayhead } from "@/lib/timeline-seek";
 import { addMaskPoint, applyDraggedMaskPoint, canAddMaskPoint, patchMaskGeometry } from "@/lib/mask-overlay";
 import { renderEditorToolPanel } from "@/components/editor/editor-tool-panels";
@@ -2162,6 +2162,22 @@ export default function EditorScreen() {
     void Haptics.selectionAsync();
     showToast(`空白を詰めました (-${result.closedSec.toFixed(2)}秒)`, "success");
   };
+  const handleCloseSelectedTrackGaps = () => {
+    if (selection && selection.size > 1) return showToast("単一のトラックを選択してください");
+    const trackId = selection?.size ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
+    if (!trackId) return showToast("単一のトラックを選択してください");
+
+    const result = closeTrackGaps(tracks, trackId);
+    if (result.closedGapCount === 0) {
+      if (result.reason === "not-found") return showToast("トラックが見つかりません");
+      if (result.reason === "locked") return showToast("ロック中のトラックの空白は詰められません");
+      return showToast("選択トラックに詰める空白がありません");
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : closeTrackGaps(prev, trackId).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${result.closedGapCount}件の空白（${result.totalClosedSec.toFixed(1)}秒）を詰めました`, "success");
+  };
   const handleToggleWorkAreaLoop = () => {
     if (normalizedWorkArea) updateProject(toggleWorkAreaLoop(normalizedWorkArea, timelineTotalDuration));
   };
@@ -3804,6 +3820,7 @@ export default function EditorScreen() {
     rippleDeleteSelected: !isFullscreenPreview && (selection?.size || selected) ? () => handleRippleDelete() : undefined,
     closeAllGaps: isFullscreenPreview ? undefined : handleCloseGaps,
     closeGapAtPlayhead: isFullscreenPreview ? undefined : handleCloseGapAtPlayhead,
+    closeSelectedTrackGaps: isFullscreenPreview ? undefined : handleCloseSelectedTrackGaps,
     liftWorkArea: isFullscreenPreview ? undefined : handleLiftWorkArea,
     extractWorkArea: isFullscreenPreview ? undefined : handleExtractWorkArea,
     openTimelineIndex: () => setIndexOpen(true),

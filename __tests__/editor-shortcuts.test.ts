@@ -908,6 +908,9 @@ const shortcuts = [
   ["closeAllGaps", { key: "Delete", altKey: true }],
   ["closeGapAtPlayhead", { key: ";", metaKey: true }],
   ["closeGapAtPlayhead", { key: ";", ctrlKey: true }],
+  ["closeSelectedTrackGaps", { key: ";", metaKey: true, altKey: true }],
+  ["closeSelectedTrackGaps", { key: "…", metaKey: true, altKey: true }],
+  ["closeSelectedTrackGaps", { key: ";", ctrlKey: true, altKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", metaKey: true, altKey: true }],
   ["cleanEmptyTracks", { key: "Backspace", ctrlKey: true, altKey: true }],
   ["liftWorkArea", { key: ";" }],
@@ -3603,6 +3606,40 @@ describe("extended editor shortcuts", () => {
     expect(jumpPrevGap).toHaveBeenCalledTimes(prevKeys.length);
     expect(jumpNextGap).toHaveBeenCalledTimes(nextKeys.length);
     expect(closeGapAtPlayhead).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["MacIntel", "metaKey", "…"],
+    ["Win32", "ctrlKey", ";"],
+    ["Linux", "ctrlKey", ";"],
+  ])("distinguishes the selected-track shortcut from other semicolon shortcuts on %s", (platform, modifier, altKeyOutput) => {
+    const { actions, press } = setup({ platform });
+    const called = vi.fn();
+    Object.assign(actions, {
+      closeSelectedTrackGaps: () => called("closeSelectedTrackGaps"),
+      closeGapAtPlayhead: () => called("closeGapAtPlayhead"),
+      jumpPrevGap: () => called("jumpPrevGap"),
+      liftWorkArea: () => called("liftWorkArea"),
+    });
+
+    expect(press({ key: altKeyOutput, [modifier]: true, altKey: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(press({ key: altKeyOutput, [modifier]: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: ";", [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: altKeyOutput, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: ";" }).preventDefault).toHaveBeenCalledOnce();
+    expect(called.mock.calls).toEqual([
+      ["closeSelectedTrackGaps"], ["closeGapAtPlayhead"], ["jumpPrevGap"], ["liftWorkArea"],
+    ]);
+  });
+
+  it("lists the selected-track shortcut after the playhead shortcut with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const playheadIndex = editing?.items.findIndex(item => item.id === "closeGapAtPlayhead") ?? -1;
+    expect(playheadIndex).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[playheadIndex + 1]).toMatchObject({
+      id: "closeSelectedTrackGaps", label: "選択トラックの空白をすべて詰める",
+      keysApple: ["⌘⌥;"], keysOther: ["Ctrl+Alt+;"], modifier: true, shift: false, alt: true,
+    });
   });
 
   it("jumps to the next gap for JIS Alt+Shift+7 on Windows", () => {

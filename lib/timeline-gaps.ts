@@ -15,6 +15,13 @@ export interface CloseGapsResult {
   skippedLockedTracks: number;
 }
 
+export type CloseTrackGapsResult = {
+  tracks: TimelineTrack[];
+  closedGapCount: number;
+  totalClosedSec: number;
+  reason?: "not-found" | "locked" | "no-gaps";
+};
+
 export type AdjacentGapResult = { trackId: string; gap: TimelineGap };
 
 export type CloseGapAtPlayheadResult = {
@@ -112,6 +119,37 @@ export function countEditableGaps(tracks: readonly TimelineTrack[], epsilon = 0.
   return count;
 }
 
+function compactTrackGaps(track: TimelineTrack, epsilon: number) {
+  let totalClosedSec = 0;
+  let closedGapCount = 0;
+  let clips = track.clips;
+  for (const { clip, index, start, gap } of scanTrack(track, epsilon)) {
+    if (gap) {
+      totalClosedSec += gap.duration;
+      closedGapCount++;
+    }
+    const timelineOffset = Math.max(0, start - totalClosedSec);
+    if (timelineOffset === start) continue;
+    if (clips === track.clips) clips = [...clips];
+    clips[index] = { ...clip, timelineOffset };
+  }
+  return { track: clips === track.clips ? track : { ...track, clips }, closedGapCount, totalClosedSec };
+}
+
+export function closeTrackGaps(tracks: TimelineTrack[], trackId: string, epsilon = 0.01): CloseTrackGapsResult {
+  const trackIndex = tracks.findIndex(track => track.id === trackId);
+  const unchanged = { tracks, closedGapCount: 0, totalClosedSec: 0 };
+  if (trackIndex === -1) return { ...unchanged, reason: "not-found" };
+  const track = tracks[trackIndex];
+  if (isTrackLocked(track)) return { ...unchanged, reason: "locked" };
+
+  const result = compactTrackGaps(track, epsilon);
+  if (result.closedGapCount === 0) return { ...unchanged, reason: "no-gaps" };
+  const nextTracks = [...tracks];
+  nextTracks[trackIndex] = result.track;
+  return { tracks: nextTracks, closedGapCount: result.closedGapCount, totalClosedSec: result.totalClosedSec };
+}
+
 export function closeAllGaps(tracks: TimelineTrack[], epsilon = 0.01): CloseGapsResult {
   let nextTracks = tracks;
   let closedGapCount = 0;
@@ -122,22 +160,12 @@ export function closeAllGaps(tracks: TimelineTrack[], epsilon = 0.01): CloseGaps
       if (findTrackGaps(track, epsilon).length > 0) skippedLockedTracks++;
       return;
     }
-    let shift = 0;
-    let clips = track.clips;
-    for (const { clip, index, start, gap } of scanTrack(track, epsilon)) {
-      if (gap) {
-        shift += gap.duration;
-        closedGapCount++;
-      }
-      const timelineOffset = Math.max(0, start - shift);
-      if (timelineOffset === start) continue;
-      if (clips === track.clips) clips = [...clips];
-      clips[index] = { ...clip, timelineOffset };
-    }
-    if (clips === track.clips) return;
-    totalClosedSec += shift;
+    const result = compactTrackGaps(track, epsilon);
+    closedGapCount += result.closedGapCount;
+    if (result.track === track) return;
+    totalClosedSec += result.totalClosedSec;
     if (nextTracks === tracks) nextTracks = [...tracks];
-    nextTracks[trackIndex] = { ...track, clips };
+    nextTracks[trackIndex] = result.track;
   });
   return { tracks: nextTracks, closedGapCount, totalClosedSec, skippedLockedTracks };
 }

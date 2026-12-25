@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineClip, TimelineTrack } from "../lib/editor-context";
-import { closeAllGaps, closeGapAtPlayhead, countEditableGaps, findAdjacentGap, findTrackGaps } from "../lib/timeline-gaps";
+import { closeAllGaps, closeGapAtPlayhead, closeTrackGaps, countEditableGaps, findAdjacentGap, findTrackGaps } from "../lib/timeline-gaps";
 
 function clip(id: string, timelineOffset: number, sourceLength: number, speed = 1): TimelineClip {
   return {
@@ -142,6 +142,59 @@ describe("timeline gaps", () => {
     expect(result.totalClosedSec).toBeCloseTo(8 - rampDuration, 12);
     expect(result.tracks[0].clips[0].speedRamp).toBe(ramped.speedRamp);
     expect(result.tracks[0].clips[1].timelineOffset).toBeCloseTo(rampDuration, 12);
+  });
+});
+
+describe("closeTrackGaps", () => {
+  it("closes leading and internal gaps only on the selected track", () => {
+    const first = clip("first", 2, 2);
+    const second = clip("second", 6, 1);
+    const third = clip("third", 10, 1);
+    const selected = track("selected", [third, first, second]);
+    const other = track("other", [clip("other", 3, 1)]);
+    const tracks = [other, selected];
+
+    const result = closeTrackGaps(tracks, "selected");
+
+    expect(result).toEqual({
+      tracks: [other, { ...selected, clips: [
+        { ...third, timelineOffset: 3 }, { ...first, timelineOffset: 0 }, { ...second, timelineOffset: 2 },
+      ] }],
+      closedGapCount: 3,
+      totalClosedSec: 7,
+    });
+    expect(result.tracks).not.toBe(tracks);
+    expect(result.tracks[0]).toBe(other);
+    expect(tracks[1]).toBe(selected);
+    expect(selected.clips.map(item => item.timelineOffset)).toEqual([10, 2, 6]);
+    expect(findTrackGaps(result.tracks[1])).toEqual([]);
+  });
+
+  it.each([
+    ["locked", "locked"],
+    ["missing", "not-found"],
+    ["contiguous", "no-gaps"],
+  ])("returns the original tracks for %s with reason %s", (trackId, reason) => {
+    const tracks = [
+      track("locked", [clip("a", 2, 1)], true),
+      track("contiguous", [clip("b", 0, 2), clip("c", 2, 1)]),
+      track("editable", [clip("d", 3, 1)]),
+    ];
+
+    const result = closeTrackGaps(tracks, trackId);
+
+    expect(result).toEqual({ tracks, closedGapCount: 0, totalClosedSec: 0, reason });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("uses the supplied gap tolerance", () => {
+    const tracks = [track("selected", [clip("a", 0.125, 1)])];
+
+    const result = closeTrackGaps(tracks, "selected", 0.125);
+
+    expect(result.reason).toBe("no-gaps");
+    expect(result.tracks).toBe(tracks);
+    expect(closeTrackGaps(tracks, "selected").totalClosedSec).toBe(0.125);
   });
 });
 

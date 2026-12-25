@@ -205,6 +205,7 @@ export interface EditorShortcutActions {
   rippleDeleteSelected?: () => void;
   closeAllGaps?: () => void;
   closeGapAtPlayhead?: () => void;
+  closeSelectedTrackGaps?: () => void;
   cleanEmptyTracks?: () => void;
   liftWorkArea?: () => void;
   extractWorkArea?: () => void;
@@ -466,6 +467,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("rippleDeleteSelected", "選択クリップをリップル削除", ["Backspace", "Delete"], false, true),
     binding("closeAllGaps", "タイムラインの空白をすべて詰める", ["Backspace", "Delete"], false, false, true),
     binding("closeGapAtPlayhead", "再生位置の空白（ギャップ）を詰める", [";"], true),
+    binding("closeSelectedTrackGaps", "選択トラックの空白をすべて詰める", [";"], true, false, true),
     binding("cleanEmptyTracks", "空トラックを一括削除", ["Backspace"], true, false, true),
     binding("liftWorkArea", "イン／アウト範囲をリフト（空白を残して削除）", [";"]),
     binding("extractWorkArea", "イン／アウト範囲を抽出（詰めて削除）", ["'"]),
