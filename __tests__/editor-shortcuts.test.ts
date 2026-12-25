@@ -60,6 +60,10 @@ describe("filterShortcutGroups", () => {
     ["⌘⇧E", true, ["resetAllClipSpeeds"]],
     ["Cmd+Shift+E", true, ["resetAllClipSpeeds"]],
     ["Ctrl+Shift+E", false, ["resetAllClipSpeeds"]],
+    ["全クリップの色ラベルを一括解除", true, ["clearAllClipLabelColors"]],
+    ["⌘⇧Y", true, ["clearAllClipLabelColors"]],
+    ["Cmd+Shift+Y", true, ["clearAllClipLabelColors"]],
+    ["Ctrl+Shift+Y", false, ["clearAllClipLabelColors"]],
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
@@ -702,6 +706,8 @@ const shortcuts = [
   ["unmuteAllClips", { key: "U", ctrlKey: true, shiftKey: true }],
   ["resetAllClipSpeeds", { key: "E", metaKey: true, shiftKey: true }],
   ["resetAllClipSpeeds", { key: "E", ctrlKey: true, shiftKey: true }],
+  ["clearAllClipLabelColors", { key: "Y", metaKey: true, shiftKey: true }],
+  ["clearAllClipLabelColors", { key: "Y", ctrlKey: true, shiftKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -2505,6 +2511,31 @@ describe("extended editor shortcuts", () => {
     expect(addAdjustmentLayer).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["MacIntel", "metaKey", "ctrlKey"],
+    ["Win32", "ctrlKey", "metaKey"],
+    ["Linux", "ctrlKey", "metaKey"],
+  ])("dispatches the three Y shortcuts distinctly on %s", (platform, modifier, otherModifier) => {
+    const { actions, press, release } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      addAdjustmentLayer: () => run("add layer"),
+      toggleAdjustmentPanel: () => run("toggle panel"),
+      clearAllClipLabelColors: () => run("clear labels"),
+    });
+
+    for (const chord of [
+      { key: "y" },
+      { key: "Y", shiftKey: true },
+      { key: "Y", shiftKey: true, [modifier]: true },
+    ]) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    expect(press({ key: "Y", shiftKey: true, [otherModifier]: true }).preventDefault).not.toHaveBeenCalled();
+    expect(run.mock.calls).toEqual([["add layer"], ["toggle panel"], ["clear labels"]]);
+  });
+
   it("displays Y for adding adjustment layers on Apple and other platforms", () => {
     const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
     expect(editing?.items.find(item => item.id === "addAdjustmentLayer")).toMatchObject({
@@ -3552,6 +3583,10 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[enableAllClipsIndex + 2]).toMatchObject({
       id: "resetAllClipSpeeds", label: "全クリップの速度を1.0xにリセット",
       keysApple: ["⌘⇧E"], keysOther: ["Ctrl+Shift+E"],
+    });
+    expect(editing?.items[enableAllClipsIndex + 3]).toMatchObject({
+      id: "clearAllClipLabelColors", label: "全クリップの色ラベルを一括解除",
+      keysApple: ["⌘⇧Y"], keysOther: ["Ctrl+Shift+Y"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

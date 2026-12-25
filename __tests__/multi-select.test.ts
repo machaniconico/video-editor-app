@@ -21,7 +21,7 @@ import {
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
   batchToggleTrackSelectionDefaultTransition, batchToggleTrackSelectionFlip, batchToggleTrackSelectionStabilize,
   DEFAULT_BATCH_AUDIO_FADE_SEC,
-  batchSetClipLabelColor, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
+  batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
@@ -81,6 +81,67 @@ describe("selectLabeledClips", () => {
     ];
 
     expect(selectLabeledClips(rows)).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipLabelColors", () => {
+  const labelColor = TRACK_COLOR_PALETTE[0].color;
+  const unlabeled = clip("unlabeled");
+  const invalid = clip("invalid", 4, { labelColor: "red" });
+  const locked = {
+    ...row("video", clip("locked-label", 0, { labelColor }), clip("locked-unlabeled", 4),
+      clip("locked-invalid", 8, { labelColor: "red" })),
+    id: "locked",
+    isLocked: true,
+  };
+
+  it("clears valid labels across unlocked video and audio tracks and preserves other clip data", () => {
+    const video = clip("video-label", 0, {
+      note: "Keep this note",
+      speed: 1.5,
+      volume: 0.6,
+      crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      keyframes: [{ id: "scale", time: 0, property: "scale", value: 100, easing: "linear" }],
+      masks: [{ id: "mask", shape: "rectangle", inverted: false, feather: 0, x: 0, y: 0, width: 50, height: 50 }],
+    });
+    const audio = clip("audio-label", 0, { volume: 0.4, note: "Keep this too" });
+    const labeledVideo = { ...video, labelColor };
+    const labeledAudio = { ...audio, labelColor: "#012AbC" };
+    const untouched = row("bgm");
+    const rows = [row("video", labeledVideo, unlabeled, invalid), row("audio", labeledAudio), untouched];
+    const result = clearAllClipLabelColors(rows);
+
+    expect(result).toMatchObject({ clearedCount: 2, skippedLockedCount: 0 });
+    expect(result.tracks).not.toBe(rows);
+    expect(result.tracks[0].clips[0]).toStrictEqual(video);
+    expect(result.tracks[0].clips[0]).not.toHaveProperty("labelColor");
+    expect(result.tracks[0].clips[0].masks).toBe(video.masks);
+    expect(result.tracks[1].clips[0]).toStrictEqual(audio);
+    expect(result.tracks[0].clips[1]).toBe(unlabeled);
+    expect(result.tracks[0].clips[2]).toBe(invalid);
+    expect(result.tracks[2]).toBe(untouched);
+    expect(labeledVideo.labelColor).toBe(labelColor);
+    expect(labeledAudio.labelColor).toBe("#012AbC");
+    expect(selectLabeledClips(result.tracks).size).toBe(0);
+  });
+
+  it("skips locked tracks and counts only valid labels on them", () => {
+    const rows = [row("audio", clip("editable", 0, { labelColor })), locked];
+    const result = clearAllClipLabelColors(rows);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks[1]).toBe(locked);
+    expect(result.tracks[1].clips[0].labelColor).toBe(labelColor);
+  });
+
+  it.each([
+    { rows: [row("video", unlabeled, invalid)], skippedLockedCount: 0 },
+    { rows: [row("audio", unlabeled), locked], skippedLockedCount: 1 },
+  ])("preserves the tracks array when no clips can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipLabelColors(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 
