@@ -67,6 +67,9 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥⇧O", true, ["selectClipsWithMasks"]],
     ["Ctrl+Alt+Shift+O", false, ["selectClipsWithMasks"]],
     ["音声仕上げプリセット", true, ["cycleSelectedClipAudioFinishingPreset"]],
+    ["選択クリップの音量を100%にリセット", true, ["resetClipVolume"]],
+    ["Cmd+Shift+P", true, ["resetClipVolume"]],
+    ["Ctrl+Shift+P", false, ["resetClipVolume"]],
     ["cTrL+z", false, ["undo"]],
     ["ＣＴＲＬ＋Ｚ", false, ["undo"]],
     ["ｲﾝ点を設定", true, ["markIn"]],
@@ -103,6 +106,17 @@ describe("filterShortcutGroups", () => {
       label: "選択クリップの音声仕上げプリセットを切替",
       keysApple: ["⌥⇧P"],
       keysOther: ["Alt+Shift+P"],
+    });
+  });
+
+  it("lists the volume reset after the coarse volume decrease", () => {
+    const items = groups.find(group => group.id === "editing")?.items ?? [];
+    const coarseDownIndex = items.findIndex(item => item.id === "nudgeClipVolumeCoarseDown");
+    expect(coarseDownIndex).toBeGreaterThanOrEqual(0);
+    expect(items[coarseDownIndex + 1]).toMatchObject({
+      id: "resetClipVolume",
+      keysApple: ["⌘⇧P"],
+      keysOther: ["Ctrl+Shift+P"],
     });
   });
 
@@ -553,6 +567,29 @@ describe.each(["MacIntel", "Win32"])("Clip flip shortcuts on %s", platform => {
 
     expect(handlers.toggleClipFlipH).toHaveBeenCalledTimes(id === "toggleClipFlipH" ? 1 : 0);
     expect(handlers.toggleClipFlipV).toHaveBeenCalledTimes(id === "toggleClipFlipV" ? 1 : 0);
+  });
+});
+
+describe.each([
+  ["MacIntel", "metaKey", "ctrlKey", "π", "∏"],
+  ["Win32", "ctrlKey", "metaKey", "p", "P"],
+] as const)("P shortcuts on %s", (platform, modifier, otherModifier, altCharacter, altShiftCharacter) => {
+  it("dispatches each P chord to exactly one action", () => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    const chords = [
+      ["toggleFullscreenPreview", { key: "p" }],
+      ["toggleTemplatePanel", { key: "P", shiftKey: true }],
+      ["cycleSelectedClipNoiseReduction", { key: altCharacter, altKey: true }],
+      ["cycleSelectedClipAudioFinishingPreset", { key: altShiftCharacter, altKey: true, shiftKey: true }],
+      ["resetClipVolume", { key: "P", [modifier]: true, shiftKey: true }],
+      ["selectClipsWithAudioProcessing", { key: altShiftCharacter, [modifier]: true, altKey: true, shiftKey: true }],
+    ] as const;
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+
+    for (const [, chord] of chords) expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "P", [otherModifier]: true, shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
   });
 });
 
@@ -3464,7 +3501,7 @@ describe("extended editor shortcuts", () => {
       return shifts.map(shift => JSON.stringify([key, item.modifier, shift, item.alt]));
     }));
     expect(new Set(chords).size).toBe(chords.length);
-    const ids = new Set(["togglePlay", "undo", "redo", ...shortcuts.map(([id]) => id)]);
+    const ids = new Set(["togglePlay", "undo", "redo", "resetClipVolume", ...shortcuts.map(([id]) => id)]);
     expect(items.map(item => item.id).sort()).toEqual([...ids].sort());
     for (const { label, keysApple, keysOther } of items) {
       expect(label.trim()).toBeTruthy();

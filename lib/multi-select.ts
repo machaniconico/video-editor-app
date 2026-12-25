@@ -914,12 +914,37 @@ export function batchCycleTrackSelectionAudioFinishingPreset(
 }
 
 export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: TrackSelection, delta: number) {
+  if (!Number.isFinite(delta) || delta === 0) {
+    return { tracks: tracks as TimelineTrack[], changedCount: 0, editableCount: 0, skippedLockedCount: 0, lastVolume: undefined };
+  }
+  return updateTrackSelectionVolume(tracks, selection, base =>
+    Math.min(MAX_CLIP_VOLUME, Math.max(MIN_CLIP_VOLUME, Math.round((base + delta) * 100) / 100)));
+}
+
+export function batchResetTrackSelectionVolume(tracks: Tracks, selection: TrackSelection): {
+  tracks: TimelineTrack[];
+  changedCount: number;
+  editableCount: number;
+  skippedLockedCount: number;
+} {
+  const result = updateTrackSelectionVolume(tracks, selection, base => base === 1 ? undefined : 1);
+  return {
+    tracks: result.tracks,
+    changedCount: result.changedCount,
+    editableCount: result.editableCount,
+    skippedLockedCount: result.skippedLockedCount,
+  };
+}
+
+function updateTrackSelectionVolume(
+  tracks: Tracks, selection: TrackSelection, getVolume: (base: number) => number | undefined,
+) {
   const originalTracks = tracks as TimelineTrack[];
   let changedCount = 0;
   let editableCount = 0;
   let skippedLockedCount = 0;
   let lastVolume: number | undefined;
-  if (!selection.size || !Number.isFinite(delta) || delta === 0) {
+  if (!selection.size) {
     return { tracks: originalTracks, changedCount, editableCount, skippedLockedCount, lastVolume };
   }
 
@@ -949,8 +974,8 @@ export function batchAdjustTrackSelectionVolume(tracks: Tracks, selection: Track
       if (isTrackLocked(targetTrack)) skippedLockedCount++;
       else {
         const base = Number.isFinite(targetClip.volume) ? targetClip.volume : 1;
-        const volume = Math.min(MAX_CLIP_VOLUME, Math.max(MIN_CLIP_VOLUME, Math.round((base + delta) * 100) / 100));
-        if (volume !== targetClip.volume) {
+        const volume = getVolume(base);
+        if (volume !== undefined && volume !== targetClip.volume) {
           next = { ...targetClip, volume };
           if (targetTrack === track) selectedVolume = volume;
           else {

@@ -15,7 +15,7 @@ import {
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
   batchCycleTrackSelectionTransitionDuration, batchCycleTrackSelectionTransitionType, TRANSITION_DURATION_STEPS,
   batchToggleTrackSelectionBlurTarget, batchToggleTrackSelectionChromaKey,
-  batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
+  batchResetTrackSelectionVolume, batchSetClipSpeed, batchSetClipVolume, batchShiftClips,
   CLIP_VOLUME_FINE_STEP, CLIP_VOLUME_COARSE_STEP, MIN_CLIP_VOLUME, MAX_CLIP_VOLUME,
   batchDuplicateClips, batchToggleClipsDisabled, batchToggleTrackSelectionDisabled,
   batchToggleTrackSelectionAudioFade, batchToggleTrackSelectionAutoDuck,
@@ -1162,6 +1162,94 @@ describe("batch clip volume adjustment", () => {
     expect(result).toMatchObject({ changedCount: 1, editableCount: 1, lastVolume: 1.2 });
     expect(result.tracks[0].clips[0].compound).toBe(compound);
     expect(flattenCompoundClips(result.tracks)[0].clips.map(target => target.volume)).toEqual([0.6]);
+  });
+});
+
+describe("batch clip volume reset", () => {
+  it("resets muted, attenuated, and boosted clips while preserving all other clip properties", () => {
+    const muted = clip("muted", 0, {
+      volume: 0,
+      volumeKeyframes: [{ time: 1, volume: 0.5, easing: "linear" }],
+      audioFadeIn: 0.2,
+      audioFadeOut: 0.3,
+      audioEq: DEFAULT_AUDIO_EQ,
+      autoDuck: true,
+      autoDuckAmount: 50,
+    });
+    const attenuated = clip("attenuated", 0, { volume: 0.5 });
+    const boosted = clip("boosted", 0, { volume: 1.5 });
+    const unselected = clip("unselected", 0, { volume: 0.25 });
+    const rows = [row("video", muted, unselected), row("audio", attenuated), row("bgm", boosted)];
+    const selection = new Map([["video", ids("muted")], ["audio", ids("attenuated")], ["bgm", ids("boosted")]]);
+
+    const result = batchResetTrackSelectionVolume(rows, selection);
+
+    expect(result).toMatchObject({ changedCount: 3, editableCount: 3, skippedLockedCount: 0 });
+    expect(result.tracks.map(track => track.clips[0])).toEqual(
+      [muted, attenuated, boosted].map(clip => ({ ...clip, volume: 1 })),
+    );
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(rows.map(track => track.clips[0].volume)).toEqual([0, 0.5, 1.5]);
+  });
+
+  it.each([false, true])("resets linked audio once when audio selected is %s", selectAudio => {
+    const video = clip("v");
+    const audio = clip("a", 0, { sourceUri: video.sourceUri, trimEnd: 6, volume: 0.5 });
+    const rows = [row("audio", audio), row("video", video)];
+    const selection = new Map([["video", ids("v")]]);
+    if (selectAudio) selection.set("audio", ids("a"));
+
+    const result = batchResetTrackSelectionVolume(rows, selection);
+
+    expect(result).toMatchObject({ changedCount: 1, editableCount: 1, skippedLockedCount: 0 });
+    expect(result.tracks[0].clips[0]).toEqual({ ...audio, volume: 1 });
+    expect(result.tracks[1]).toBe(rows[1]);
+  });
+
+  it("skips a locked selected video and leaves its linked audio alone", () => {
+    const video = clip("v", 0, { volume: 0 });
+    const audio = clip("a", 0, { sourceUri: video.sourceUri, volume: 0.5 });
+    const rows = [{ ...row("video", video), isLocked: true }, row("audio", audio)];
+    const result = batchResetTrackSelectionVolume(rows, new Map([["video", ids("v")]]));
+
+    expect(result).toMatchObject({ changedCount: 0, editableCount: 0, skippedLockedCount: 1 });
+    expect(result.tracks).toBe(rows);
+  });
+
+  it.each([false, true])("skips locked linked audio once when audio selected is %s", selectAudio => {
+    const video = clip("v", 0, { volume: 1.5 });
+    const audio = clip("a", 0, { sourceUri: video.sourceUri, volume: 0.5 });
+    const locked = { ...row("audio", audio), isLocked: true };
+    const rows = [locked, row("video", video)];
+    const selection = new Map([["video", ids("v")]]);
+    if (selectAudio) selection.set("audio", ids("a"));
+
+    const result = batchResetTrackSelectionVolume(rows, selection);
+
+    expect(result).toMatchObject({ changedCount: 1, editableCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks[0]).toBe(locked);
+    expect(result.tracks[1].clips[0].volume).toBe(1);
+  });
+
+  it("reports locked linked audio when the selected video is already at full volume", () => {
+    const video = clip("v", 0, { volume: 1 });
+    const audio = clip("a", 0, { sourceUri: video.sourceUri, volume: 0.5 });
+    const rows = [row("video", video), { ...row("audio", audio), isLocked: true }];
+
+    const result = batchResetTrackSelectionVolume(rows, new Map([["video", ids("v")]]));
+
+    expect(result).toMatchObject({ changedCount: 0, editableCount: 1, skippedLockedCount: 1 });
+    expect(result.tracks).toBe(rows);
+  });
+
+  it("preserves the original tracks when selected clips already have an effective volume of 1", () => {
+    const rows = [row("audio", clip("unity"), clip("missing", 0, { volume: undefined }),
+      clip("nan", 0, { volume: NaN }), clip("infinite", 0, { volume: Infinity }))];
+    const selection = new Map([["audio", ids("unity", "missing", "nan", "infinite")]]);
+    const result = batchResetTrackSelectionVolume(rows, selection);
+
+    expect(result).toMatchObject({ changedCount: 0, editableCount: 4, skippedLockedCount: 0 });
+    expect(result.tracks).toBe(rows);
   });
 });
 

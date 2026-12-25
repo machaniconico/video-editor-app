@@ -36,7 +36,7 @@ import {
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount,
   batchCycleTrackSelectionTransitionType, batchCycleTrackSelectionTransitionDuration,
-  batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
+  batchResetTrackSelectionVolume, batchSetTrackSelectionLabelColor, CLIP_VOLUME_COARSE_STEP, CLIP_VOLUME_FINE_STEP,
   selectAllEditableClips, selectClipsByLabelColor, selectClipsBySourceUri, selectDisabledClips, selectMutedClips, selectTrackClipsInTimeRange,
   hasActiveTransition, invertTrackSelection, selectClipsWithTransitions, selectEditableClipsOnTracks,
   hasSpeedModification, selectSpeedModifiedClips,
@@ -2509,6 +2509,22 @@ export default function EditorScreen() {
     showToast(message + skipped, "success");
   }
 
+  function handleResetClipVolume() {
+    if (!activeSelection?.size) return showToast("音量をリセットするクリップを選択してください");
+    const targets = activeSelection;
+    const result = batchResetTrackSelectionVolume(tracks, targets);
+    const { changedCount, editableCount, skippedLockedCount } = result;
+    const skipped = skippedLockedCount ? `（ロック中${skippedLockedCount}件を除外）` : "";
+    if (changedCount === 0) {
+      if (skippedLockedCount > 0 && editableCount === 0) return showToast("トラックがロックされています");
+      return showToast(`音量はすでに100%です${skipped}`, "info");
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : batchResetTrackSelectionVolume(prev, targets).tracks, "separate");
+    void Haptics.selectionAsync();
+    showToast(`${changedCount}件の音量を100%にリセットしました${skipped}`, "success");
+  }
+
   function handleQuickSetClipLabelColor(paletteIndex: number | null) {
     if (!activeSelection) return showToast("クリップを選択してください");
     const paletteEntry = paletteIndex === null ? null : TRACK_COLOR_PALETTE[paletteIndex];
@@ -3576,6 +3592,7 @@ export default function EditorScreen() {
     nudgeClipVolumeDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_FINE_STEP),
     nudgeClipVolumeCoarseUp: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(CLIP_VOLUME_COARSE_STEP),
     nudgeClipVolumeCoarseDown: isFullscreenPreview ? undefined : () => handleAdjustClipVolume(-CLIP_VOLUME_COARSE_STEP),
+    resetClipVolume: isFullscreenPreview ? undefined : handleResetClipVolume,
     duplicateSelected: !isFullscreenPreview && (selection?.size || selected) ? () => {
       if (selection?.size) {
         commitBatch(batchDuplicateClips, "複製");
