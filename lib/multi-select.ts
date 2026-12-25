@@ -227,6 +227,29 @@ export function selectClipsWithAudioProcessing(tracks: Tracks): Map<string, Set<
   return collectSelection(tracks.filter(isMixerTrack), hasActiveAudioProcessing);
 }
 
+export function clearAllClipAudioProcessing(
+  tracks: Tracks,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number } {
+  let clearedCount = 0;
+  let skippedLockedCount = 0;
+  const nextTracks = tracks.map(track => {
+    if (!isMixerTrack(track)) return track;
+    if (isTrackLocked(track)) {
+      skippedLockedCount += track.clips.filter(hasActiveAudioProcessing).length;
+      return track;
+    }
+
+    const before = clearedCount;
+    const clips = track.clips.map(clip => {
+      if (!hasActiveAudioProcessing(clip)) return clip;
+      clearedCount++;
+      return resetClipAttributes(clip, ["audio"]);
+    });
+    return clearedCount === before ? track : { ...track, clips };
+  });
+  return { tracks: clearedCount ? nextTracks : tracks as TimelineTrack[], clearedCount, skippedLockedCount };
+}
+
 export function hasClipNote(clip: Pick<TimelineClip, "note">): boolean {
   return Boolean(sanitizeClipNote(clip.note));
 }

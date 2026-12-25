@@ -739,6 +739,7 @@ const shortcuts = [
   ["clearAllClipTransforms", { key: "g", metaKey: true, altKey: true }],
   ["clearAllClipTransforms", { key: "©", metaKey: true, altKey: true }],
   ["clearAllClipTransforms", { key: "G", ctrlKey: true, altKey: true }],
+  ["clearAllClipAudioProcessing", { key: "p", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -1984,6 +1985,36 @@ describe("extended editor shortcuts", () => {
     expect(items[effectsIndex + 1]).toMatchObject({
       id: "clearAllClipTransforms", label: "全クリップの変形・クロップを一括リセット",
       keysApple: ["⌘⌥G"], keysOther: ["Ctrl+Alt+G"], modifier: true, shift: false, alt: true,
+    });
+  });
+
+  it.each([
+    ["MacIntel", "p", "metaKey"],
+    ["MacIntel", "π", "metaKey"],
+    ["Win32", "p", "ctrlKey"],
+    ["Linux", "p", "ctrlKey"],
+  ] as const)("clears all clip audio processing on %s with %s", (platform, key, modifier) => {
+    const { actions, press } = setup({ platform });
+    const clearAllClipAudioProcessing = vi.fn();
+    const selectClipsWithAudioProcessing = vi.fn();
+    Object.assign(actions, { clearAllClipAudioProcessing, selectClipsWithAudioProcessing });
+
+    expect(press({ key, [modifier]: true, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(clearAllClipAudioProcessing).toHaveBeenCalledOnce();
+    expect(selectClipsWithAudioProcessing).not.toHaveBeenCalled();
+
+    const shiftedKey = platform === "MacIntel" ? "∏" : "P";
+    expect(press({ key: shiftedKey, [modifier]: true, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(selectClipsWithAudioProcessing).toHaveBeenCalledOnce();
+    expect(clearAllClipAudioProcessing).toHaveBeenCalledOnce();
+  });
+
+  it("lists the audio processing reset after the transform reset on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const transformIndex = items.findIndex(item => item.id === "clearAllClipTransforms");
+    expect(items[transformIndex + 1]).toMatchObject({
+      id: "clearAllClipAudioProcessing", label: "全クリップの音量・音声処理を一括リセット",
+      keysApple: ["⌘⌥P"], keysOther: ["Ctrl+Alt+P"], modifier: true, shift: false, alt: true,
     });
   });
 

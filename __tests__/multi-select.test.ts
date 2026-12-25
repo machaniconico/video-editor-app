@@ -23,6 +23,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
+  clearAllClipAudioProcessing,
   clearAllClipEffects, clearAllClipKeyframes, clearAllClipMasks, clearAllClipNotes,
   selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
@@ -647,6 +648,62 @@ describe("selectClipsWithAudioProcessing", () => {
     expect(hasActiveAudioProcessing(defaultVolume)).toBe(false);
     expect(hasActiveAudioProcessing(flatEq)).toBe(false);
     expect(selectClipsWithAudioProcessing([row("video", defaultVolume, flatEq), locked, adjustment])).toEqual(new Map());
+  });
+});
+
+describe("clearAllClipAudioProcessing", () => {
+  const inactive = clip("defaults", 0, { audioEq: { lowDb: 0, midDb: 0, highDb: 0 } });
+  const volume = clip("volume", 0, { volume: 0 });
+  const duckAmount = clip("duck-amount", 0, { autoDuckAmount: 90 });
+  const locked = { ...row("audio", volume, inactive, duckAmount), id: "locked", isLocked: true };
+  const excluded = { ...row("adjustment" as TimelineTrack["type"], volume), isLocked: true };
+  const untouched = { ...row("video", inactive), id: "untouched" };
+
+  it("resets all audio fields across mixer track types while preserving other clip and track fields", () => {
+    const nonAudioClip = clip("detailed", 2, {
+      speed: 1.5, isFlippedH: true, crop: { top: 1, right: 0, bottom: 0, left: 0 },
+      keyframes: [{ id: "scale", time: 1, property: "scale", value: 120, easing: "linear" }],
+      transition: { type: "fade", duration: 0.5 }, blendMode: "multiply", blur: DEFAULT_CLIP_BLUR,
+      masks: [{ id: "mask", shape: "rectangle", x: 0, y: 0, width: 50, height: 50, feather: 0, inverted: false }],
+      note: "Review", labelColor: "#012AbC",
+    });
+    const original = { ...nonAudioClip, isMuted: true };
+    const audioFields = {
+      volume: 0.5, volumeKeyframes: [{ time: 1, volume: 0.5, easing: "linear" as const }],
+      audioFadeIn: 0.25, audioFadeOut: 0.5, audioEq: { lowDb: 2, midDb: 0, highDb: -2 },
+      autoDuck: true, autoDuckAmount: 80,
+    };
+    const detailed = { ...original, ...audioFields };
+    const video = { ...row("video", detailed, inactive), volume: 0.75, isMuted: true };
+    const audio = row("audio", volume);
+    const bgm = row("bgm", duckAmount);
+    const excludedUnlocked = { ...excluded, isLocked: false };
+    const rows = [video, audio, bgm, locked, excluded, excludedUnlocked, untouched];
+
+    const result = clearAllClipAudioProcessing(rows);
+
+    expect(result).toMatchObject({ clearedCount: 3, skippedLockedCount: 2 });
+    expect(result.tracks).not.toBe(rows);
+    expect(result.tracks[0]).toStrictEqual({ ...video, clips: [original, inactive] });
+    expect(result.tracks[0].clips[0].masks).toBe(original.masks);
+    expect(result.tracks[0].clips[1]).toBe(inactive);
+    expect(result.tracks[1].clips).toStrictEqual([clip("volume")]);
+    expect(result.tracks[2].clips).toStrictEqual([clip("duck-amount")]);
+    expect(detailed).toMatchObject(audioFields);
+    for (const [index, track] of result.tracks.entries()) {
+      if (index < 3) expect(track).not.toBe(rows[index]);
+      else expect(track).toBe(rows[index]);
+    }
+  });
+
+  it.each([
+    { rows: [untouched, excluded], skippedLockedCount: 0 },
+    { rows: [locked], skippedLockedCount: 2 },
+  ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipAudioProcessing(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
+    expect(result.tracks).toBe(rows);
   });
 });
 

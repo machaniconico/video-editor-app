@@ -90,6 +90,7 @@ export interface EditorShortcutActions {
   clearAllClipMasks?: () => void;
   clearAllClipEffects?: () => void;
   clearAllClipTransforms?: () => void;
+  clearAllClipAudioProcessing?: () => void;
   addVideoTrack?: () => void;
   addAudioTrack?: () => void;
   duplicateSelectedTrack?: () => void;
@@ -369,6 +370,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("clearAllClipMasks", "全クリップのマスクを一括解除", ["O"], true, false, true),
     binding("clearAllClipEffects", "全クリップのエフェクト・合成を一括リセット", ["B"], true, false, true),
     binding("clearAllClipTransforms", "全クリップの変形・クロップを一括リセット", ["G"], true, false, true),
+    binding("clearAllClipAudioProcessing", "全クリップの音量・音声処理を一括リセット", ["P"], true, false, true),
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),
