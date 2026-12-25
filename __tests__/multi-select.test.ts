@@ -23,7 +23,7 @@ import {
   DEFAULT_BATCH_AUDIO_FADE_SEC,
   batchSetClipLabelColor, clearAllClipLabelColors, invertTrackSelection, selectAllEditableClips, selectClipsByLabelColor, selectLabeledClips,
   hasActiveAudioProcessing, hasActiveEffects, hasActiveKeyframes, selectClipsBySourceUri,
-  clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
+  clearAllClipKeyframes, clearAllClipNotes, selectClipsWithAudioProcessing, selectClipsWithEffects, selectClipsWithNotes,
   hasActiveMasks, selectClipsWithKeyframes, selectClipsWithMasks, selectClipsWithTransitions, selectCompoundClips,
   hasActiveTransform, selectClipsWithTransform,
   selectDisabledClips, selectEditableClipsOnTracks, selectMutedClips,
@@ -654,6 +654,76 @@ describe("batchClearTrackSelectionNotes", () => {
     const result = batchClearTrackSelectionNotes(rows, new Map([["video", ids("empty", "missing")], ["audio", ids("locked")]]));
 
     expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount: 1, alreadyEmptyCount: 1 });
+    expect(result.tracks).toBe(rows);
+  });
+});
+
+describe("clearAllClipKeyframes", () => {
+  const transformFrame = { id: "scale", time: 1, property: "scale", value: 120, easing: "linear" } as const;
+  const volumeFrame = { time: 2, volume: 0.5, easing: "linear" } as const;
+  const geometry = { x: 10, y: 15, width: 40, height: 50, rotation: 20 };
+  const mask = { id: "mask", shape: "ellipse", inverted: true, feather: 12, ...geometry } as const;
+  const animatedMask = { ...mask, keyframes: [{ ...geometry, id: "geometry", time: 3, x: 20, easing: "linear" as const }] };
+  const staticMask = { ...mask, id: "static", keyframes: [] };
+  const plain = clip("plain");
+  const empty = clip("empty", 0, { keyframes: [], volumeKeyframes: [], masks: [staticMask] });
+  const locked = {
+    ...row("audio",
+      clip("locked-multiple", 0, { keyframes: [transformFrame], volumeKeyframes: [volumeFrame], masks: [animatedMask] }),
+      clip("locked-mask-only", 4, { masks: [animatedMask] }),
+      plain,
+      empty,
+    ),
+    id: "locked",
+    isLocked: true,
+  };
+
+  it("clears keyframes across unlocked video, audio and BGM tracks while preserving other clip data", () => {
+    const video = clip("video", 0, {
+      isFlippedH: true, isFlippedV: true, crop: { top: 2, right: 10, bottom: 3, left: 4 },
+      masks: [mask, staticMask],
+    });
+    const audio = clip("audio", 0, { volume: 0.7 });
+    const bgm = clip("bgm", 0, { volume: 0.4 });
+    const untouched = { ...row("video", plain), id: "untouched" };
+    const rows = [
+      row("video", { ...video, keyframes: [transformFrame], masks: [animatedMask, staticMask] }, plain, empty),
+      row("audio", { ...audio, volumeKeyframes: [volumeFrame] }),
+      row("bgm", { ...bgm, volumeKeyframes: [volumeFrame] }),
+      untouched,
+    ];
+    expect(selectClipsWithKeyframes(rows).size).toBe(3);
+
+    const result = clearAllClipKeyframes(rows);
+
+    expect(result).toMatchObject({ clearedCount: 3, skippedLockedCount: 0 });
+    expect(result.tracks).not.toBe(rows);
+    const [clearedVideo, keptPlain, keptEmpty] = result.tracks[0].clips;
+    expect([clearedVideo, result.tracks[1].clips[0], result.tracks[2].clips[0]]).toStrictEqual([video, audio, bgm]);
+    expect(clearedVideo.masks?.[1]).toBe(staticMask);
+    expect(keptPlain).toBe(plain);
+    expect(keptEmpty).toBe(empty);
+    expect(result.tracks[3]).toBe(untouched);
+    expect(selectClipsWithKeyframes(result.tracks).size).toBe(0);
+    expect(selectClipsWithKeyframes(rows).size).toBe(3);
+  });
+
+  it("preserves the locked track and counts each clip with stored keyframes once", () => {
+    const editable = clip("editable", 0, { keyframes: [{ ...transformFrame, time: 20 }] });
+    const result = clearAllClipKeyframes([row("video", editable), locked]);
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 2 });
+    expect(result.tracks[0].clips[0]).toStrictEqual(clip("editable"));
+    expect(result.tracks[1]).toBe(locked);
+  });
+
+  it.each([
+    { rows: [row("video", plain, empty)], skippedLockedCount: 0 },
+    { rows: [row("video", plain, empty), locked], skippedLockedCount: 2 },
+  ])("preserves the tracks array when nothing can be cleared ($skippedLockedCount locked)", ({ rows, skippedLockedCount }) => {
+    const result = clearAllClipKeyframes(rows);
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount });
     expect(result.tracks).toBe(rows);
   });
 });

@@ -68,6 +68,10 @@ describe("filterShortcutGroups", () => {
     ["⌘⌥L", true, ["clearAllClipNotes"]],
     ["Cmd+Alt+L", true, ["clearAllClipNotes"]],
     ["Ctrl+Alt+L", false, ["clearAllClipNotes"]],
+    ["全クリップのキーフレームを一括解除", true, ["clearAllClipKeyframes"]],
+    ["⌘⌥K", true, ["clearAllClipKeyframes"]],
+    ["Cmd+Alt+K", true, ["clearAllClipKeyframes"]],
+    ["Ctrl+Alt+K", false, ["clearAllClipKeyframes"]],
     ["選択クリップのキーフレームを解除", true, ["clearSelectedClipKeyframes"]],
     ["Cmd+Shift+J", true, ["clearSelectedClipKeyframes"]],
     ["Ctrl+Shift+J", false, ["clearSelectedClipKeyframes"]],
@@ -715,6 +719,9 @@ const shortcuts = [
   ["clearAllClipNotes", { key: "l", metaKey: true, altKey: true }],
   ["clearAllClipNotes", { key: "¬", metaKey: true, altKey: true }],
   ["clearAllClipNotes", { key: "L", ctrlKey: true, altKey: true }],
+  ["clearAllClipKeyframes", { key: "k", metaKey: true, altKey: true }],
+  ["clearAllClipKeyframes", { key: "˚", metaKey: true, altKey: true }],
+  ["clearAllClipKeyframes", { key: "K", ctrlKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "√", metaKey: true, altKey: true }],
   ["addVideoTrack", { key: "v", ctrlKey: true, altKey: true }],
@@ -2225,6 +2232,7 @@ describe("extended editor shortcuts", () => {
       ["addMarkersAtSelectedClips", { key: "K", shiftKey: true, [modifier]: true }],
       ["toggleTransformKeyframeAtPlayhead", { key: altK, altKey: true }],
       ["toggleVolumeKeyframeAtPlayhead", { key: altShiftK, altKey: true, shiftKey: true }],
+      ["clearAllClipKeyframes", { key: altK, altKey: true, [modifier]: true }],
       ["selectClipsWithKeyframes", { key: altShiftK, altKey: true, shiftKey: true, [modifier]: true }],
     ] as const;
     const chords = [...panelChords, ...existingChords];
@@ -3599,6 +3607,10 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[enableAllClipsIndex + 4]).toMatchObject({
       id: "clearAllClipNotes", label: "全クリップのメモを一括削除",
       keysApple: ["⌘⌥L"], keysOther: ["Ctrl+Alt+L"],
+    });
+    expect(editing?.items[enableAllClipsIndex + 5]).toMatchObject({
+      id: "clearAllClipKeyframes", label: "全クリップのキーフレームを一括解除",
+      keysApple: ["⌘⌥K"], keysOther: ["Ctrl+Alt+K"],
     });
     expect(items.find(item => item.id === "toggleTemplatePanel")).toMatchObject({
       label: "テンプレートパネルを開閉", keysApple: ["⇧P"], keysOther: ["Shift+P"],

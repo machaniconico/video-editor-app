@@ -86,6 +86,7 @@ export interface EditorShortcutActions {
   resetAllClipSpeeds?: () => void;
   clearAllClipLabelColors?: () => void;
   clearAllClipNotes?: () => void;
+  clearAllClipKeyframes?: () => void;
   addVideoTrack?: () => void;
   addAudioTrack?: () => void;
   duplicateSelectedTrack?: () => void;
@@ -361,6 +362,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("resetAllClipSpeeds", "全クリップの速度を1.0xにリセット", ["E"], true, true),
     binding("clearAllClipLabelColors", "全クリップの色ラベルを一括解除", ["Y"], true, true),
     binding("clearAllClipNotes", "全クリップのメモを一括削除", ["L"], true, false, true),
+    binding("clearAllClipKeyframes", "全クリップのキーフレームを一括解除", ["K"], true, false, true),
     binding("addVideoTrack", "ビデオトラックを追加", ["V"], true, false, true),
     binding("addAudioTrack", "オーディオトラックを追加", ["A"], true, false, true),
     binding("duplicateSelectedTrack", "選択トラックを複製", ["D"], false, true, true),
