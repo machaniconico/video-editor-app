@@ -140,3 +140,16 @@ export function toggleHideOtherTracks(tracks: readonly TimelineTrack[], trackId:
     hiddenOthers: result.nextValue,
   };
 }
+
+export function toggleLockOtherTracks(tracks: readonly TimelineTrack[], trackId: string) {
+  const missing = !tracks.some(track => track.id === trackId);
+  const ids = new Set<string>();
+  if (!missing) {
+    for (const track of tracks) if (track.id !== trackId) ids.add(track.id);
+  }
+  const result = toggleTracksFlag(tracks, ids, "isLocked");
+  return {
+    tracks: result.tracks, changedCount: result.changedCount,
+    missing, noOtherTracks: !missing && !ids.size, lockedOthers: result.nextValue,
+  };
+}

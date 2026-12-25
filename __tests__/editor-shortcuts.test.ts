@@ -772,6 +772,9 @@ const shortcuts = [
   ["toggleHideOtherTracks", { key: "V", metaKey: true, altKey: true, shiftKey: true }],
   ["toggleHideOtherTracks", { key: "◊", metaKey: true, altKey: true, shiftKey: true }],
   ["toggleHideOtherTracks", { key: "V", ctrlKey: true, altKey: true, shiftKey: true }],
+  ["toggleLockOtherTracks", { key: "H", metaKey: true, altKey: true, shiftKey: true }],
+  ["toggleLockOtherTracks", { key: "Ó", metaKey: true, altKey: true, shiftKey: true }],
+  ["toggleLockOtherTracks", { key: "H", ctrlKey: true, altKey: true, shiftKey: true }],
   ["captureStillFrame", { key: "S", shiftKey: true }],
   ["splitAtPlayhead", { key: "s" }],
   ["splitAllAtPlayhead", { key: "b" }],
@@ -1956,6 +1959,42 @@ describe("extended editor shortcuts", () => {
     expect(editing?.items[index + 1]).toMatchObject({
       id: "toggleHideOtherTracks", label: "他ビデオトラックの表示一括切替",
       keysApple: ["⌘⌥⇧V"], keysOther: ["Ctrl+Alt+Shift+V"],
+    });
+  });
+
+  it.each([
+    ["MacIntel", { metaKey: true }, "˙", ["H", "Ó"]],
+    ["Win32", { ctrlKey: true }, "h", ["H"]],
+    ["Linux", { ctrlKey: true }, "h", ["H"]],
+  ] as const)("keeps locking other tracks distinct from other H shortcuts on %s", (platform, modifier, alt, lockKeys) => {
+    const { actions, press } = setup({ platform });
+    const run = vi.fn();
+    Object.assign(actions, {
+      toggleClipFlipH: () => run("toggleClipFlipH"),
+      toggleClipFlipV: () => run("toggleClipFlipV"),
+      cycleMarkerColorAtPlayhead: () => run("cycleMarkerColorAtPlayhead"),
+      toggleLockOtherTracks: () => run("toggleLockOtherTracks"),
+    });
+
+    expect(press({ key: "h" }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: "H", shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    expect(press({ key: alt, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+    for (const key of lockKeys) {
+      expect(press({ key, ...modifier, altKey: true, shiftKey: true }).preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(run.mock.calls).toEqual([
+      ["toggleClipFlipH"], ["toggleClipFlipV"], ["cycleMarkerColorAtPlayhead"],
+      ...lockKeys.map(() => ["toggleLockOtherTracks"]),
+    ]);
+  });
+
+  it("lists the lock-other-tracks shortcut after hide-other-video with both platform labels", () => {
+    const editing = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing");
+    const index = editing?.items.findIndex(item => item.id === "toggleHideOtherTracks") ?? -1;
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(editing?.items[index + 1]).toMatchObject({
+      id: "toggleLockOtherTracks", label: "他トラックのロック一括切替",
+      keysApple: ["⌘⌥⇧H"], keysOther: ["Ctrl+Alt+Shift+H"], modifier: true, shift: true, alt: true,
     });
   });
 

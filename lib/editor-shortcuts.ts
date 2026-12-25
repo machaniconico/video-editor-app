@@ -110,6 +110,7 @@ export interface EditorShortcutActions {
   soloExclusiveSelectedTrack?: () => void;
   toggleMuteOtherTracks?: () => void;
   toggleHideOtherTracks?: () => void;
+  toggleLockOtherTracks?: () => void;
   captureStillFrame?: () => void;
   splitAtPlayhead?: () => void;
   splitAllAtPlayhead?: () => void;
@@ -395,6 +396,7 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("soloExclusiveSelectedTrack", "選択トラックのみソロ（排他）", ["S"], true, false, true),
     binding("toggleMuteOtherTracks", "他トラックのミュート一括切替", ["M"], true, false, true),
     binding("toggleHideOtherTracks", "他ビデオトラックの表示一括切替", ["V"], true, true, true),
+    binding("toggleLockOtherTracks", "他トラックのロック一括切替", ["H"], true, true, true),
     binding("captureStillFrame", "現在フレームを静止画保存", ["S"], false, true),
     binding("splitAtPlayhead", "選択クリップを再生位置で分割", ["S"]),
     binding("splitAllAtPlayhead", "全トラックを再生位置で分割", ["B"]),
@@ -615,7 +617,7 @@ export function listenForEditorShortcuts(win: Window, getActions: () => EditorSh
 
   // Option and Option+Shift can produce alternate characters on macOS.
   const appleAltKeyMap: Record<string, string> = {
-    "©": "g", "˝": "g", "∂": "d", "Î": "d", "∫": "b", "ı": "b", "Ω": "z", "˙": "h",
+    "©": "g", "˝": "g", "∂": "d", "Î": "d", "∫": "b", "ı": "b", "Ω": "z", "˙": "h", "Ó": "h",
     "†": "t", "ƒ": "f", "ˇ": "t", "Ï": "f", "Ç": "c", "´": "e", "œ": "q", "∑": "w",
     "µ": "m", "ß": "s", "¬": "l", "√": "v", "å": "a", "≈": "x", "®": "r", "‰": "r", "˚": "k",
     "Â": "m", "Í": "s", "Ò": "l", "◊": "v", "Å": "a", "˛": "x", "\uF8FF": "k", "≤": ",", "≥": ".", "¯": ",", "˘": ".",

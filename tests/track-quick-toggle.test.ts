@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineTrack } from "../lib/editor-context";
-import { getTrackMixQuickState, resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
+import { getTrackMixQuickState, resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleLockOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "../lib/track-quick-toggle";
 
 function track(id: string, type: TimelineTrack["type"] = "video", flags: Partial<Pick<TimelineTrack, TrackToggleFlag>> = {}): TimelineTrack {
   return { id, type, label: id, clips: [], isMuted: false, isSolo: false, volume: 1, color: "#6366F1", ...flags };
@@ -176,6 +176,44 @@ describe("toggleHideOtherTracks", () => {
       changedCount: 0, skippedLockedCount: 0, missing: true, unsupportedTarget: false,
       noOtherVideoTracks: false, hiddenOthers: false,
     });
+    expect(result.tracks).toBe(tracks);
+  });
+});
+
+describe("toggleLockOtherTracks", () => {
+  it.each([false, true])("locks all other track types, then unlocks them with the selected lock set to %s", isLocked => {
+    const target = Object.freeze(track("target", "audio", { isLocked }));
+    const video = Object.freeze(track("video", "video", { isHidden: true }));
+    const audio = Object.freeze(track("audio", "audio", { isLocked: true, isMuted: true }));
+    const bgm = Object.freeze(track("bgm", "bgm", { isLocked: false, isSolo: true }));
+    const tracks = Object.freeze([video, target, audio, bgm]);
+
+    const on = toggleLockOtherTracks(tracks, target.id);
+    expect(on).toMatchObject({ changedCount: 2, missing: false, noOtherTracks: false, lockedOthers: true });
+    expect(on.tracks).toEqual([{ ...video, isLocked: true }, target, audio, { ...bgm, isLocked: true }]);
+    expect(on.tracks[1]).toBe(target);
+    expect(on.tracks[2]).toBe(audio);
+
+    const off = toggleLockOtherTracks(on.tracks, target.id);
+    expect(off).toMatchObject({ changedCount: 3, missing: false, noOtherTracks: false, lockedOthers: false });
+    expect(off.tracks).toEqual([{ ...video, isLocked: false }, target, { ...audio, isLocked: false }, bgm]);
+    expect(off.tracks[1]).toBe(target);
+    for (const result of [on, off]) {
+      result.tracks.forEach((item, index) => expect(item.clips).toBe(tracks[index].clips));
+    }
+  });
+
+  it("preserves the input array when only the selected track exists", () => {
+    const tracks = [track("target")];
+    const result = toggleLockOtherTracks(tracks, "target");
+    expect(result).toMatchObject({ changedCount: 0, missing: false, noOtherTracks: true, lockedOthers: false });
+    expect(result.tracks).toBe(tracks);
+  });
+
+  it("preserves the input array when the selected track is missing", () => {
+    const tracks = [track("video"), track("audio", "audio", { isLocked: true })];
+    const result = toggleLockOtherTracks(tracks, "missing");
+    expect(result).toMatchObject({ changedCount: 0, missing: true, noOtherTracks: false, lockedOthers: false });
     expect(result.tracks).toBe(tracks);
   });
 });
