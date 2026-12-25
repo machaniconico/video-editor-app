@@ -43,6 +43,8 @@ describe("filterShortcutGroups", () => {
   it.each([
     ["decreaseClipSpeedFine", "選択クリップの速度を0.1x遅くする", "⌘⌥1", "Ctrl+Alt+1"],
     ["increaseClipSpeedFine", "選択クリップの速度を0.1x速くする", "⌘⌥2", "Ctrl+Alt+2"],
+    ["selectFirstTrack", "最上のトラックを選択", "⌘⌥3", "Ctrl+Alt+3"],
+    ["selectLastTrack", "最下のトラックを選択", "⌘⌥4", "Ctrl+Alt+4"],
   ])("finds %s by label and platform chord", (id, label, apple, other) => {
     expect(matchingIds(label)).toEqual([id]);
     expect(matchingIds(apple)).toEqual([id]);
@@ -659,6 +661,62 @@ describe("Track selection shortcuts", () => {
   });
 });
 
+const edgeTrackSelectionShortcuts = [
+  ["selectFirstTrack", "setClipLabelColor3", "3", "£", "最上のトラックを選択"],
+  ["selectLastTrack", "setClipLabelColor4", "4", "¢", "最下のトラックを選択"],
+] as const;
+
+describe("Edge track selection shortcuts", () => {
+  it("lists the first and last track shortcuts after the next track shortcut", () => {
+    const navigation = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "navigation");
+    const nextTrackIndex = navigation?.items.findIndex(item => item.id === "selectNextTrack") ?? -1;
+    expect(nextTrackIndex).toBeGreaterThanOrEqual(0);
+    expect(navigation?.items.slice(nextTrackIndex + 1, nextTrackIndex + 3)).toMatchObject(
+      edgeTrackSelectionShortcuts.map(([id, , digit, , label]) => ({
+        id, label, keysApple: [`⌘⌥${digit}`], keysOther: [`Ctrl+Alt+${digit}`],
+        modifier: true, shift: false, alt: true,
+      })),
+    );
+  });
+
+  describe.each([
+    ["MacIntel", "metaKey"],
+    ["Win32", "ctrlKey"],
+    ["Linux", "ctrlKey"],
+  ] as const)("on %s", (platform, modifier) => {
+    it.each(edgeTrackSelectionShortcuts)("dispatches %s separately from %s", (trackId, labelId, digit, symbol) => {
+      const { press, actions } = setup({ platform });
+      const run = vi.fn();
+      Object.assign(actions, { [trackId]: () => run(trackId), [labelId]: () => run(labelId) });
+
+      const keys = platform === "MacIntel" ? [digit, symbol] : [digit];
+      for (const key of keys) {
+        expect(press({ key, altKey: true, [modifier]: true }).preventDefault).toHaveBeenCalledOnce();
+        expect(press({ key, altKey: true }).preventDefault).toHaveBeenCalledOnce();
+      }
+      expect(run.mock.calls).toEqual(keys.flatMap(() => [[trackId], [labelId]]));
+    });
+  });
+
+  it.each(edgeTrackSelectionShortcuts)("releases Apple %s repeat ownership on Option symbol keyup", (
+    trackId, _labelId, digit, symbol,
+  ) => {
+    const { press, release, actions } = setup();
+    const selectTrack = vi.fn();
+    Object.assign(actions, { [trackId]: selectTrack });
+    const chord = { key: digit, altKey: true, metaKey: true };
+    const repeat = { ...chord, key: symbol, repeat: true };
+
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(press(repeat).preventDefault).toHaveBeenCalledOnce();
+    expect(selectTrack).toHaveBeenCalledOnce();
+    expect(release(symbol).preventDefault).not.toHaveBeenCalled();
+    expect(press(repeat).preventDefault).not.toHaveBeenCalled();
+    expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+    expect(selectTrack).toHaveBeenCalledTimes(2);
+  });
+});
+
 const clipFlipShortcuts = [
   ["toggleClipFlipH", { key: "h" }],
   ["toggleClipFlipV", { key: "H", shiftKey: true }],
@@ -1105,6 +1163,8 @@ const shortcuts = [
   ["selectLastClip", { key: "End", altKey: true }],
   ["selectPrevTrack", { key: "PageUp", altKey: true }],
   ["selectNextTrack", { key: "PageDown", altKey: true }],
+  ["selectFirstTrack", { key: "3", metaKey: true, altKey: true }],
+  ["selectLastTrack", { key: "4", metaKey: true, altKey: true }],
   ["fitTimelineZoom", { key: "Z", shiftKey: true }],
   ["zoomToWorkArea", { key: "z", altKey: true }],
   ["toggleSnap", { key: "n" }],

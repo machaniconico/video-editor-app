@@ -4,22 +4,38 @@ import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH, sanitizeTrackLabel, trackSec
 
 export type CreateTrackResult = { tracks: TimelineTrack[]; newTrack: TimelineTrack };
 
+function orderTracksForNavigation(tracks: readonly TimelineTrack[]): TimelineTrack[] {
+  return [
+    ...tracks.filter(track => trackSection(track.type) === "video"),
+    ...tracks.filter(track => trackSection(track.type) !== "video"),
+  ];
+}
+
 export function findAdjacentTrack(
   tracks: readonly TimelineTrack[],
   currentTrackId: string | null | undefined,
   direction: "prev" | "next",
 ): TimelineTrack | null {
   if (!tracks.length) return null;
-  const ordered = [
-    ...tracks.filter(track => trackSection(track.type) === "video"),
-    ...tracks.filter(track => trackSection(track.type) !== "video"),
-  ];
+  const ordered = orderTracksForNavigation(tracks);
   const index = currentTrackId ? ordered.findIndex(track => track.id === currentTrackId) : -1;
   if (index === -1) return direction === "next" ? ordered[0] : ordered[ordered.length - 1];
 
   const nextIndex = direction === "prev" ? index - 1 : index + 1;
   if (nextIndex < 0 || nextIndex >= ordered.length) return null;
   return ordered[nextIndex];
+}
+
+export function findEdgeTrack(
+  tracks: readonly TimelineTrack[],
+  currentTrackId: string | null | undefined,
+  edge: "first" | "last",
+): TimelineTrack | null {
+  if (!tracks.length) return null;
+  const ordered = orderTracksForNavigation(tracks);
+  const target = edge === "first" ? ordered[0] : ordered[ordered.length - 1];
+  if (currentTrackId && target.id === currentTrackId) return null;
+  return target;
 }
 
 function uniqueId(base: string, usedIds: ReadonlySet<string>): string {

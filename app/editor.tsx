@@ -136,7 +136,7 @@ import { alignClipToPlayhead, type ClipAlignEdge } from "@/lib/clip-align-playhe
 import { getClipSwapAvailability, swapClipWithNeighbor, type ClipSwapDirection } from "@/lib/clip-reorder";
 import { frameNudgeStep, NUDGE_COARSE_SEC, nudgeClipPosition } from "@/lib/clip-nudge";
 import { moveTrack, moveTrackToEdge, type TrackMoveDirection, type TrackMoveEdge } from "@/lib/track-meta";
-import { createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
+import { createTrack, duplicateTrack, findAdjacentTrack, findEdgeTrack, removeEmptyTracks, removeTrackById } from "@/lib/track-manage";
 import { clearAllTrackSolo, unmuteAllTracks, type TrackAudioResetResult } from "@/lib/track-audio-reset";
 import { isMixerTrack, panToSpokenLabel, resetAllTrackMixers, resetTrackMixer, stepTrackPan, stepTrackVolume, TRACK_VOLUME_FINE_STEP, volumeToDbLabel, type TrackPanAction } from "@/lib/audio-mixer";
 import { resolveActiveTrackId, resolveTargetTrackIds, soloExclusiveTrack, toggleHideOtherTracks, toggleLockOtherTracks, toggleMuteOtherTracks, toggleTracksFlag, type TrackToggleFlag } from "@/lib/track-quick-toggle";
@@ -2808,17 +2808,38 @@ export default function EditorScreen() {
     selectClip(target.clipId, tracks, target.trackId);
   }
 
-  function handleSelectAdjacentTrack(direction: "prev" | "next") {
+  function handleNavigateTracks(
+    findTarget: (currentTrackId: string | null | undefined) => TimelineTrack | null,
+    unavailableMessage: string,
+  ) {
     const currentTrackId = selection?.size === 1 ? selection.keys().next().value : selected?.track.id ?? selectedTrackId;
-    const target = findAdjacentTrack(tracks, currentTrackId, direction);
+    const target = findTarget(currentTrackId);
     if (!target) {
-      showToast(direction === "prev" ? "これ以上上のトラックはありません" : "これ以上下のトラックはありません");
+      showToast(unavailableMessage);
       return;
     }
     setSelection(null);
     selectClip(null, tracks, target.id);
     void Haptics.selectionAsync();
     showToast(`トラック選択: ${target.label}`);
+  }
+
+  function handleSelectAdjacentTrack(direction: "prev" | "next") {
+    handleNavigateTracks(
+      currentTrackId => findAdjacentTrack(tracks, currentTrackId, direction),
+      direction === "prev" ? "これ以上上のトラックはありません" : "これ以上下のトラックはありません",
+    );
+  }
+
+  function handleSelectEdgeTrack(edge: "first" | "last") {
+    if (tracks.length === 0) {
+      showToast("トラックがありません");
+      return;
+    }
+    handleNavigateTracks(
+      currentTrackId => findEdgeTrack(tracks, currentTrackId, edge),
+      edge === "first" ? "これ以上上のトラックはありません" : "これ以上下のトラックはありません",
+    );
   }
 
   function handleToggleAudioFade(targetMap?: TrackSelection) {
@@ -3803,6 +3824,8 @@ export default function EditorScreen() {
     selectLastClip: isFullscreenPreview ? undefined : () => handleSelectBoundaryClip("last"),
     selectPrevTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("prev"),
     selectNextTrack: isFullscreenPreview ? undefined : () => handleSelectAdjacentTrack("next"),
+    selectFirstTrack: isFullscreenPreview ? undefined : () => handleSelectEdgeTrack("first"),
+    selectLastTrack: isFullscreenPreview ? undefined : () => handleSelectEdgeTrack("last"),
     selectAllClips: handleSelectAllClips,
     selectActiveTrackClips: isFullscreenPreview ? undefined : handleSelectActiveTrackClips,
     invertClipSelection: isFullscreenPreview ? undefined : handleInvertSelection,

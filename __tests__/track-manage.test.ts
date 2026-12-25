@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getNextTrackColor, type TimelineClip, type TimelineTrack } from "../lib/editor-context";
-import { countRemovableEmptyTracks, createTrack, duplicateTrack, findAdjacentTrack, removeEmptyTracks, removeTrackById } from "../lib/track-manage";
+import { countRemovableEmptyTracks, createTrack, duplicateTrack, findAdjacentTrack, findEdgeTrack, removeEmptyTracks, removeTrackById } from "../lib/track-manage";
 import { defaultTrackLabel, MAX_TRACK_LABEL_LENGTH } from "../lib/track-meta";
 
 function clip(id: string): TimelineClip {
@@ -52,6 +52,31 @@ describe("findAdjacentTrack", () => {
   it("returns null in either direction on an empty timeline", () => {
     expect(findAdjacentTrack([], null, "next")).toBeNull();
     expect(findAdjacentTrack([], null, "prev")).toBeNull();
+  });
+});
+
+describe("findEdgeTrack", () => {
+  const audio1 = track("a1", "audio");
+  const video1 = track("v1", "video");
+  const bgm1 = track("b1", "bgm");
+  const video2 = track("v2", "video");
+  const tracks = [audio1, video1, bgm1, video2] as const;
+
+  it("selects the first video and last audio-section track in visual order", () => {
+    expect(findEdgeTrack(tracks, audio1.id, "first")).toBe(video1);
+    expect(findEdgeTrack(tracks, video2.id, "last")).toBe(bgm1);
+  });
+
+  it("returns null when the timeline is empty or the requested edge is already selected", () => {
+    expect(findEdgeTrack([], null, "first")).toBeNull();
+    expect(findEdgeTrack([], null, "last")).toBeNull();
+    expect(findEdgeTrack(tracks, video1.id, "first")).toBeNull();
+    expect(findEdgeTrack(tracks, bgm1.id, "last")).toBeNull();
+  });
+
+  it.each([null, undefined, "unknown"])("selects the requested edge for %s", currentTrackId => {
+    expect(findEdgeTrack(tracks, currentTrackId, "first")).toBe(video1);
+    expect(findEdgeTrack(tracks, currentTrackId, "last")).toBe(bgm1);
   });
 });
 

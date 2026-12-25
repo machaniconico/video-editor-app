@@ -258,6 +258,8 @@ export interface EditorShortcutActions {
   selectLastClip?: () => void;
   selectPrevTrack?: () => void;
   selectNextTrack?: () => void;
+  selectFirstTrack?: () => void;
+  selectLastTrack?: () => void;
   zoomToSelection?: () => void;
   fitTimelineZoom?: () => void;
   zoomToWorkArea?: () => void;
@@ -546,6 +548,8 @@ export const EDITOR_SHORTCUT_GROUPS = [
     binding("selectLastClip", "末尾のクリップを選択", ["End"], false, false, true),
     binding("selectPrevTrack", "上のトラックを選択", ["PageUp"], false, false, true),
     binding("selectNextTrack", "下のトラックを選択", ["PageDown"], false, false, true),
+    binding("selectFirstTrack", "最上のトラックを選択", ["3"], true, false, true),
+    binding("selectLastTrack", "最下のトラックを選択", ["4"], true, false, true),
     binding("zoomToSelection", "選択クリップにズームフィット", ["F"], false, true),
     binding("fitTimelineZoom", "タイムライン全体を表示", ["Z"], false, true),
     binding("zoomToWorkArea", "イン／アウト範囲にズームフィット", ["Z"], false, false, true),
