@@ -9,6 +9,7 @@ import { DEFAULT_CHROMA_KEY, sanitizeChromaKey } from "../lib/chroma-key";
 import { TRACK_COLOR_PALETTE } from "../lib/clip-meta";
 import {
   applyTrackSelection, AUDIO_FADE_DURATION_STEPS, AUTO_DUCK_AMOUNT_STEPS, batchAdjustTrackSelectionVolume,
+  batchClearTrackSelectionNotes,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount, batchCycleTrackSelectionBlendMode, batchDeleteClips,
   batchCycleTrackSelectionAudioFinishingPreset, batchCycleTrackSelectionBlur, batchCycleTrackSelectionBlurIntensity,
   batchCycleTrackSelectionChromaKeyColor, batchCycleTrackSelectionNoiseReduction,
@@ -480,6 +481,57 @@ describe("selectClipsWithNotes", () => {
     ];
 
     expect(selectClipsWithNotes(rows)).toEqual(new Map());
+  });
+});
+
+describe("batchClearTrackSelectionNotes", () => {
+  it("removes only selected notes across video, audio, and BGM tracks", () => {
+    const unselected = clip("unselected", 0, { note: "Keep me" });
+    const rows = [
+      row("video", clip("a", 0, { note: "Review cut" }), unselected),
+      row("audio", clip("b", 0, { note: "Check levels" })),
+      row("bgm", clip("c", 0, { note: "Fade out" })),
+    ];
+    const selection = new Map([["video", ids("a")], ["audio", ids("b")], ["bgm", ids("c")]]);
+
+    const result = batchClearTrackSelectionNotes(rows, selection);
+
+    expect(result).toMatchObject({ clearedCount: 3, skippedLockedCount: 0, alreadyEmptyCount: 0 });
+    expect(result.tracks.map(track => track.clips[0])).toStrictEqual([clip("a"), clip("b"), clip("c")]);
+    expect(result.tracks[0].clips[1]).toBe(unselected);
+    expect(rows.map(track => track.clips[0].note)).toEqual(["Review cut", "Check levels", "Fade out"]);
+  });
+
+  it("removes whitespace-only legacy notes and keeps selected empty clips by reference", () => {
+    const missing = clip("missing");
+    const undefinedNote = clip("undefined", 0, { note: undefined });
+    const rows = [row("video", clip("legacy", 0, { note: " \t\n " }), missing, undefinedNote)];
+
+    const result = batchClearTrackSelectionNotes(rows, new Map([["video", ids("legacy", "missing", "undefined")]]));
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 0, alreadyEmptyCount: 2 });
+    expect(result.tracks[0].clips[0]).not.toHaveProperty("note");
+    expect(result.tracks[0].clips[1]).toBe(missing);
+    expect(result.tracks[0].clips[2]).toBe(undefinedNote);
+  });
+
+  it("skips and counts selected locked clips regardless of their note", () => {
+    const locked = { ...row("audio", clip("locked", 0, { note: "Keep me" }), clip("empty")), isLocked: true };
+    const rows = [row("video", clip("editable", 0, { note: "Clear me" })), locked];
+
+    const result = batchClearTrackSelectionNotes(rows, new Map([["video", ids("editable")], ["audio", ids("locked", "empty")]]));
+
+    expect(result).toMatchObject({ clearedCount: 1, skippedLockedCount: 2, alreadyEmptyCount: 0 });
+    expect(result.tracks[1]).toBe(locked);
+  });
+
+  it("preserves the tracks reference when nothing can be cleared", () => {
+    const rows = [row("video", clip("empty")), { ...row("audio", clip("locked", 0, { note: "Keep me" })), isLocked: true }];
+
+    const result = batchClearTrackSelectionNotes(rows, new Map([["video", ids("empty", "missing")], ["audio", ids("locked")]]));
+
+    expect(result).toMatchObject({ clearedCount: 0, skippedLockedCount: 1, alreadyEmptyCount: 1 });
+    expect(result.tracks).toBe(rows);
   });
 });
 

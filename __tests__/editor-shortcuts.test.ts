@@ -722,6 +722,8 @@ const shortcuts = [
   ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithNotes", { key: "Ò", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithNotes", { key: "L", altKey: true, shiftKey: true, ctrlKey: true }],
+  ["clearSelectedClipNotes", { key: "L", shiftKey: true, metaKey: true }],
+  ["clearSelectedClipNotes", { key: "L", shiftKey: true, ctrlKey: true }],
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "Ô", altKey: true, shiftKey: true, metaKey: true }],
   ["selectClipsWithTransform", { key: "J", altKey: true, shiftKey: true, ctrlKey: true }],
@@ -1558,6 +1560,28 @@ describe("extended editor shortcuts", () => {
     expect(run.mock.calls).toEqual(ids.map(id => [id]));
   });
 
+  it.each([
+    ["MacIntel", { metaKey: true }, "¬", "Ò"],
+    ["Win32", { ctrlKey: true }, "l", "L"],
+  ] as const)("dispatches the L shortcuts distinctly on %s", (platform, modifier, altKey, altShiftKey) => {
+    const { actions, press, release } = setup({ platform });
+    const chords = [
+      ["shuttleForward", { key: "l" }],
+      ["toggleWorkAreaLoop", { key: "L", shiftKey: true }],
+      ["unlockAllTracks", { key: altKey, altKey: true }],
+      ["toggleSelectedTrackLock", { key: altShiftKey, altKey: true, shiftKey: true }],
+      ["clearSelectedClipNotes", { key: "L", ...modifier, shiftKey: true }],
+      ["selectClipsWithNotes", { key: altShiftKey, ...modifier, altKey: true, shiftKey: true }],
+    ] as const;
+    const run = vi.fn();
+    for (const [id] of chords) Object.assign(actions, { [id]: () => run(id) });
+    for (const [, chord] of chords) {
+      expect(press(chord).preventDefault).toHaveBeenCalledOnce();
+      release(chord.key);
+    }
+    expect(run.mock.calls).toEqual(chords.map(([id]) => [id]));
+  });
+
   it.each(["MacIntel", "Win32"])("keeps shifts distinct from Home and End navigation on %s", platform => {
     const { actions, press } = setup({ platform });
     const run = vi.fn();
@@ -1923,6 +1947,16 @@ describe("extended editor shortcuts", () => {
     expect(items[audioSelectionIndex + 1]).toMatchObject({
       id: "selectClipsWithNotes", label: "メモ付きクリップを一括選択",
       keysApple: ["⌘⌥⇧L"], keysOther: ["Ctrl+Alt+Shift+L"], modifier: true, shift: true, alt: true,
+    });
+  });
+
+  it("lists clearing selected clip notes after clearing label color on both platforms", () => {
+    const items = EDITOR_SHORTCUT_GROUPS.find(group => group.id === "editing")!.items;
+    const clearColorIndex = items.findIndex(item => item.id === "clearClipLabelColor");
+    expect(clearColorIndex).toBeGreaterThanOrEqual(0);
+    expect(items[clearColorIndex + 1]).toMatchObject({
+      id: "clearSelectedClipNotes", label: "選択クリップのメモを解除",
+      keysApple: ["⌘⇧L"], keysOther: ["Ctrl+Shift+L"], modifier: true, shift: true, alt: false,
     });
   });
 

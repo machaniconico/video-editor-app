@@ -30,7 +30,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { rippleDeleteClips } from "@/lib/ripple-delete";
 import {
   applyTrackSelection, batchDeleteClips, batchDuplicateClips, batchSetClipLabelColor, batchSetClipVolume, batchShiftClips,
-  batchAdjustTrackSelectionVolume, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
+  batchAdjustTrackSelectionVolume, batchClearTrackSelectionNotes, batchCycleTrackSelectionBlendMode, batchCycleTrackSelectionBlur,
   batchCycleTrackSelectionBlurIntensity, batchCycleTrackSelectionChromaKeyColor,
   batchCycleTrackSelectionNoiseReduction, batchCycleTrackSelectionAudioFinishingPreset,
   batchCycleTrackSelectionAudioFadeDuration, batchCycleTrackSelectionAutoDuckAmount,
@@ -2521,6 +2521,28 @@ export default function EditorScreen() {
     showToast(subject + action + skipped, "success");
   }
 
+  function handleClearSelectedClipNotes() {
+    if (!activeSelection?.size) {
+      showToast("メモを解除するクリップを選択してください");
+      return;
+    }
+
+    const result = batchClearTrackSelectionNotes(tracks, activeSelection);
+    const { clearedCount, skippedLockedCount, alreadyEmptyCount } = result;
+    if (clearedCount === 0) {
+      const message = skippedLockedCount > 0 && alreadyEmptyCount === 0
+        ? "ロック中のトラックのクリップは変更できません"
+        : "選択クリップにメモはありません";
+      showToast(message, "info");
+      return;
+    }
+
+    setTracks(prev => prev === tracks ? result.tracks : batchClearTrackSelectionNotes(prev, activeSelection).tracks, "separate");
+    void Haptics.selectionAsync();
+    const skipped = skippedLockedCount > 0 ? `（ロック中${skippedLockedCount}件をスキップ）` : "";
+    showToast(`${clearedCount}件のクリップのメモを解除しました${skipped}`, "success");
+  }
+
   function handleInvertSelection() {
     enterMultiSelection(invertTrackSelection(tracks, activeSelection ?? new Map()), "反転後に選択できるクリップがありません");
   }
@@ -3378,6 +3400,7 @@ export default function EditorScreen() {
     decreaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(-CLIP_SPEED_STEP) : undefined,
     increaseClipSpeed: !isFullscreenPreview && activeSelection?.size ? () => handleAdjustClipSpeed(CLIP_SPEED_STEP) : undefined,
     clearClipLabelColor: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(null),
+    clearSelectedClipNotes: isFullscreenPreview ? undefined : handleClearSelectedClipNotes,
     setClipLabelColor1: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(0),
     setClipLabelColor2: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(1),
     setClipLabelColor3: isFullscreenPreview ? undefined : () => handleQuickSetClipLabelColor(2),

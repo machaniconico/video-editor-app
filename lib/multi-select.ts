@@ -1004,6 +1004,32 @@ export function batchSetTrackSelectionLabelColor(tracks: Tracks, selection: Trac
   };
 }
 
+export function batchClearTrackSelectionNotes(
+  tracks: Tracks, selection: TrackSelection,
+): { tracks: TimelineTrack[]; clearedCount: number; skippedLockedCount: number; alreadyEmptyCount: number } {
+  let skippedLockedCount = 0;
+  let alreadyEmptyCount = 0;
+  for (const track of tracks) {
+    const ids = selection.get(track.id);
+    if (!ids?.size) continue;
+    const locked = isTrackLocked(track);
+    for (const clip of track.clips) {
+      if (!ids.has(clip.id)) continue;
+      if (locked) skippedLockedCount++;
+      else if (!hasClipNote(clip) && clip.note === undefined) alreadyEmptyCount++;
+    }
+  }
+
+  const result = applyTrackSelection(tracks, selection, (rows, ids) =>
+    updateSelected(rows, ids, null, clip => {
+      if (clip.note === undefined) return clip;
+      const next = { ...clip };
+      delete next.note;
+      return next;
+    }));
+  return { tracks: result.tracks, clearedCount: result.count, skippedLockedCount, alreadyEmptyCount };
+}
+
 export const DEFAULT_BATCH_AUDIO_FADE_SEC = 0.3;
 export const AUDIO_FADE_DURATION_STEPS = [0.25, 0.5, 1, 1.5, 2] as const;
 
